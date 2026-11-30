@@ -75,7 +75,8 @@ export class SolutionQuotationService {
   async create(id: string, versionNo: number, actor: Principal) {
     if (
       !actor.permissions.includes('pricing.price.manage') &&
-      !actor.permissions.includes('crm.sales.manage')
+      !actor.permissions.includes('crm.sales.manage') &&
+      !actor.permissions.includes('crm.quotation.manage')
     ) {
       throw new AppError(
         'FORBIDDEN',

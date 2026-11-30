@@ -121,7 +121,11 @@ export class QuotationDiscountService {
     const isApprover = people.all.has(actor.userId);
     const costVisible =
       isApprover || actor.permissions.includes(COST_PERMISSION);
-    if (!costVisible && !actor.permissions.includes('crm.sales.read')) {
+    if (
+      !costVisible &&
+      !actor.permissions.includes('crm.sales.read') &&
+      !actor.permissions.includes('crm.quotation.read')
+    ) {
       // SCOPE-03 — unseen answers 404.
       throw new AppError('NOT_FOUND', 'ไม่พบใบเสนอราคาของคำขอนี้');
     }

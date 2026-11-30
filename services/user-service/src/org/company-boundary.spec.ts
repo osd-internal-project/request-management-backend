@@ -342,7 +342,7 @@ describe('ROLE-04 roles stay inside the admin company', () => {
     const { service, grant } = rolesService({
       role: {
         ...role(OSD),
-        permissions: [{ permissionCode: 'approval.decide' }],
+        permissions: [{ permissionCode: 'request.sensitive.read' }],
       } as RoleRow,
       userCompanies: [OSD],
       heldPermissions: ['admin.org.manage'],
@@ -352,6 +352,20 @@ describe('ROLE-04 roles stay inside the admin company', () => {
       service.grantRole('user-1', 'role-1', OSD, adminOf(OSD)),
     ).rejects.toMatchObject({ code: 'UNPROCESSABLE' });
     expect(grant).not.toHaveBeenCalled();
+  });
+
+  it('an admin may also hold employee (approval.decide) — 30 พ.ย. 2569', async () => {
+    const { service, grant } = rolesService({
+      role: {
+        ...role(OSD),
+        permissions: [{ permissionCode: 'approval.decide' }],
+      } as RoleRow,
+      userCompanies: [OSD],
+      heldPermissions: ['admin.org.manage'],
+    });
+
+    await service.grantRole('user-1', 'role-1', OSD, adminOf(OSD));
+    expect(grant).toHaveBeenCalled();
   });
 
   it('P5 — a system role is not bindable from a company screen (404)', async () => {

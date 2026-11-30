@@ -166,13 +166,13 @@ describe('CD-76 ใบเสนอราคาฉบับพิมพ์', () =
     });
   });
 
-  it('CD-76 ROLE-01 printing needs crm.sales.read', () => {
+  it('CD-76 ROLE-01 printing needs crm.quotation.read', () => {
     const handler = Object.getOwnPropertyDescriptor(
       QuotationsController.prototype,
       'printView',
     )?.value as object;
     expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toEqual([
-      'crm.sales.read',
+      'crm.quotation.read',
     ]);
   });
 });

@@ -52,7 +52,7 @@ describe('P7 — per-person overrides', () => {
       service.createOverride(
         'user-1',
         {
-          permission_code: 'approval.decide',
+          permission_code: 'request.sensitive.read',
           effect: 'GRANT',
           reason: 'ทดสอบ',
         },
