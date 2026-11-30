@@ -8,7 +8,11 @@ import {
   Post,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { CurrentPrincipal, Permissions } from '@request-management/share';
+import {
+  AnyPermission,
+  CurrentPrincipal,
+  Permissions,
+} from '@request-management/share';
 import type { Principal } from '@request-management/share';
 import {
   SaveMarkupDto,
@@ -45,7 +49,12 @@ export class MarkupController {
       'CD-200 markup ที่ใช้กับแต่ละบรรทัด (สินค้า + ประเภทงาน) ของดีล — สำหรับเสนอราคาเมื่อไม่มีราคามาตรฐาน',
   })
   @Post('suggest')
-  @Permissions('crm.sales.read', 'pricing.price.read', 'pricing.price.manage')
+  @AnyPermission(
+    'crm.sales.read',
+    'crm.quotation.read',
+    'pricing.price.read',
+    'pricing.price.manage',
+  )
   suggest(@Body() dto: SuggestMarkupDto, @CurrentPrincipal() actor: Principal) {
     return this.markup.suggest(
       actor,

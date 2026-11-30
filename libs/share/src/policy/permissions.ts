@@ -75,6 +75,27 @@ export const PERMISSIONS = {
     'crm.sales.read.all',
     /** สร้าง/แก้/ปิดดีล. */
     'crm.sales.manage',
+    /*
+      แยก `crm.sales.*` ตามหน้าจอ (30 พ.ย. 2569, แผน BCD) ให้ role เปิดเฉพาะบางหน้าได้.
+      migration คัดลอก grant จาก `crm.sales.*` / `crm.customer.*` / `crm.lead.*` จึงไม่มีใครเสียสิทธิ์;
+      ทั้งบริษัท (`.read.all`) ยังใช้ `crm.sales.read.all` ตัวเดียว.
+    */
+    'crm.deal.read',
+    'crm.deal.manage',
+    'crm.quotation.read',
+    'crm.quotation.manage',
+    'crm.order.read',
+    'crm.order.manage',
+    /** ภาพรวม CRM, เป้าและพยากรณ์, รายงานยอดขาย. */
+    'crm.target.read',
+    /** หน้าบันทึกการเข้าพบ — บันทึกกิจกรรมเองยังใช้ `crm.deal.manage` เพราะกิจกรรมเป็นของดีล. */
+    'crm.visit.manage',
+    /** Portfolio ลูกค้าเดิม และแท็บแผนบัญชี (`keeper.controller.ts`). */
+    'crm.keeper.read',
+    'crm.keeper.manage',
+    /** บริษัทเป้าหมาย. */
+    'crm.targetaccount.read',
+    'crm.targetaccount.manage',
     /**
      * CD-82: ตั้งเป้ายอดขายรายเดือนของพนักงาน/ทีม/ฝ่ายในบริษัท. ปรับเป้าของงวดที่
      * เริ่มแล้วต้องผ่านคำขออนุมัติ (ประเภทตั้งที่ ตั้งค่า CRM) — สิทธิ์นี้ยื่นได้
@@ -110,6 +131,20 @@ export const PERMISSIONS = {
    * versions.
    */
   presales: ['presales.solution.read', 'presales.solution.manage'],
+  /**
+   * งานที่ส่งให้ AI agent (Vuvagent) ต่องาน — `read` เห็น record และการ์ดของงานนั้น,
+   * `manage` สั่งงาน. คู่กับ `AGENT_ACTIONS` ใน core-service `agent-actions.ts`.
+   */
+  agent: [
+    'agent.find.read',
+    'agent.find.manage',
+    'agent.research.read',
+    'agent.research.manage',
+    'agent.products.read',
+    'agent.products.manage',
+    'agent.proposal.read',
+    'agent.proposal.manage',
+  ],
   report: [
     'report.request.read',
     /** CD-92: see the embedded Metabase dashboards (menu + signed URLs). */
@@ -341,6 +376,15 @@ export const PERMISSIONS = {
     'integration.crm.customer.financial.read',
     'integration.crm.sales.read',
     'integration.crm.sales.manage',
+    'integration.crm.deal.read',
+    'integration.crm.deal.manage',
+    'integration.crm.quotation.read',
+    'integration.crm.quotation.manage',
+    'integration.crm.order.read',
+    'integration.crm.order.manage',
+    'integration.crm.target.read',
+    'integration.crm.targetaccount.read',
+    'integration.crm.targetaccount.manage',
     'integration.crm.lead.read',
     'integration.crm.lead.manage',
     'integration.crm.campaign.manage',

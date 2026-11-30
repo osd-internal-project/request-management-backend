@@ -23,10 +23,10 @@ describe('§5.4 guardrail 1 — separation of duties', () => {
     ).not.toThrow();
   });
 
-  it('refuses admin authority combined with approval authority', () => {
+  it('allows admin authority combined with approval authority (admin + employee)', () => {
     expect(() =>
       assertSeparationOfDuties(['admin.role.manage', 'approval.decide']),
-    ).toThrow(AppError);
+    ).not.toThrow();
   });
 
   it('refuses admin authority combined with reading sensitive fields', () => {
@@ -37,13 +37,13 @@ describe('§5.4 guardrail 1 — separation of duties', () => {
 
   it('answers with 422 and names the offending permission', () => {
     try {
-      assertSeparationOfDuties(['admin.role.manage', 'approval.decide']);
+      assertSeparationOfDuties(['admin.role.manage', 'request.sensitive.read']);
       fail('expected the guardrail to reject this combination');
     } catch (error) {
       const appError = error as AppError;
 
       expect(appError.code).toBe('UNPROCESSABLE');
-      expect(appError.message).toContain('approval.decide');
+      expect(appError.message).toContain('request.sensitive.read');
       expect(appError.message).toContain('§5.4');
     }
   });
@@ -53,7 +53,7 @@ describe('§5.4 guardrail 1 — separation of duties', () => {
     // prefix so a newly declared `admin.something` is covered on the day it
     // is added, without editing this guardrail.
     expect(() =>
-      assertSeparationOfDuties(['admin.bi.manage', 'approval.decide']),
+      assertSeparationOfDuties(['admin.bi.manage', 'request.sensitive.read']),
     ).toThrow(AppError);
   });
 

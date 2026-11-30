@@ -1,4 +1,5 @@
 export * from './permissions';
+export * from './permission-split';
 export * from './policy.decorators';
 export * from './policy.guard';
 export * from './acting-policy.guard';

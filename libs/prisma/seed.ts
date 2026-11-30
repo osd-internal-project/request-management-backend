@@ -25,6 +25,7 @@ import {
   permissionType,
 } from '../share/src/policy/permissions';
 import { adminPermissions } from '../share/src/policy/admin-role';
+import { withSplitGrants } from '../share/src/policy/permission-split';
 import { ensureSystemAdminRole, SYSTEM_ADMIN_ROLE_CODE } from './system-role';
 
 const prisma = new PrismaClient();
@@ -76,8 +77,19 @@ const SEED_ROLES: {
       'request.hold',
       'approval.decide',
       'notification.read',
-      // CM-01: ทะเบียนลูกค้าเปิดให้พนักงานสร้าง–แก้ตามสิทธิ์ — scope narrows
-      // what they *see* (own book + own drafts), not whether the menu exists.
+    ],
+  },
+  {
+    /*
+      CRM ที่เคยอยู่ใน "พนักงาน" (ย้ายออก 30 พ.ย. 2569, migration
+      20261130120000_permission_split_by_screen) — แผนกที่ต้องเห็นเฉพาะบางหน้า เช่น BCD
+      ถอนบทบาทนี้แล้วถือบทบาทของตัวเองแทน. CM-01: scope narrows what they *see*
+      (own book + own drafts), not whether the menu exists.
+    */
+    code: 'crm_general',
+    name: 'CRM ทั่วไป',
+    description: 'สิทธิ์ CRM ที่เคยอยู่ในบทบาทพนักงาน',
+    permissions: [
       'crm.customer.read',
       'crm.customer.manage',
       'crm.sales.read',
@@ -564,7 +576,8 @@ async function seedRoles(companyId: string) {
         visibilityLevel: role.visibilityLevel ?? null,
         permissions: {
           createMany: {
-            data: role.permissions.map((permissionCode) => ({
+            // Same table as the split migration, so a fresh seed and a migrated database agree.
+            data: withSplitGrants(role.permissions).map((permissionCode) => ({
               permissionCode,
             })),
             skipDuplicates: true,

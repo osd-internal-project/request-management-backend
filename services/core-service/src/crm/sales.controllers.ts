@@ -360,7 +360,7 @@ export class OpportunitiesController {
     description: 'stage: qualifying · proposing · negotiating · won · lost',
   })
   @Get()
-  @Permissions('crm.sales.read')
+  @Permissions('crm.deal.read')
   list(
     @CurrentPrincipal() principal: Principal,
     @Query() query: ListOpportunitiesQueryDto,
@@ -376,7 +376,7 @@ export class OpportunitiesController {
       'GET /opportunities (ไม่แบ่งหน้า)',
   })
   @Get('summary')
-  @Permissions('crm.sales.read')
+  @Permissions('crm.deal.read')
   summary(
     @CurrentPrincipal() principal: Principal,
     @Query() query: ListOpportunitiesQueryDto,
@@ -392,7 +392,7 @@ export class OpportunitiesController {
       'ส่วนลูกค้าเป็น null ถ้าไม่มี crm.customer.read',
   })
   @Get('dashboard')
-  @Permissions('crm.sales.read')
+  @Permissions('crm.target.read')
   crmDashboard(
     @CurrentPrincipal() principal: Principal,
     @Query() query: CrmDashboardQueryDto,
@@ -408,7 +408,7 @@ export class OpportunitiesController {
       'เหตุผลที่แพ้ · ผลงานรายบุคคล — จำกัดตามขอบเขตที่ผู้เรียกเห็นได้',
   })
   @Get('report')
-  @Permissions('crm.sales.read')
+  @Permissions('crm.target.read')
   salesReport(
     @CurrentPrincipal() principal: Principal,
     @Query() query: SalesReportQueryDto,
@@ -422,7 +422,7 @@ export class OpportunitiesController {
     description: 'ใช้เป็นค่าของ reason_code ตอนปิดแพ้',
   })
   @Get('lost-reasons')
-  @Permissions('crm.sales.read')
+  @Permissions('crm.deal.read')
   lostReasons(@CurrentPrincipal() principal: Principal) {
     return this.opportunities.lostReasonOptions(principal);
   }
@@ -434,7 +434,7 @@ export class OpportunitiesController {
       'ฐานข้อมูลบังคับไว้',
   })
   @Post()
-  @Permissions('crm.sales.manage')
+  @Permissions('crm.deal.manage')
   create(
     @Body() dto: CreateOpportunityDto,
     @CurrentPrincipal() principal: Principal,
@@ -446,7 +446,7 @@ export class OpportunitiesController {
     summary: 'รายละเอียดโอกาสการขาย',
   })
   @Get(':id')
-  @Permissions('crm.sales.read')
+  @Permissions('crm.deal.read')
   findOne(@Param('id') id: string, @CurrentPrincipal() principal: Principal) {
     return this.opportunities.findOne(id, principal);
   }
@@ -458,7 +458,7 @@ export class OpportunitiesController {
       'ปิดแพ้ใช้ /lose',
   })
   @Patch(':id')
-  @Permissions('crm.sales.manage')
+  @Permissions('crm.deal.manage')
   update(
     @Param('id') id: string,
     @Body() dto: UpdateOpportunityDto,
@@ -473,7 +473,7 @@ export class OpportunitiesController {
     description: 'ใหม่สุดก่อน · อ่านได้แม้โอกาสการขายปิดแล้ว',
   })
   @Get(':id/activities')
-  @Permissions('crm.sales.read')
+  @Permissions('crm.deal.read')
   listActivities(
     @Param('id') id: string,
     @CurrentPrincipal() principal: Principal,
@@ -488,7 +488,7 @@ export class OpportunitiesController {
       'ใหม่สุดก่อน · `standards` = เงื่อนไขมาตรฐานที่ใช้อยู่ของบริษัท (ตั้งที่หน้าตั้งค่า CRM)',
   })
   @Get(':id/negotiations')
-  @Permissions('crm.sales.read')
+  @Permissions('crm.deal.read')
   listNegotiations(
     @Param('id') id: string,
     @CurrentPrincipal() principal: Principal,
@@ -505,7 +505,7 @@ export class OpportunitiesController {
     summary: 'บันทึกรอบการต่อรอง (นอกมาตรฐาน = ส่งฝ่ายกฎหมายอัตโนมัติ)',
   })
   @Post(':id/negotiations')
-  @Permissions('crm.sales.manage')
+  @Permissions('crm.deal.manage')
   recordNegotiation(
     @Param('id') id: string,
     @Body() dto: CreateNegotiationRoundDto,
@@ -520,7 +520,7 @@ export class OpportunitiesController {
     summary: 'เลขหมายที่จองให้โอกาสการขาย (Reserve-phone)',
   })
   @Get(':id/phone-numbers')
-  @Permissions('crm.sales.read')
+  @Permissions('crm.deal.read')
   listPhoneNumbers(
     @Param('id') id: string,
     @CurrentPrincipal() principal: Principal,
@@ -531,7 +531,7 @@ export class OpportunitiesController {
   /** CD-78 ค้นเบอร์ว่างจาก Reserve-phone (ถามสด ไม่เก็บคลังเบอร์). */
   @ApiOperation({ summary: 'ค้นเบอร์ว่างจาก Reserve-phone' })
   @Get(':id/phone-numbers/available')
-  @Permissions('crm.sales.manage')
+  @Permissions('crm.deal.manage')
   searchPhoneNumbers(
     @Param('id') id: string,
     @Query() query: SearchPhoneNumbersQueryDto,
@@ -546,7 +546,7 @@ export class OpportunitiesController {
    */
   @ApiOperation({ summary: 'จองเบอร์ให้โอกาสการขาย' })
   @Post(':id/phone-numbers')
-  @Permissions('crm.sales.manage')
+  @Permissions('crm.deal.manage')
   reservePhoneNumbers(
     @Param('id') id: string,
     @Body() dto: ReservePhoneNumbersDto,
@@ -557,7 +557,7 @@ export class OpportunitiesController {
 
   @ApiOperation({ summary: 'ต่ออายุการจองเบอร์ (นับจากวันนี้)' })
   @Post(':id/phone-numbers/:reservationId/extend')
-  @Permissions('crm.sales.manage')
+  @Permissions('crm.deal.manage')
   extendPhoneReservation(
     @Param('id') id: string,
     @Param('reservationId') reservationId: string,
@@ -569,7 +569,7 @@ export class OpportunitiesController {
 
   @ApiOperation({ summary: 'ปล่อยเบอร์ที่จองคืน Reserve-phone' })
   @Post(':id/phone-numbers/:reservationId/release')
-  @Permissions('crm.sales.manage')
+  @Permissions('crm.deal.manage')
   releasePhoneReservation(
     @Param('id') id: string,
     @Param('reservationId') reservationId: string,
@@ -585,7 +585,7 @@ export class OpportunitiesController {
       'type: call · email · meeting · task · note — ไม่มี due_at = ทำแล้ว, มี = นัดติดตามครั้งถัดไป',
   })
   @Post(':id/activities')
-  @Permissions('crm.sales.manage')
+  @Permissions('crm.deal.manage')
   addActivity(
     @Param('id') id: string,
     @Body() dto: CreateLeadActivityDto,
@@ -599,7 +599,7 @@ export class OpportunitiesController {
     summary: 'แก้กิจกรรมของโอกาสการขาย หรือติ๊กเสร็จ',
   })
   @Patch(':id/activities/:activityId')
-  @Permissions('crm.sales.manage')
+  @Permissions('crm.deal.manage')
   updateActivity(
     @Param('id') id: string,
     @Param('activityId') activityId: string,
@@ -622,7 +622,7 @@ export class OpportunitiesController {
       'customerCreated บอกว่าสร้างใหม่หรือไม่',
   })
   @Post(':id/sale-orders')
-  @Permissions('crm.sales.manage')
+  @Permissions('crm.order.manage')
   openSaleOrder(
     @Param('id') id: string,
     @Body() dto: OpenSaleOrderDto,
@@ -640,7 +640,7 @@ export class OpportunitiesController {
     description: 'สร้างได้จากที่นี่ที่เดียว — ไม่มี POST /quotations',
   })
   @Post(':id/quotations')
-  @Permissions('crm.sales.manage')
+  @Permissions('crm.quotation.manage')
   @SensitiveResource('quotation')
   createQuotation(
     @Param('id') id: string,
@@ -656,7 +656,7 @@ export class OpportunitiesController {
       'CD-199 margin ของดีล — รวมใบเสนอราคาเวอร์ชันล่าสุดที่ยังมีผล (ต้นทุน/margin ถูกปกปิดตามสิทธิ์)',
   })
   @Get(':id/margin')
-  @Permissions('crm.sales.read')
+  @Permissions('crm.deal.read')
   @SensitiveResource('quotation')
   dealMargin(
     @Param('id') id: string,
@@ -672,7 +672,7 @@ export class OpportunitiesController {
       'reason_code ต้องมีอยู่จริงและยัง active. ปิดแล้วเปิดใหม่ไม่ได้',
   })
   @Post(':id/lose')
-  @Permissions('crm.sales.manage')
+  @Permissions('crm.deal.manage')
   lose(
     @Param('id') id: string,
     @Body() dto: LoseOpportunityDto,
@@ -694,7 +694,7 @@ export class SaleOrdersController {
     description: 'status: open · cancelled',
   })
   @Get()
-  @Permissions('crm.sales.read')
+  @Permissions('crm.order.read')
   list(
     @CurrentPrincipal() principal: Principal,
     @Query() query: ListSaleOrdersQueryDto,
@@ -706,7 +706,7 @@ export class SaleOrdersController {
     summary: 'รายละเอียดใบสั่งขาย',
   })
   @Get(':id')
-  @Permissions('crm.sales.read')
+  @Permissions('crm.order.read')
   findOne(@Param('id') id: string, @CurrentPrincipal() principal: Principal) {
     return this.saleOrders.findOne(id, principal);
   }
@@ -717,7 +717,7 @@ export class SaleOrdersController {
     description: 'ไม่มี DELETE และการยกเลิกไม่ย้อนโอกาสการขายกลับจาก won',
   })
   @Post(':id/cancel')
-  @Permissions('crm.sales.manage')
+  @Permissions('crm.order.manage')
   cancel(
     @Param('id') id: string,
     @Body() dto: CancelSaleOrderDto,
@@ -741,7 +741,7 @@ export class SalesTargetsController {
       'ปิดในเดือน) เทียบเป้า — เห็นตามขอบเขต: ของตัวเอง/ทีมที่ดูแล หรือทั้งบริษัท',
   })
   @Get()
-  @Permissions('crm.sales.read')
+  @Permissions('crm.target.read')
   list(
     @CurrentPrincipal() principal: Principal,
     @Query() query: ListSalesTargetsQueryDto,
@@ -769,7 +769,7 @@ export class SalesTargetsController {
     description: 'รวมค่าเดิม ผู้เปลี่ยน เหตุผล และสถานะการอนุมัติ',
   })
   @Get(':id/revisions')
-  @Permissions('crm.sales.read')
+  @Permissions('crm.target.read')
   revisions(@Param('id') id: string, @CurrentPrincipal() principal: Principal) {
     return this.targets.history(id, principal);
   }
@@ -839,7 +839,7 @@ export class TargetAccountsController {
       'เรียงตามลำดับความสำคัญ (high ก่อน) แล้วเก่าก่อน · view=mine|all|unassigned',
   })
   @Get()
-  @Permissions('crm.lead.read')
+  @Permissions('crm.targetaccount.read')
   list(
     @CurrentPrincipal() principal: Principal,
     @Query() query: ListTargetAccountsQueryDto,
@@ -849,7 +849,7 @@ export class TargetAccountsController {
 
   @ApiOperation({ summary: 'เพิ่มบริษัทเป้าหมาย' })
   @Post()
-  @Permissions('crm.lead.manage')
+  @Permissions('crm.targetaccount.manage')
   create(
     @Body() dto: CreateTargetAccountDto,
     @CurrentPrincipal() principal: Principal,
@@ -859,7 +859,7 @@ export class TargetAccountsController {
 
   @ApiOperation({ summary: 'แก้ไขบริษัทเป้าหมาย / ลำดับ / ผู้รับผิดชอบ' })
   @Patch(':id')
-  @Permissions('crm.lead.manage')
+  @Permissions('crm.targetaccount.manage')
   update(
     @Param('id') id: string,
     @Body() dto: UpdateTargetAccountDto,
@@ -874,7 +874,7 @@ export class TargetAccountsController {
       'ข้อมูลบริษัทไหลไปที่ Lead แล้วงานเดินบน Lead ต่อ · ตอบ lead_id',
   })
   @Post(':id/approach')
-  @Permissions('crm.lead.manage')
+  @Permissions('crm.targetaccount.manage')
   approach(
     @Param('id') id: string,
     @Body() dto: ApproachTargetAccountDto,
@@ -885,7 +885,7 @@ export class TargetAccountsController {
 
   @ApiOperation({ summary: 'ตัดบริษัทเป้าหมายออกพร้อมเหตุผล' })
   @Post(':id/drop')
-  @Permissions('crm.lead.manage')
+  @Permissions('crm.targetaccount.manage')
   drop(
     @Param('id') id: string,
     @Body() dto: DropTargetAccountDto,
@@ -896,7 +896,7 @@ export class TargetAccountsController {
 
   @ApiOperation({ summary: 'นำบริษัทที่ตัดออกกลับมาเล็งใหม่' })
   @Post(':id/reopen')
-  @Permissions('crm.lead.manage')
+  @Permissions('crm.targetaccount.manage')
   reopen(@Param('id') id: string, @CurrentPrincipal() principal: Principal) {
     return this.targets.reopen(id, principal);
   }

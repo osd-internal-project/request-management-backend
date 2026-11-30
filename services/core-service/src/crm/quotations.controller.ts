@@ -50,7 +50,7 @@ export class QuotationsController {
     description: 'current=true คัดเฉพาะเวอร์ชันล่าสุดของแต่ละเลขที่',
   })
   @Get()
-  @Permissions('crm.sales.read')
+  @Permissions('crm.quotation.read')
   list(
     @CurrentPrincipal() principal: Principal,
     @Query() query: ListQuotationsQueryDto,
@@ -63,7 +63,7 @@ export class QuotationsController {
     description: 'ต้นทุนและ margin ถูกปกปิดถ้าไม่มีสิทธิ์อ่านข้อมูลอ่อนไหว',
   })
   @Get(':id')
-  @Permissions('crm.sales.read')
+  @Permissions('crm.quotation.read')
   findOne(@Param('id') id: string, @CurrentPrincipal() principal: Principal) {
     return this.quotations.findOne(id, principal);
   }
@@ -75,7 +75,7 @@ export class QuotationsController {
       'หัวกระดาษ + ผู้ซื้อ + รายการ — ไม่มีต้นทุนและ margin ไม่ว่าผู้เรียกมีสิทธิ์อะไร',
   })
   @Get(':id/print')
-  @Permissions('crm.sales.read')
+  @Permissions('crm.quotation.read')
   printView(@Param('id') id: string, @CurrentPrincipal() principal: Principal) {
     return this.print.printView(id, principal);
   }
@@ -86,7 +86,7 @@ export class QuotationsController {
       'ไฟล์เดียวกับที่แนบอีเมลถึงลูกค้า — ไม่มีต้นทุนและ margin; ใบที่ยังไม่อนุมัติมีลายน้ำ "ร่าง"',
   })
   @Get(':id/pdf')
-  @Permissions('crm.sales.read')
+  @Permissions('crm.quotation.read')
   async pdf(@Param('id') id: string, @CurrentPrincipal() principal: Principal) {
     const file = await this.print.pdf(id, principal);
     return new StreamableFile(file.content, {
@@ -100,7 +100,7 @@ export class QuotationsController {
     description: 'แก้ได้เฉพาะสถานะ draft — ใบที่ยื่นหรือส่งแล้วต้องใช้ /revise',
   })
   @Patch(':id')
-  @Permissions('crm.sales.manage')
+  @Permissions('crm.quotation.manage')
   update(
     @Param('id') id: string,
     @Body() dto: UpdateQuotationDto,
@@ -119,7 +119,7 @@ export class QuotationsController {
       'CRM_QUOTATION_APPROVAL_UNAVAILABLE และใบคงอยู่ที่ draft',
   })
   @Post(':id/submit')
-  @Permissions('crm.sales.manage')
+  @Permissions('crm.quotation.manage')
   submit(
     @Param('id') id: string,
     @Body() dto: SubmitQuotationDto,
@@ -134,7 +134,7 @@ export class QuotationsController {
     description: 'approved → sent',
   })
   @Post(':id/send')
-  @Permissions('crm.sales.manage')
+  @Permissions('crm.quotation.manage')
   send(@Param('id') id: string, @CurrentPrincipal() principal: Principal) {
     return this.quotations.send(id, principal);
   }
@@ -144,7 +144,7 @@ export class QuotationsController {
     description: 'sent → accepted — สถานะที่ใช้เปิดใบสั่งขายได้',
   })
   @Post(':id/accept')
-  @Permissions('crm.sales.manage')
+  @Permissions('crm.quotation.manage')
   accept(
     @Param('id') id: string,
     @Body() dto: AcceptQuotationDto,
@@ -158,7 +158,7 @@ export class QuotationsController {
     description: 'sent → declined พร้อมเหตุผล',
   })
   @Post(':id/decline')
-  @Permissions('crm.sales.manage')
+  @Permissions('crm.quotation.manage')
   decline(
     @Param('id') id: string,
     @Body() dto: DeclineQuotationDto,
@@ -175,7 +175,7 @@ export class QuotationsController {
       '· approved · sent · declined',
   })
   @Post(':id/revise')
-  @Permissions('crm.sales.manage')
+  @Permissions('crm.quotation.manage')
   revise(@Param('id') id: string, @CurrentPrincipal() principal: Principal) {
     return this.quotations.revise(id, principal);
   }
@@ -187,7 +187,7 @@ export class QuotationsController {
       'ทำได้จาก draft · pending_approval · approved · sent — ไม่มี DELETE',
   })
   @Post(':id/cancel')
-  @Permissions('crm.sales.manage')
+  @Permissions('crm.quotation.manage')
   cancel(
     @Param('id') id: string,
     @Body() dto: CancelQuotationDto,

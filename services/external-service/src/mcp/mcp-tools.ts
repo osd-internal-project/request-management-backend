@@ -221,6 +221,9 @@ export class McpToolRegistry implements OnModuleInit {
     request_get_requests_ref_tree: (args, { actor }) =>
       this.external.treeOf(requireString(args, 'ref'), actor),
 
+    request_get_requests_ref_comments: (args, { actor }) =>
+      this.external.commentsOf(requireString(args, 'ref'), actor),
+
     // การเบิก in chat is read only; the same visibility as the screens (`visibleWhere`).
     disbursement_get_disbursements: (args, { actor }) =>
       this.disbursements.list(actor, args as never),

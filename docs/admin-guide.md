@@ -51,9 +51,10 @@ Two rules the system enforces and will not let you talk it out of:
 
 - A role with holders **cannot be deleted**, only deactivated (ROLE-02).
 - A role holding any `admin.*` permission **cannot also hold**
-  `approval.decide` or `request.sensitive.read` (§5.4 guardrail 1). Configuring
-  the system and acting under it are separate jobs. The screen greys those
-  boxes; the API refuses the save with 422 either way.
+  `request.sensitive.read` (§5.4 guardrail 1), checked on everything the person
+  holds together. `approval.decide` is allowed since 30 พ.ย. 2569, so an admin
+  can also hold `employee`. The screen greys that box; the API refuses the save
+  with 422 either way.
 
 **`+ ผูกมือ`** binds someone by hand for an emergency. It shows as `ผูกมือ` and
 is the only kind you can withdraw here — `จาก Keycloak` grants are withdrawn in

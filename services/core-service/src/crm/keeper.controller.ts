@@ -29,7 +29,7 @@ export class KeeperController {
       'สุขภาพ = สัญญาณที่แย่ที่สุด (เคสเกิน SLA, ใบแจ้งหนี้เลยกำหนด, สัญญาใกล้หมดไม่มีดีลต่ออายุ, ความพึงพอใจต่ำ, ไม่ได้ติดต่อนาน) · เรียงแดงก่อน · สูงสุด 300 บัญชี',
   })
   @Get('keeper/portfolio')
-  @Permissions('crm.customer.read')
+  @Permissions('crm.keeper.read')
   portfolio(
     @Query() query: PortfolioQueryDto,
     @CurrentPrincipal() principal: Principal,
@@ -43,14 +43,14 @@ export class KeeperController {
     description: 'นอกขอบเขตที่มองเห็นตอบ 404 (SCOPE-03)',
   })
   @Get('customers/:id/account')
-  @Permissions('crm.customer.read')
+  @Permissions('crm.keeper.read')
   account(@Param('id') id: string, @CurrentPrincipal() principal: Principal) {
     return this.keeper.account(id, principal);
   }
 
   @ApiOperation({ summary: 'บันทึกแผนบัญชีของลูกค้า' })
   @Put('customers/:id/account-plan')
-  @Permissions('crm.customer.manage')
+  @Permissions('crm.keeper.manage')
   savePlan(
     @Param('id') id: string,
     @Body() dto: SaveAccountPlanDto,
@@ -65,7 +65,7 @@ export class KeeperController {
       'review = ทบทวนตามรอบ (ใส่ความพึงพอใจ 1–5 ได้) และเลื่อนรอบถัดไปให้อัตโนมัติ',
   })
   @Post('customers/:id/touchpoints')
-  @Permissions('crm.customer.manage')
+  @Permissions('crm.keeper.manage')
   addTouchpoint(
     @Param('id') id: string,
     @Body() dto: CreateTouchpointDto,
