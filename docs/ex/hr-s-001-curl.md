@@ -203,7 +203,7 @@ curl -s "$BASE/request/request-types?q=HR-S-001" \
 [uat-request-open-api-keycloak/](./uat-request-open-api-keycloak/) · [uat-disbursement-open-api/](./uat-disbursement-open-api/))
 ผ่าน route เดียวกัน เปลี่ยนค่าเป็นของ HR-S-001 · `<…>` = ค่าที่ได้ตอนยิง · `…` = ตัดออกเพื่อให้สั้น
 
-มี response อยู่ 4 แบบ
+มี response อยู่ 5 แบบ
 
 | แบบ | ขั้น | หน้าตา |
 |---|---|---|
@@ -306,6 +306,8 @@ curl -s "$BASE/request/request-types?q=HR-S-001" \
   "page": 1, "page_size": 20, "total": 1 }
 ```
 
+`available_actions` จะมี approve / reject / send_back / comment แน่นอน ส่วนจะมี `cancel` ด้วยไหมขึ้นกับ role (orasak เป็น admin)
+
 ### 08 · 201 (E)
 
 ```json
@@ -358,6 +360,6 @@ curl -s "$BASE/request/request-types?q=HR-S-001" \
 | 08 ส่ง `note` ว่าง | 400 `VALIDATION_FAILED` | `details: [{field: "note", reason: "required"}]` |
 | 08 ยิงตอนคำขอไม่ได้อยู่ `pending_approval` | 409 `REQ_STATE_INVALID` | คำขอนี้ไม่ได้อยู่ระหว่างรอการอนุมัติ |
 | อีเมลใน `X-Acting-User` สะกดหรือตัวพิมพ์ไม่ตรง | 404 `NOT_FOUND` | (ไม่บอกสาเหตุ) |
-| key ถูก revoke หรือผิด | 401 | — |
+| key ถูก revoke หรือผิด | 401 `UNAUTHORIZED` (ยังไม่เคยยิงจริง) | — |
 
 ถ้าผลจริงไม่ตรงกับข้างบน ให้จดสถานะ HTTP และ `code` ที่ได้กลับมา

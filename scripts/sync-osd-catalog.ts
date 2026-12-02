@@ -1,9 +1,7 @@
-import { existsSync, readdirSync, readFileSync } from 'fs';
-import { join, resolve } from 'path';
 import { PrismaService } from '@request-management/share';
 import { RequestsService } from '../services/core-service/src/requests/requests.service';
 import type { CreateRequestTypeDto } from '../services/core-service/src/requests/dto/request.dto';
-import { text, number, type Row } from '../libs/prisma/request-log-source';
+import { REQUEST_LOG_DIR, readTypes, sheetFromAll, text } from '../libs/prisma/request-log-source';
 import {
   connectAdmin,
   findAccount,
@@ -29,16 +27,11 @@ import {
  * one email fix — it never creates a realm account.
  */
 
-const SOURCE_DIR =
-  process.env.REQUEST_LOG_DIR ?? resolve(__dirname, '../../source/bakdata/extracted');
 const COMPANY_CODE = 'OSD';
 const ROOT_UNIT_CODE = 'OSD-OU0001';
 const ACTOR = 'script:sync-osd-catalog';
 const HOURS_PER_DAY = 8;
-const TYPE_CODE = /^[A-Z]{2}-\d{2}$/;
 const THAI = /[฀-๿]/;
-/** PS-01 is `PS01`, seeded with its own form by seed-presales-type.ts. */
-const SKIP_TYPES = new Set(['PS-01']);
 /** From the old user export (source/users_202609160951.csv); the 2569 logs have no email for them. */
 const STAFF_EMAILS: Record<string, string> = { 'EMP-234': 'khunnaphatk@osd.co.th' };
 /** Stated by the user on 10 Nov 2026; no source file carries it. */
@@ -49,50 +42,9 @@ interface Action {
   run: () => Promise<void>;
 }
 
-/** One sheet from every extracted workbook. */
-function sheetFromAll(sheet: string): Row[][] {
-  return readdirSync(SOURCE_DIR)
-    .map((dir) => join(SOURCE_DIR, dir, `${sheet}.json`))
-    .filter((file) => existsSync(file))
-    // The extractor writes `Row[]`; scripts/extract-request-log.py is the contract.
-    .map((file) => JSON.parse(readFileSync(file, 'utf8')) as Row[]);
-}
-
-/** The value most files agree on — two files carry a stray variant of PC-02. */
-function majority<T>(values: T[]): T {
-  const counts = new Map<string, { value: T; n: number }>();
-  for (const value of values) {
-    const key = JSON.stringify(value);
-    const entry = counts.get(key) ?? { value, n: 0 };
-    entry.n += 1;
-    counts.set(key, entry);
-  }
-  return [...counts.values()].sort((a, b) => b.n - a.n)[0].value;
-}
-
-function readTypes() {
-  const seen = new Map<string, { name: string; category: string; owner: string; slaDays: number | null; workflow: string }[]>();
-  for (const rows of sheetFromAll('10_LIST_REQUEST_TYPE')) {
-    for (const row of rows) {
-      const code = text(row, 'A');
-      if (!TYPE_CODE.test(code) || SKIP_TYPES.has(code)) continue;
-      const list = seen.get(code) ?? [];
-      list.push({
-        name: text(row, 'B').replace(/\s+/g, ' '),
-        category: text(row, 'C'),
-        owner: text(row, 'D'),
-        slaDays: number(row, 'E'),
-        workflow: text(row, 'G'),
-      });
-      seen.set(code, list);
-    }
-  }
-  return [...seen].map(([code, variants]) => ({ code, ...majority(variants) }));
-}
-
 function readDepartments(): Map<string, string> {
   const labels = new Map<string, string>();
-  for (const rows of sheetFromAll('11_LIST_DEPARTMENT')) {
+  for (const rows of sheetFromAll(REQUEST_LOG_DIR, '11_LIST_DEPARTMENT')) {
     for (const row of rows.filter((r) => r.row >= 6)) {
       const code = text(row, 'A');
       const english = text(row, 'B');
@@ -104,7 +56,7 @@ function readDepartments(): Map<string, string> {
 
 function readStaff() {
   const staff = new Map<string, { name: string; position: string; dept: string }>();
-  for (const rows of sheetFromAll('14_LIST_STAFF')) {
+  for (const rows of sheetFromAll(REQUEST_LOG_DIR, '14_LIST_STAFF')) {
     for (const row of rows.filter((r) => r.row >= 6)) {
       const code = text(row, 'B');
       if (!code || code === 'employee_code' || code === 'รหัส' || !text(row, 'C') || staff.has(code)) continue;
@@ -120,7 +72,7 @@ const bareName = (name: string) =>
 
 async function main() {
   const apply = isApply(process.argv.slice(2));
-  console.log(`DB: ${maskedDatabaseTarget()} | source: ${SOURCE_DIR} | mode: ${apply ? 'APPLY' : 'dry-run'}`);
+  console.log(`DB: ${maskedDatabaseTarget()} | source: ${REQUEST_LOG_DIR} | mode: ${apply ? 'APPLY' : 'dry-run'}`);
 
   const keycloak: KeycloakAdminContext | null =
     process.env.SYNC_OSD_KEYCLOAK === '1'
@@ -202,7 +154,7 @@ async function main() {
     });
     const effectiveReceivers = new Set<string>();
 
-    for (const type of readTypes()) {
+    for (const type of readTypes(REQUEST_LOG_DIR)) {
       const existing = existingTypes.find((t) => t.code === type.code);
       if (!existing) {
         actions.push({
