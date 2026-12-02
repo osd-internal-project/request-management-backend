@@ -78,6 +78,14 @@ const SEED_ROLES: {
       'request.hold',
       'approval.decide',
       'notification.read',
+      // เมนูที่เคยเปิดทุกคนในโค้ด (2 ธ.ค. 2569) — admin ถอดจากพนักงานได้บนหน้าบทบาท
+      'hr.self.read',
+      'hr.team.read',
+      'pm.workspace.read',
+      'kb.article.read',
+      'crm.brand.read',
+      'crm.handover.read',
+      'disbursement.list.read',
     ],
   },
   {
