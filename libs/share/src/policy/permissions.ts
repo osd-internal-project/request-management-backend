@@ -96,6 +96,9 @@ export const PERMISSIONS = {
     /** บริษัทเป้าหมาย. */
     'crm.targetaccount.read',
     'crm.targetaccount.manage',
+    /** เมนูงานส่งมอบ (CD-84) และคลังแบรนด์ (CD-273) — คุมเมนูเท่านั้น, route ยัง `@Authenticated` (2 ธ.ค. 2569). */
+    'crm.handover.read',
+    'crm.brand.read',
     /**
      * CD-82: ตั้งเป้ายอดขายรายเดือนของพนักงาน/ทีม/ฝ่ายในบริษัท. ปรับเป้าของงวดที่
      * เริ่มแล้วต้องผ่านคำขออนุมัติ (ประเภทตั้งที่ ตั้งค่า CRM) — สิทธิ์นี้ยื่นได้
@@ -206,6 +209,8 @@ export const PERMISSIONS = {
    * pays and closes; `fund.manage` keeps the petty-cash funds.
    */
   disbursement: [
+    /** เมนูรายการเบิก (เดิมเปิดด้วย `request.read`) — คุมเมนูเท่านั้น (2 ธ.ค. 2569). */
+    'disbursement.list.read',
     'disbursement.read.any',
     'disbursement.verify',
     'disbursement.pay',
@@ -216,7 +221,8 @@ export const PERMISSIONS = {
    * `pm.project.manage` opens projects from signed contracts and names their
    * manager and team. A project's manager and members see it without either.
    */
-  pm: ['pm.project.read', 'pm.project.manage'],
+  /** `pm.workspace.read` = เมนูโครงการ/workload/ตั้งค่า (เดิมเปิดด้วย `notification.read`) — คุมเมนูเท่านั้น. */
+  pm: ['pm.project.read', 'pm.project.manage', 'pm.workspace.read'],
   /**
    * CD-12 Pricing. `pricing.price.manage` keeps the standard price list
    * (CD-194); `pricing.price.read` sees it. A salesperson gets the price of a
@@ -244,6 +250,9 @@ export const PERMISSIONS = {
      */
     'hr.employee.read',
     'hr.employee.manage',
+    /** เมนู HR ของฉัน/timesheet/ลา และ เมนูหัวหน้า (ทีม, อนุมัติ, ใครว่าง) — คุมเมนูเท่านั้น. */
+    'hr.self.read',
+    'hr.team.read',
   ],
   /**
    * CD-21 Service & Support. `service.asset.read` sees the installed base
@@ -280,7 +289,8 @@ export const PERMISSIONS = {
    * rates them and writes drafts; `kb.article.manage` (knowledge owners)
    * edits anyone's, publishes, archives and keeps the categories.
    */
-  kb: ['kb.article.manage'],
+  /** `kb.article.read` = เมนูคลังความรู้/รอตรวจ/ช่องว่าง — คุมเมนูเท่านั้น. */
+  kb: ['kb.article.read', 'kb.article.manage'],
   admin: [
     'admin.role.manage',
     'admin.org.manage',
