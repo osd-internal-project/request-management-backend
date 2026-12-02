@@ -1,5 +1,6 @@
 export * from './permissions';
 export * from './permission-split';
+export * from './customer-tabs';
 export * from './policy.decorators';
 export * from './policy.guard';
 export * from './acting-policy.guard';
