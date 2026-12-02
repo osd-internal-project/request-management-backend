@@ -7,6 +7,7 @@ import {
   PortfolioQueryDto,
   SaveAccountPlanDto,
 } from './dto/keeper.dto';
+import { assertCustomerTab } from './customer-tab-access';
 import { KeeperService } from './keeper.service';
 
 /**
@@ -45,6 +46,7 @@ export class KeeperController {
   @Get('customers/:id/account')
   @Permissions('crm.keeper.read')
   account(@Param('id') id: string, @CurrentPrincipal() principal: Principal) {
+    assertCustomerTab(principal, 'c360.account.read');
     return this.keeper.account(id, principal);
   }
 

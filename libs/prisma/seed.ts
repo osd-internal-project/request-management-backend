@@ -26,6 +26,7 @@ import {
 } from '../share/src/policy/permissions';
 import { adminPermissions } from '../share/src/policy/admin-role';
 import { withSplitGrants } from '../share/src/policy/permission-split';
+import { withCustomerTabGrants } from '../share/src/policy/customer-tabs';
 import { ensureSystemAdminRole, SYSTEM_ADMIN_ROLE_CODE } from './system-role';
 
 const prisma = new PrismaClient();
@@ -576,10 +577,12 @@ async function seedRoles(companyId: string) {
         visibilityLevel: role.visibilityLevel ?? null,
         permissions: {
           createMany: {
-            // Same table as the split migration, so a fresh seed and a migrated database agree.
-            data: withSplitGrants(role.permissions).map((permissionCode) => ({
-              permissionCode,
-            })),
+            // Same tables as the split and customer-tab migrations, so a fresh seed and a migrated database agree.
+            data: withCustomerTabGrants(withSplitGrants(role.permissions)).map(
+              (permissionCode) => ({
+                permissionCode,
+              }),
+            ),
             skipDuplicates: true,
           },
         },

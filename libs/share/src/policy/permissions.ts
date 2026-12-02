@@ -132,6 +132,33 @@ export const PERMISSIONS = {
    */
   presales: ['presales.solution.read', 'presales.solution.manage'],
   /**
+   * แท็บในหน้าลูกค้า 360° ทีละแท็บ (2 ธ.ค. 2569) — ใช้คู่กับ `crm.customer.read`;
+   * แท็บที่ข้อมูลมาจาก module อื่นต้องมีสิทธิ์ของ module นั้นด้วย (`CUSTOMER_TABS`).
+   */
+  c360: [
+    'c360.contacts.read',
+    'c360.account.read',
+    'c360.locations.read',
+    'c360.branches.read',
+    'c360.segments.read',
+    'c360.deals.read',
+    'c360.quotations.read',
+    'c360.pricing-exceptions.read',
+    'c360.versions.read',
+    'c360.installed-base.read',
+    'c360.entitlements.read',
+    'c360.orders.read',
+    'c360.requests.read',
+    'c360.contracts.read',
+    'c360.projects.read',
+    'c360.cases.read',
+    'c360.history.read',
+    'c360.timeline.read',
+    'c360.kyc.read',
+    'c360.financials.read',
+    'c360.assets.read',
+  ],
+  /**
    * งานที่ส่งให้ AI agent (Vuvagent) ต่องาน — `read` เห็น record และการ์ดของงานนั้น,
    * `manage` สั่งงาน. คู่กับ `AGENT_ACTIONS` ใน core-service `agent-actions.ts`.
    */
