@@ -11,6 +11,7 @@ import {
   hasPermission,
   paginated,
   Principal,
+  CustomerTabPermission,
   PrismaTransactionService,
   toOrderBy,
   toSkipTake,
@@ -86,6 +87,8 @@ const SORTABLE = [
   'updatedAt',
   'customerCode',
   'nameTh',
+  'branchCode',
+  'branchName',
   'status',
 ] as const;
 
@@ -133,11 +136,22 @@ export class CustomersService {
     const { skip, take } = toSkipTake(query);
     const where = this.scopedWhere(actor, query);
 
+    // Most sortable columns repeat (status, branch 00000), and Postgres orders
+    // ties however it likes — without a second key a row can show on two pages
+    // and another on none.
+    // Most customers have no branch name; left to Postgres they would lead a
+    // descending sort, burying every row that has one.
+    const sorted = toOrderBy(query.sort, SORTABLE);
+    const primary: Prisma.CustomerOrderByWithRelationInput | undefined =
+      sorted?.branchName
+        ? { branchName: { sort: sorted.branchName, nulls: 'last' } }
+        : sorted;
+
     const [rows, total] = await Promise.all([
       this.customers.search(where, {
         skip,
         take,
-        orderBy: toOrderBy(query.sort, SORTABLE),
+        orderBy: primary ? [primary, { id: 'asc' }] : undefined,
       }),
       this.customers.countWhere(where),
     ]);
@@ -191,6 +205,62 @@ export class CustomersService {
         { locations: { some: { active: true, OR: locationMatch(q) } } },
       ];
     }
+
+    // ค้นหาเพิ่มเติม — every field given narrows the list (AND). Kept inside
+    // `filters`, so the summary counts built from it stay in step.
+    const fields: Prisma.CustomerWhereInput[] = [];
+    const text = (value?: string) => value?.trim() || undefined;
+    const code = text(query.customer_code);
+    const name = text(query.name);
+    const branchCode = text(query.branch_code);
+    const branchName = text(query.branch_name);
+    const taxId = text(query.tax_id);
+    const externalCode = text(query.external_code);
+
+    if (code) {
+      fields.push({ customerCode: { contains: code, mode: 'insensitive' } });
+    }
+    if (name) {
+      fields.push({
+        OR: [
+          { nameTh: { contains: name, mode: 'insensitive' } },
+          { nameEn: { contains: name, mode: 'insensitive' } },
+        ],
+      });
+    }
+    if (branchCode) fields.push({ branchCode: { contains: branchCode } });
+    if (branchName) {
+      fields.push({
+        branchName: { contains: branchName, mode: 'insensitive' },
+      });
+    }
+    if (taxId) {
+      // CM-08 — the same rule as `search`: no partial match on a masked field.
+      fields.push(
+        taxIdHidden(actor) ? { taxId } : { taxId: { contains: taxId } },
+      );
+    }
+    if (externalCode) {
+      fields.push({
+        externalCodes: {
+          some: {
+            externalCode: { contains: externalCode, mode: 'insensitive' },
+          },
+        },
+      });
+    }
+    if (query.head_office_id) {
+      fields.push({
+        OR: [
+          { id: query.head_office_id },
+          { headOfficeId: query.head_office_id },
+        ],
+      });
+    }
+    if (query.has_branches === 'true') {
+      fields.push({ branchCustomers: { some: {} } });
+    }
+    if (fields.length) filters.AND = fields;
 
     // AND rather than spread: the scope where carries its own OR, and merging
     // two ORs by spread silently drops one of them.
@@ -363,7 +433,11 @@ export class CustomersService {
 
     // CD-68 — the same "about this customer" as the requests tab, so the
     // card and the rows under it cannot disagree.
+    // each card follows its tab (2 ธ.ค. 2569): no tab, no number
+    const sees = (tab: CustomerTabPermission) => hasPermission(actor, tab);
     const seesRequests = hasPermission(actor, 'request.read');
+    const seesRequestCard = seesRequests && sees('c360.requests.read');
+    const seesCaseCard = seesRequests && sees('c360.cases.read');
     const jobs = seesRequests ? await this.workOrderRequestIds(customer) : [];
     const requestWhere = seesRequests
       ? {
@@ -389,9 +463,12 @@ export class CustomersService {
       status: { notIn: ['completed', 'closed', 'cancelled', 'rejected'] },
     };
 
-    const seesFinancials = hasPermission(actor, 'crm.customer.financial.read');
+    const seesFinancials =
+      hasPermission(actor, 'crm.customer.financial.read') &&
+      sees('c360.financials.read');
 
-    const salesWhere = hasPermission(actor, 'crm.sales.read')
+    const salesWhere =
+      hasPermission(actor, 'crm.deal.read') && sees('c360.deals.read')
       ? ({
           AND: [
             visibleSalesWhere(salesAccessSubject(actor)),
@@ -412,24 +489,30 @@ export class CustomersService {
       opportunityOpenCount,
       opportunityOpenSum,
     ] = await Promise.all([
-      this.contacts.count({ where: { customerId: id, active: true } }),
-      this.locations.count({ where: { customerId: id, active: true } }),
-      this.customers.countWhere({
-        headOfficeId: id,
-        mergedIntoCustomerId: null,
-      }),
-      hasPermission(actor, 'request.read')
+      sees('c360.contacts.read')
+        ? this.contacts.count({ where: { customerId: id, active: true } })
+        : Promise.resolve(null),
+      sees('c360.locations.read')
+        ? this.locations.count({ where: { customerId: id, active: true } })
+        : Promise.resolve(null),
+      sees('c360.branches.read')
+        ? this.customers.countWhere({
+            headOfficeId: id,
+            mergedIntoCustomerId: null,
+          })
+        : Promise.resolve(null),
+      seesRequestCard
         ? this.requests.count({ where: requestWhere })
         : Promise.resolve(null),
-      seesRequests
+      seesRequestCard
         ? this.requests.count({
             where: { AND: [requestWhere, stillOpen] } as never,
           })
         : Promise.resolve(null),
-      seesRequests
+      seesCaseCard
         ? this.requests.count({ where: caseWhere })
         : Promise.resolve(null),
-      seesRequests
+      seesCaseCard
         ? this.requests.count({
             where: { AND: [caseWhere, stillOpen] } as never,
           })
@@ -475,7 +558,7 @@ export class CustomersService {
       locations,
       branchCustomers,
       // C360-01 — โอกาสการขายนับผ่าน visibleSalesWhere เดียวกับแท็บ (SCOPE-02);
-      // null = viewer ไม่มี crm.sales.read → การ์ดถูกซ่อน (C360-04).
+      // null = viewer ไม่มีแท็บโอกาสการขาย (c360.deals.read + crm.deal.read) → การ์ดถูกซ่อน (C360-04).
       opportunities:
         opportunityOpenCount === null
           ? null
@@ -1477,7 +1560,13 @@ export class CustomersService {
         companies: { some: { companyId: actor.activeCompanyId } },
       },
       // the owner's unit in THIS company, not another company's
-      select: { id: true, companies: { where: { companyId: actor.activeCompanyId }, select: { orgUnitId: true } } },
+      select: {
+        id: true,
+        companies: {
+          where: { companyId: actor.activeCompanyId },
+          select: { orgUnitId: true },
+        },
+      },
     })) as { id: string; companies: { orgUnitId: string | null }[] } | null;
 
     if (!owner) {

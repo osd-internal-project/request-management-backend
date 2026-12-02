@@ -420,5 +420,5 @@ curl -OJ -H "Authorization: Bearer rfk_..." https://<host>:3503/api/v1/documents
 - เรียงตาม `issue_date` ใหม่สุดก่อน (เอกสารทั่วไปอยู่ท้าย) แล้วตามวันที่อัปโหลด
 - เอกสารที่ถูก "เลิกใช้" ในหน้าตั้งค่าจะไม่อยู่ในรายการ และ `GET documents/{id}` ตอบ 404
 - ทุกการดาวน์โหลดผ่าน External API บันทึก audit (`document.downloaded`)
-- external-service ต้องได้ค่า `MINIO_*` ชุดเดียวกับ core-service — ถ้าไม่มี ดาวน์โหลดตอบ `STORAGE_UNAVAILABLE`
+- external-service ต้องได้ค่า `S3_*` ชุดเดียวกับ core-service — ถ้าไม่มี ดาวน์โหลดตอบ `STORAGE_UNAVAILABLE`
 

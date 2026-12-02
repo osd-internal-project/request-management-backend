@@ -405,8 +405,8 @@ export class ExternalOpportunitiesController {
     description: 'stage: qualifying · proposing · negotiating · won · lost',
   })
   @Get()
-  @Permissions('integration.crm.sales.read')
-  @ActingPermissions('crm.sales.read')
+  @Permissions('integration.crm.deal.read')
+  @ActingPermissions('crm.deal.read')
   list(
     @CurrentPrincipal() principal: Principal,
     @Query() query: ListOpportunitiesQueryDto,
@@ -422,8 +422,8 @@ export class ExternalOpportunitiesController {
       'GET /opportunities (ไม่แบ่งหน้า)',
   })
   @Get('summary')
-  @Permissions('integration.crm.sales.read')
-  @ActingPermissions('crm.sales.read')
+  @Permissions('integration.crm.deal.read')
+  @ActingPermissions('crm.deal.read')
   summary(
     @CurrentPrincipal() principal: Principal,
     @Query() query: ListOpportunitiesQueryDto,
@@ -439,8 +439,8 @@ export class ExternalOpportunitiesController {
       'ส่วนลูกค้าเป็น null ถ้าไม่มี crm.customer.read',
   })
   @Get('dashboard')
-  @Permissions('integration.crm.sales.read')
-  @ActingPermissions('crm.sales.read')
+  @Permissions('integration.crm.target.read')
+  @ActingPermissions('crm.target.read')
   crmDashboard(
     @CurrentPrincipal() principal: Principal,
     @Query() query: CrmDashboardQueryDto,
@@ -456,8 +456,8 @@ export class ExternalOpportunitiesController {
       'เหตุผลที่แพ้ · ผลงานรายบุคคล — จำกัดตามขอบเขตที่ผู้เรียกเห็นได้',
   })
   @Get('report')
-  @Permissions('integration.crm.sales.read')
-  @ActingPermissions('crm.sales.read')
+  @Permissions('integration.crm.target.read')
+  @ActingPermissions('crm.target.read')
   salesReport(
     @CurrentPrincipal() principal: Principal,
     @Query() query: SalesReportQueryDto,
@@ -471,8 +471,8 @@ export class ExternalOpportunitiesController {
     description: 'ใช้เป็นค่าของ reason_code ตอนปิดแพ้',
   })
   @Get('lost-reasons')
-  @Permissions('integration.crm.sales.read')
-  @ActingPermissions('crm.sales.read')
+  @Permissions('integration.crm.deal.read')
+  @ActingPermissions('crm.deal.read')
   lostReasons(@CurrentPrincipal() principal: Principal) {
     return this.opportunities.lostReasonOptions(principal);
   }
@@ -484,8 +484,8 @@ export class ExternalOpportunitiesController {
       'ฐานข้อมูลบังคับไว้',
   })
   @Post()
-  @Permissions('integration.crm.sales.manage')
-  @ActingPermissions('crm.sales.manage')
+  @Permissions('integration.crm.deal.manage')
+  @ActingPermissions('crm.deal.manage')
   create(
     @Body() dto: CreateOpportunityDto,
     @CurrentPrincipal() principal: Principal,
@@ -497,8 +497,8 @@ export class ExternalOpportunitiesController {
     summary: 'รายละเอียดโอกาสการขาย',
   })
   @Get(':id')
-  @Permissions('integration.crm.sales.read')
-  @ActingPermissions('crm.sales.read')
+  @Permissions('integration.crm.deal.read')
+  @ActingPermissions('crm.deal.read')
   findOne(@Param('id') id: string, @CurrentPrincipal() principal: Principal) {
     return this.opportunities.findOne(id, principal);
   }
@@ -510,8 +510,8 @@ export class ExternalOpportunitiesController {
       'ปิดแพ้ใช้ /lose',
   })
   @Patch(':id')
-  @Permissions('integration.crm.sales.manage')
-  @ActingPermissions('crm.sales.manage')
+  @Permissions('integration.crm.deal.manage')
+  @ActingPermissions('crm.deal.manage')
   update(
     @Param('id') id: string,
     @Body() dto: UpdateOpportunityDto,
@@ -526,8 +526,8 @@ export class ExternalOpportunitiesController {
     description: 'ใหม่สุดก่อน · อ่านได้แม้โอกาสการขายปิดแล้ว',
   })
   @Get(':id/activities')
-  @Permissions('integration.crm.sales.read')
-  @ActingPermissions('crm.sales.read')
+  @Permissions('integration.crm.deal.read')
+  @ActingPermissions('crm.deal.read')
   listActivities(
     @Param('id') id: string,
     @CurrentPrincipal() principal: Principal,
@@ -542,8 +542,8 @@ export class ExternalOpportunitiesController {
       'ใหม่สุดก่อน · `standards` = เงื่อนไขมาตรฐานที่ใช้อยู่ของบริษัท (ตั้งที่หน้าตั้งค่า CRM)',
   })
   @Get(':id/negotiations')
-  @Permissions('integration.crm.sales.read')
-  @ActingPermissions('crm.sales.read')
+  @Permissions('integration.crm.deal.read')
+  @ActingPermissions('crm.deal.read')
   listNegotiations(
     @Param('id') id: string,
     @CurrentPrincipal() principal: Principal,
@@ -560,8 +560,8 @@ export class ExternalOpportunitiesController {
     summary: 'บันทึกรอบการต่อรอง (นอกมาตรฐาน = ส่งฝ่ายกฎหมายอัตโนมัติ)',
   })
   @Post(':id/negotiations')
-  @Permissions('integration.crm.sales.manage')
-  @ActingPermissions('crm.sales.manage')
+  @Permissions('integration.crm.deal.manage')
+  @ActingPermissions('crm.deal.manage')
   recordNegotiation(
     @Param('id') id: string,
     @Body() dto: CreateNegotiationRoundDto,
@@ -576,8 +576,8 @@ export class ExternalOpportunitiesController {
     summary: 'เลขหมายที่จองให้โอกาสการขาย (Reserve-phone)',
   })
   @Get(':id/phone-numbers')
-  @Permissions('integration.crm.sales.read')
-  @ActingPermissions('crm.sales.read')
+  @Permissions('integration.crm.deal.read')
+  @ActingPermissions('crm.deal.read')
   listPhoneNumbers(
     @Param('id') id: string,
     @CurrentPrincipal() principal: Principal,
@@ -588,8 +588,8 @@ export class ExternalOpportunitiesController {
   /** CD-78 ค้นเบอร์ว่างจาก Reserve-phone (ถามสด ไม่เก็บคลังเบอร์). */
   @ApiOperation({ summary: 'ค้นเบอร์ว่างจาก Reserve-phone' })
   @Get(':id/phone-numbers/available')
-  @Permissions('integration.crm.sales.manage')
-  @ActingPermissions('crm.sales.manage')
+  @Permissions('integration.crm.deal.manage')
+  @ActingPermissions('crm.deal.manage')
   searchPhoneNumbers(
     @Param('id') id: string,
     @Query() query: SearchPhoneNumbersQueryDto,
@@ -604,8 +604,8 @@ export class ExternalOpportunitiesController {
    */
   @ApiOperation({ summary: 'จองเบอร์ให้โอกาสการขาย' })
   @Post(':id/phone-numbers')
-  @Permissions('integration.crm.sales.manage')
-  @ActingPermissions('crm.sales.manage')
+  @Permissions('integration.crm.deal.manage')
+  @ActingPermissions('crm.deal.manage')
   reservePhoneNumbers(
     @Param('id') id: string,
     @Body() dto: ReservePhoneNumbersDto,
@@ -616,8 +616,8 @@ export class ExternalOpportunitiesController {
 
   @ApiOperation({ summary: 'ต่ออายุการจองเบอร์ (นับจากวันนี้)' })
   @Post(':id/phone-numbers/:reservationId/extend')
-  @Permissions('integration.crm.sales.manage')
-  @ActingPermissions('crm.sales.manage')
+  @Permissions('integration.crm.deal.manage')
+  @ActingPermissions('crm.deal.manage')
   extendPhoneReservation(
     @Param('id') id: string,
     @Param('reservationId') reservationId: string,
@@ -629,8 +629,8 @@ export class ExternalOpportunitiesController {
 
   @ApiOperation({ summary: 'ปล่อยเบอร์ที่จองคืน Reserve-phone' })
   @Post(':id/phone-numbers/:reservationId/release')
-  @Permissions('integration.crm.sales.manage')
-  @ActingPermissions('crm.sales.manage')
+  @Permissions('integration.crm.deal.manage')
+  @ActingPermissions('crm.deal.manage')
   releasePhoneReservation(
     @Param('id') id: string,
     @Param('reservationId') reservationId: string,
@@ -646,8 +646,8 @@ export class ExternalOpportunitiesController {
       'type: call · email · meeting · task · note — ไม่มี due_at = ทำแล้ว, มี = นัดติดตามครั้งถัดไป',
   })
   @Post(':id/activities')
-  @Permissions('integration.crm.sales.manage')
-  @ActingPermissions('crm.sales.manage')
+  @Permissions('integration.crm.deal.manage')
+  @ActingPermissions('crm.deal.manage')
   addActivity(
     @Param('id') id: string,
     @Body() dto: CreateLeadActivityDto,
@@ -661,8 +661,8 @@ export class ExternalOpportunitiesController {
     summary: 'แก้กิจกรรมของโอกาสการขาย หรือติ๊กเสร็จ',
   })
   @Patch(':id/activities/:activityId')
-  @Permissions('integration.crm.sales.manage')
-  @ActingPermissions('crm.sales.manage')
+  @Permissions('integration.crm.deal.manage')
+  @ActingPermissions('crm.deal.manage')
   updateActivity(
     @Param('id') id: string,
     @Param('activityId') activityId: string,
@@ -685,8 +685,8 @@ export class ExternalOpportunitiesController {
       'customerCreated บอกว่าสร้างใหม่หรือไม่',
   })
   @Post(':id/sale-orders')
-  @Permissions('integration.crm.sales.manage')
-  @ActingPermissions('crm.sales.manage')
+  @Permissions('integration.crm.order.manage')
+  @ActingPermissions('crm.order.manage')
   openSaleOrder(
     @Param('id') id: string,
     @Body() dto: OpenSaleOrderDto,
@@ -704,8 +704,8 @@ export class ExternalOpportunitiesController {
     description: 'สร้างได้จากที่นี่ที่เดียว — ไม่มี POST /quotations',
   })
   @Post(':id/quotations')
-  @Permissions('integration.crm.sales.manage')
-  @ActingPermissions('crm.sales.manage')
+  @Permissions('integration.crm.quotation.manage')
+  @ActingPermissions('crm.quotation.manage')
   @SensitiveResource('quotation')
   createQuotation(
     @Param('id') id: string,
@@ -721,8 +721,8 @@ export class ExternalOpportunitiesController {
       'CD-199 margin ของดีล — รวมใบเสนอราคาเวอร์ชันล่าสุดที่ยังมีผล (ต้นทุน/margin ถูกปกปิดตามสิทธิ์)',
   })
   @Get(':id/margin')
-  @Permissions('integration.crm.sales.read')
-  @ActingPermissions('crm.sales.read')
+  @Permissions('integration.crm.deal.read')
+  @ActingPermissions('crm.deal.read')
   @SensitiveResource('quotation')
   dealMargin(
     @Param('id') id: string,
@@ -738,8 +738,8 @@ export class ExternalOpportunitiesController {
       'reason_code ต้องมีอยู่จริงและยัง active. ปิดแล้วเปิดใหม่ไม่ได้',
   })
   @Post(':id/lose')
-  @Permissions('integration.crm.sales.manage')
-  @ActingPermissions('crm.sales.manage')
+  @Permissions('integration.crm.deal.manage')
+  @ActingPermissions('crm.deal.manage')
   lose(
     @Param('id') id: string,
     @Body() dto: LoseOpportunityDto,
@@ -764,8 +764,8 @@ export class ExternalSaleOrdersController {
     description: 'status: open · cancelled',
   })
   @Get()
-  @Permissions('integration.crm.sales.read')
-  @ActingPermissions('crm.sales.read')
+  @Permissions('integration.crm.order.read')
+  @ActingPermissions('crm.order.read')
   list(
     @CurrentPrincipal() principal: Principal,
     @Query() query: ListSaleOrdersQueryDto,
@@ -777,8 +777,8 @@ export class ExternalSaleOrdersController {
     summary: 'รายละเอียดใบสั่งขาย',
   })
   @Get(':id')
-  @Permissions('integration.crm.sales.read')
-  @ActingPermissions('crm.sales.read')
+  @Permissions('integration.crm.order.read')
+  @ActingPermissions('crm.order.read')
   findOne(@Param('id') id: string, @CurrentPrincipal() principal: Principal) {
     return this.saleOrders.findOne(id, principal);
   }
@@ -789,8 +789,8 @@ export class ExternalSaleOrdersController {
     description: 'ไม่มี DELETE และการยกเลิกไม่ย้อนโอกาสการขายกลับจาก won',
   })
   @Post(':id/cancel')
-  @Permissions('integration.crm.sales.manage')
-  @ActingPermissions('crm.sales.manage')
+  @Permissions('integration.crm.order.manage')
+  @ActingPermissions('crm.order.manage')
   cancel(
     @Param('id') id: string,
     @Body() dto: CancelSaleOrderDto,
@@ -817,8 +817,8 @@ export class ExternalSalesTargetsController {
       'ปิดในเดือน) เทียบเป้า — เห็นตามขอบเขต: ของตัวเอง/ทีมที่ดูแล หรือทั้งบริษัท',
   })
   @Get()
-  @Permissions('integration.crm.sales.read')
-  @ActingPermissions('crm.sales.read')
+  @Permissions('integration.crm.target.read')
+  @ActingPermissions('crm.target.read')
   list(
     @CurrentPrincipal() principal: Principal,
     @Query() query: ListSalesTargetsQueryDto,
@@ -847,8 +847,8 @@ export class ExternalSalesTargetsController {
     description: 'รวมค่าเดิม ผู้เปลี่ยน เหตุผล และสถานะการอนุมัติ',
   })
   @Get(':id/revisions')
-  @Permissions('integration.crm.sales.read')
-  @ActingPermissions('crm.sales.read')
+  @Permissions('integration.crm.target.read')
+  @ActingPermissions('crm.target.read')
   revisions(@Param('id') id: string, @CurrentPrincipal() principal: Principal) {
     return this.targets.history(id, principal);
   }
@@ -926,8 +926,8 @@ export class ExternalTargetAccountsController {
       'เรียงตามลำดับความสำคัญ (high ก่อน) แล้วเก่าก่อน · view=mine|all|unassigned',
   })
   @Get()
-  @Permissions('integration.crm.lead.read')
-  @ActingPermissions('crm.lead.read')
+  @Permissions('integration.crm.targetaccount.read')
+  @ActingPermissions('crm.targetaccount.read')
   list(
     @CurrentPrincipal() principal: Principal,
     @Query() query: ListTargetAccountsQueryDto,
@@ -937,8 +937,8 @@ export class ExternalTargetAccountsController {
 
   @ApiOperation({ summary: 'เพิ่มบริษัทเป้าหมาย' })
   @Post()
-  @Permissions('integration.crm.lead.manage')
-  @ActingPermissions('crm.lead.manage')
+  @Permissions('integration.crm.targetaccount.manage')
+  @ActingPermissions('crm.targetaccount.manage')
   create(
     @Body() dto: CreateTargetAccountDto,
     @CurrentPrincipal() principal: Principal,
@@ -948,8 +948,8 @@ export class ExternalTargetAccountsController {
 
   @ApiOperation({ summary: 'แก้ไขบริษัทเป้าหมาย / ลำดับ / ผู้รับผิดชอบ' })
   @Patch(':id')
-  @Permissions('integration.crm.lead.manage')
-  @ActingPermissions('crm.lead.manage')
+  @Permissions('integration.crm.targetaccount.manage')
+  @ActingPermissions('crm.targetaccount.manage')
   update(
     @Param('id') id: string,
     @Body() dto: UpdateTargetAccountDto,
@@ -964,8 +964,8 @@ export class ExternalTargetAccountsController {
       'ข้อมูลบริษัทไหลไปที่ Lead แล้วงานเดินบน Lead ต่อ · ตอบ lead_id',
   })
   @Post(':id/approach')
-  @Permissions('integration.crm.lead.manage')
-  @ActingPermissions('crm.lead.manage')
+  @Permissions('integration.crm.targetaccount.manage')
+  @ActingPermissions('crm.targetaccount.manage')
   approach(
     @Param('id') id: string,
     @Body() dto: ApproachTargetAccountDto,
@@ -976,8 +976,8 @@ export class ExternalTargetAccountsController {
 
   @ApiOperation({ summary: 'ตัดบริษัทเป้าหมายออกพร้อมเหตุผล' })
   @Post(':id/drop')
-  @Permissions('integration.crm.lead.manage')
-  @ActingPermissions('crm.lead.manage')
+  @Permissions('integration.crm.targetaccount.manage')
+  @ActingPermissions('crm.targetaccount.manage')
   drop(
     @Param('id') id: string,
     @Body() dto: DropTargetAccountDto,
@@ -988,8 +988,8 @@ export class ExternalTargetAccountsController {
 
   @ApiOperation({ summary: 'นำบริษัทที่ตัดออกกลับมาเล็งใหม่' })
   @Post(':id/reopen')
-  @Permissions('integration.crm.lead.manage')
-  @ActingPermissions('crm.lead.manage')
+  @Permissions('integration.crm.targetaccount.manage')
+  @ActingPermissions('crm.targetaccount.manage')
   reopen(@Param('id') id: string, @CurrentPrincipal() principal: Principal) {
     return this.targets.reopen(id, principal);
   }

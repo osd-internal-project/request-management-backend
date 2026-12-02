@@ -230,7 +230,7 @@ describe('CD-65 กิจกรรมและการติดตามบน�
     expect(activities.update).not.toHaveBeenCalled();
   });
 
-  it('CD-65 ROLE-01 reading needs crm.sales.read, writing needs crm.sales.manage', () => {
+  it('CD-65 ROLE-01 reading needs crm.deal.read, writing needs crm.deal.manage', () => {
     const permissionsOf = (handler: string) =>
       Reflect.getMetadata(
         PERMISSIONS_KEY,
@@ -240,8 +240,8 @@ describe('CD-65 กิจกรรมและการติดตามบน�
         )?.value as object,
       ) as string[];
 
-    expect(permissionsOf('listActivities')).toEqual(['crm.sales.read']);
-    expect(permissionsOf('addActivity')).toEqual(['crm.sales.manage']);
-    expect(permissionsOf('updateActivity')).toEqual(['crm.sales.manage']);
+    expect(permissionsOf('listActivities')).toEqual(['crm.deal.read']);
+    expect(permissionsOf('addActivity')).toEqual(['crm.deal.manage']);
+    expect(permissionsOf('updateActivity')).toEqual(['crm.deal.manage']);
   });
 });

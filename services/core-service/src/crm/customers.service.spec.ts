@@ -5,6 +5,10 @@ import {
   visibleSalesWhere,
 } from '@request-management/share';
 import type { Principal } from '@request-management/share';
+import {
+  withCustomerTabGrants,
+  withSplitGrants,
+} from '@request-management/share';
 import { CustomersService } from './customers.service';
 import type {
   DuplicateCheckResult,
@@ -531,12 +535,32 @@ describe('C360-03 timeline publishing', () => {
 });
 
 describe('C360-01 summary — ตัวเลขการ์ดหน้า 360°', () => {
+  // a role as the migrations leave it: split screens + the customer tabs it already saw
+  const roleOf = (permissions: string[]) =>
+    principal(withCustomerTabGrants(withSplitGrants(permissions)));
+
+  it('a card without its tab is null, never counted (2 ธ.ค. 2569)', async () => {
+    const { service, requestCount } = harness({});
+
+    const summary = await service.summaryOf(
+      'cust-1',
+      principal(['crm.customer.read', 'request.read', 'c360.cases.read']),
+    );
+
+    expect(summary.contacts).toBeNull();
+    expect(summary.locations).toBeNull();
+    expect(summary.branchCustomers).toBeNull();
+    expect(summary.requests).toBeNull();
+    expect(summary.cases).toEqual({ total: 0, open: 0 });
+    expect(requestCount).toHaveBeenCalledTimes(2);
+  });
+
   it('C360-01 counts children and requests through the same scoped filters', async () => {
     const { service, requestCount } = harness({});
 
     const summary = await service.summaryOf(
       'cust-1',
-      principal(['crm.customer.read', 'request.read']),
+      roleOf(['crm.customer.read', 'request.read']),
     );
 
     expect(summary.contacts).toBe(3);
@@ -553,7 +577,7 @@ describe('C360-01 summary — ตัวเลขการ์ดหน้า 360�
   it('CM-08/SCOPE-02 the card counts use the very filter the tabs use — compared, not assumed', async () => {
     const { service, requestCount, requestFindMany, opportunityCount } =
       harness({});
-    const viewer = principal([
+    const viewer = roleOf([
       'crm.customer.read',
       'request.read',
       'crm.sales.read',
@@ -622,11 +646,11 @@ describe('C360-01 summary — ตัวเลขการ์ดหน้า 360�
     await expect(
       service.requestsOf(
         'cust-1',
-        principal(['crm.customer.read', 'request.read']),
+        roleOf(['crm.customer.read', 'request.read']),
       ),
     ).resolves.toMatchObject({ contractRequestTypeCode: 'CTR', rows: [] });
     await expect(
-      service.requestsOf('cust-1', principal(['crm.customer.read'])),
+      service.requestsOf('cust-1', roleOf(['crm.customer.read'])),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
@@ -640,7 +664,7 @@ describe('C360-01 summary — ตัวเลขการ์ดหน้า 360�
 
     const { rows } = await service.requestsOf(
       'cust-1',
-      principal(['crm.customer.read', 'request.read']),
+      roleOf(['crm.customer.read', 'request.read']),
     );
 
     expect(rows.map((row) => [row.id, row.isCase])).toEqual([
@@ -655,7 +679,7 @@ describe('C360-01 summary — ตัวเลขการ์ดหน้า 360�
 
     const summary = await service.summaryOf(
       'cust-1',
-      principal(['crm.customer.read']),
+      roleOf(['crm.customer.read']),
     );
 
     expect(summary.requests).toBeNull();
@@ -673,7 +697,7 @@ describe('C360-01 summary — ตัวเลขการ์ดหน้า 360�
 
   /** C360-02 — ผู้ที่ config ให้เห็นยอดค้างชำระ (เช่น ผู้จัดการฝ่าย/ผู้บริหาร). */
   const financeViewer = () =>
-    principal(['crm.customer.read', 'crm.customer.financial.read']);
+    roleOf(['crm.customer.read', 'crm.customer.financial.read']);
 
   it('C360-02 ERP_MODE=mock — ยอดค้างชำระใน cache เป็นตัวเลขปลอม ตอบ null ไม่โชว์เป็นยอดจริง', async () => {
     const { service } = harness({ erpPayload: cachedReceivables });
@@ -702,7 +726,7 @@ describe('C360-01 summary — ตัวเลขการ์ดหน้า 360�
 
     const summary = await service.summaryOf(
       'cust-1',
-      principal(['crm.customer.read']),
+      roleOf(['crm.customer.read']),
     );
 
     expect(summary.financials).toBeNull();
@@ -714,7 +738,7 @@ describe('C360-01 summary — ตัวเลขการ์ดหน้า 360�
 
     const summary = await service.summaryOf(
       'cust-1',
-      principal(['crm.customer.read']),
+      roleOf(['crm.customer.read']),
     );
 
     expect(summary.opportunities).toBeNull();
@@ -725,7 +749,7 @@ describe('C360-01 summary — ตัวเลขการ์ดหน้า 360�
     const { service, requestCount } = harness({ detail: null });
 
     await expect(
-      service.summaryOf('cust-elsewhere', principal(['crm.customer.read'])),
+      service.summaryOf('cust-elsewhere', roleOf(['crm.customer.read'])),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(requestCount).not.toHaveBeenCalled();
   });
@@ -897,6 +921,90 @@ describe('CM-08 เลขผู้เสียภาษีไม่หลุด�
         },
       },
     });
+  });
+
+  function fieldFilters(search: jest.Mock): unknown[] {
+    const [[where]] = search.mock.calls as [
+      { AND: [unknown, { AND?: unknown[] }] },
+    ][];
+    return where.AND[1].AND ?? [];
+  }
+
+  it('ค้นหาเพิ่มเติม: ทุกช่องที่กรอกแคบลงพร้อมกัน และรายหลักได้ทั้งรายหลักกับสาขาในเครือ', async () => {
+    const h = harness({});
+
+    await h.service.list(principal(), {
+      customer_code: ' cus-osd ',
+      branch_name: 'ลาดพร้าว',
+      external_code: '00002',
+      head_office_id: 'hq-1',
+    } as never);
+
+    expect(fieldFilters(h.customers.search)).toEqual([
+      { customerCode: { contains: 'cus-osd', mode: 'insensitive' } },
+      { branchName: { contains: 'ลาดพร้าว', mode: 'insensitive' } },
+      {
+        externalCodes: {
+          some: { externalCode: { contains: '00002', mode: 'insensitive' } },
+        },
+      },
+      { OR: [{ id: 'hq-1' }, { headOfficeId: 'hq-1' }] },
+    ]);
+  });
+
+  it('ค้นหาเพิ่มเติม CM-08: ไม่มีสิทธิ์เห็นเลขภาษี = ช่องเลขภาษีต้องตรงทั้งเลข', async () => {
+    const h = harness({});
+
+    await h.service.list(principal(['crm.customer.read'], false), {
+      tax_id: '31012',
+    } as never);
+
+    expect(fieldFilters(h.customers.search)).toEqual([{ taxId: '31012' }]);
+  });
+
+  it('ค้นหาเพิ่มเติม: ไม่กรอกช่องใด = ไม่มีเงื่อนไขเพิ่ม', async () => {
+    const h = harness({});
+
+    await h.service.list(principal(), { name: '   ' } as never);
+
+    expect(fieldFilters(h.customers.search)).toEqual([]);
+  });
+
+  function orderByOf(search: jest.Mock): unknown {
+    const [[, options]] = search.mock.calls as [
+      [unknown, { orderBy?: unknown }],
+    ];
+    return options.orderBy;
+  }
+
+  it('เรียงลำดับ: คอลัมน์ที่อนุญาตเรียงได้ และมี id ต่อท้ายให้หน้าถัดไปไม่ซ้ำแถว', async () => {
+    const h = harness({});
+
+    await h.service.list(principal(), { sort: '-branchCode' } as never);
+
+    expect(orderByOf(h.customers.search)).toEqual([
+      { branchCode: 'desc' },
+      { id: 'asc' },
+    ]);
+  });
+
+  it('เรียงลำดับ: ชื่อสาขาที่ว่างอยู่ท้ายเสมอ ไม่ว่าจะเรียงขึ้นหรือลง', async () => {
+    const h = harness({});
+
+    await h.service.list(principal(), { sort: '-branchName' } as never);
+
+    expect(orderByOf(h.customers.search)).toEqual([
+      { branchName: { sort: 'desc', nulls: 'last' } },
+      { id: 'asc' },
+    ]);
+  });
+
+  it('เรียงลำดับ: คอลัมน์นอกรายการที่อนุญาต (เลขภาษี) ถูกเมิน ใช้ลำดับตั้งต้น', async () => {
+    const h = harness({});
+
+    await h.service.list(principal(), { sort: 'taxId' } as never);
+
+    expect(orderByOf(h.customers.search)).toBeUndefined();
   });
 
   it('ค้นรายการ: ค้นจังหวัดของที่อยู่ที่ยังใช้งาน', async () => {

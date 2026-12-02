@@ -10,6 +10,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import type { Prisma } from '@prisma/client';
 
 /** One spreadsheet row. Keys are column letters, exactly as in Excel. */
 export interface Row {
@@ -104,4 +105,159 @@ export function date(row: Row, column: string): Date | null {
 export function codePart(value: string): string {
   const [code] = value.split(' · ');
   return code.trim();
+}
+
+/** The fourteen 2569 departmental Request Logs, one extracted folder each. */
+export const REQUEST_LOG_DIR =
+  process.env.REQUEST_LOG_DIR ?? resolve(__dirname, '../../../source/bakdata/extracted');
+
+const TYPE_CODE = /^[A-Z]{2}-\d{2}$/;
+/** PS-01 is `PS01`, seeded with its own form by seed-presales-type.ts. */
+const SKIP_TYPES = new Set(['PS-01']);
+
+/** One sheet from every extracted workbook. */
+export function sheetFromAll(dir: string, sheet: string): Row[][] {
+  return readdirSync(dir)
+    .map((book) => join(dir, book, `${sheet}.json`))
+    .filter((file) => existsSync(file))
+    // The extractor writes `Row[]`; scripts/extract-request-log.py is the contract.
+    .map((file) => JSON.parse(readFileSync(file, 'utf8')) as Row[]);
+}
+
+/** The value most files agree on — two files carry a stray variant of PC-02. */
+export function majority<T>(values: T[]): T {
+  const counts = new Map<string, { value: T; n: number }>();
+  for (const value of values) {
+    const key = JSON.stringify(value);
+    const entry = counts.get(key) ?? { value, n: 0 };
+    entry.n += 1;
+    counts.set(key, entry);
+  }
+  return [...counts.values()].sort((a, b) => b.n - a.n)[0].value;
+}
+
+export interface CatalogType {
+  readonly code: string;
+  readonly name: string;
+  readonly category: string;
+  readonly owner: string;
+  readonly slaDays: number | null;
+  readonly workflow: string;
+}
+
+/** Every `XX-NN` row of `10_LIST_REQUEST_TYPE` across the logs, one per code. */
+export function readTypes(dir: string): CatalogType[] {
+  const seen = new Map<string, Omit<CatalogType, 'code'>[]>();
+  for (const rows of sheetFromAll(dir, '10_LIST_REQUEST_TYPE')) {
+    for (const row of rows) {
+      const code = text(row, 'A');
+      if (!TYPE_CODE.test(code) || SKIP_TYPES.has(code)) continue;
+      const list = seen.get(code) ?? [];
+      list.push({
+        name: text(row, 'B').replace(/\s+/g, ' '),
+        category: text(row, 'C'),
+        owner: text(row, 'D'),
+        slaDays: number(row, 'E'),
+        workflow: text(row, 'G'),
+      });
+      seen.set(code, list);
+    }
+  }
+  return [...seen].map(([code, variants]) => ({ code, ...majority(variants) }));
+}
+
+/**
+ * The form every interim request was filled in on.
+ *
+ * §16 A2's promise is that a request type's form is configuration; this is the
+ * configuration that describes `01_REQUEST_LOG`. It is the same for all forty
+ * types because the departments filled in one sheet for all of them — pretending
+ * each type had its own form would be inventing structure the source never had.
+ *
+ * Every column of `01_REQUEST_LOG` that has no column in `requests` is declared
+ * here, so the value that lands in `Request.formData` is a declared field
+ * rather than a loose key. `docs/REQUEST_RAW_STRUCTURE.md` §3.1 is the
+ * authority for which is which.
+ */
+export function interimFormSchema(): Prisma.InputJsonValue {
+  return {
+    type: 'object',
+    required: ['subject', 'objective', 'expected_outcome', 'priority', 'source_channel'],
+    properties: {
+      subject: { type: 'string', title: 'เรื่องที่ขอ', maxLength: 200, 'x-order': 10 },
+      objective: {
+        type: 'string',
+        title: 'วัตถุประสงค์',
+        'x-multiline': true,
+        'x-order': 20,
+      },
+      requirement_detail: {
+        type: 'string',
+        title: 'ความต้องการ / สิ่งที่ต้องการ',
+        'x-multiline': true,
+        'x-order': 30,
+      },
+      expected_outcome: {
+        type: 'string',
+        title: 'ผลลัพธ์ที่คาดหวัง',
+        'x-multiline': true,
+        'x-order': 40,
+      },
+      customer_project: { type: 'string', title: 'ลูกค้า / โครงการ', 'x-order': 50 },
+      cost_center: { type: 'string', title: 'ศูนย์ต้นทุน', 'x-order': 60 },
+      // APV-02 measures this against the matrix ceilings. It lives here rather
+      // than in a column — see REQUEST_RAW_NOT_MEARGE.md ข้อ 8.
+      amount: { type: 'number', title: 'มูลค่า (บาท)', minimum: 0, 'x-order': 70 },
+      priority: {
+        type: 'string',
+        title: 'ความเร่งด่วน',
+        enum: ['LOW', 'NORMAL', 'HIGH', 'URGENT'],
+        'x-order': 80,
+      },
+      source_channel: {
+        type: 'string',
+        title: 'ช่องทางที่รับเรื่อง',
+        enum: ['EMAIL', 'LINE', 'PAPER', 'VERBAL', 'MEETING', 'SYSTEM', 'FORM'],
+        'x-order': 90,
+      },
+      needed_by_date: {
+        type: 'string',
+        title: 'วันที่ต้องการได้รับ',
+        format: 'date',
+        'x-order': 100,
+      },
+      current_owner_name: { type: 'string', title: 'ขณะนี้อยู่ที่ใคร', 'x-order': 110 },
+      assignee_name: {
+        type: 'string',
+        title: 'ผู้รับผิดชอบที่แผนกปลายทาง',
+        'x-order': 120,
+      },
+      result_summary: {
+        type: 'string',
+        title: 'สรุปผลการดำเนินการ',
+        'x-multiline': true,
+        'x-order': 130,
+      },
+      legacy_doc_no: {
+        type: 'string',
+        title: 'เลขที่เอกสารอ้างอิงเดิม',
+        'x-order': 140,
+      },
+      // The department's own request number. Kept because it is how a person
+      // finds this row again in their spreadsheet, and how a re-run of the
+      // importer recognises a request it has already loaded.
+      source_request_id: {
+        type: 'string',
+        title: 'เลขที่คำขอในไฟล์ต้นทาง',
+        'x-order': 150,
+      },
+      is_backfill: {
+        type: 'string',
+        title: 'บันทึกย้อนหลัง',
+        enum: ['Y', 'N'],
+        'x-order': 160,
+      },
+      remark: { type: 'string', title: 'หมายเหตุ', 'x-multiline': true, 'x-order': 170 },
+    },
+  };
 }

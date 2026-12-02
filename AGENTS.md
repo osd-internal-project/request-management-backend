@@ -80,6 +80,8 @@ dynamic form (read `formData` through `x-bind`, never fixed keys). Then show a "
 
 **The item-by-item list of what a data change will touch goes in the plan file, not only in chat** (10 Nov 2026).
 
+**A migration waiting for approval lives outside `libs/prisma/migrations/`.** Any `migrate deploy` from another session picks up every folder there — `20261130120000_permission_split_by_screen` reached the live DB a minute after it was written, before the user said yes (30 Nov 2026). Draft it in the scratchpad; move it in only after the yes.
+
 **Never run `prisma format` on `schema.prisma`.** It realigns every model in the
 file (a 160-line addition became 773 changed lines). Format only the block you add.
 
@@ -126,7 +128,8 @@ say so explicitly in the PR rather than doing it quietly.
 ### The one declared exception: `uat_superadmin`
 
 §5.4's separation-of-duties guardrail forbids a role holding both `admin.*` and
-`approval.decide` / `request.sensitive.read`. The `uat_superadmin` role breaks
+`request.sensitive.read` (`approval.decide` allowed since 30 พ.ย. 2569, user decision,
+so an admin can also hold `employee`). The `uat_superadmin` role breaks
 that rule deliberately, so that one UAT account can walk every screen. Stated
 here rather than done quietly, as the rules above require.
 
@@ -243,6 +246,8 @@ text — §16 มีของจริงอยู่แล้ว
 หัวข้อ `grep -c '^## ' docs/ctd-foundation-spec.md` ต้องได้ 16 การ audit ที่ไล่
 เฉพาะรหัส requirement มองไม่เห็น §16 เพราะ mockup ไม่มีรหัส และนั่นคือเหตุผลที่
 มันหายไปโดยไม่มีใครจับได้หลายรอบ
+
+**A3/A4 ถูกแก้โดยตั้งใจ (user decision 30 พ.ย. 2569)** — `/pages/admin/org` เป็น 3 แท็บ `ผังทีม · คน · บทบาท` แทน 4 แท็บของ §16 (`Role และ Permission · Scope Rules · Keycloak Mapping` + ข้อความ "role หลักมาจาก Keycloak", "map จาก Keycloak", "+ ผูกมือ", "ทุกคน · อัตโนมัติ") เพราะ Keycloak ไม่ให้สิทธิ์แล้ว (29 ก.ย.). การมองเห็นข้อมูลย้ายไปแผงแผนก, Keycloak Mapping อยู่ใต้ ⋯ ของแท็บบทบาท. `yarn spec:check` จึงรายงาน A3 12/14 และ A4 32/36 (1 ธ.ค. 2569) — นั่นคือการเบี่ยงที่ประกาศไว้ ไม่ใช่งานค้าง. ภาพที่อนุมัติ: artifact `FLKkspWmAAsDcZfv7SGW7Q`.
 
 **ไฟล์ artifact ที่แนบมาคือเปลือก** เนื้อหาจริงอยู่ใน
 `<artifact>_files/saved_resource.html` อ่านเปลือกจะได้แต่ CSS กับ script

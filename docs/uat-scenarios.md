@@ -124,7 +124,7 @@ Proves the system is configuration-driven, which is the whole premise.
 3. Admin adds a permission to a role and saves.
    → the holder's **next API call** already behaves differently
    → `audit_logs` `role.updated` carries `before` and `after`
-4. Admin tries to give the `admin` role `approval.decide`.
+4. Admin tries to give the `admin` role `request.sensitive.read`.
    → **refused with 422**, message naming §5.4
    → refused for a direct API call too, not only the screen
 5. Admin tries to delete a role that has holders.

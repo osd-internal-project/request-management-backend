@@ -225,7 +225,7 @@
         "search": {
           "example": "ตัวอย่าง",
           "type": "string",
-          "description": "ค้นจากชื่อไทย ชื่ออังกฤษ รหัสลูกค้า หรือเลขผู้เสียภาษี"
+          "description": "ค้นจากชื่อไทย ชื่ออังกฤษ รหัสลูกค้า เลขผู้เสียภาษี หรือผู้ติดต่อ (ชื่อ อีเมล เบอร์ LINE id) หรือที่อยู่ (ถนน แขวง เขต จังหวัด รหัสไปรษณีย์)"
         },
         "status": {
           "example": "active",
@@ -1410,6 +1410,34 @@
     "x-request": {
       "method": "GET",
       "path": "/api/v1/request/requests/{ref}/actions"
+    },
+    "x-acting-permission": [
+      "request.read"
+    ],
+    "x-permission": [
+      "integration.request.read"
+    ],
+    "x-sensitive-resource": ""
+  },
+  {
+    "name": "request_get_requests_ref_comments",
+    "description": "ความเห็นทั้งหมดในคำขอใบนี้ ใหม่สุดก่อน",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "example": "REQ-OSD-PS01-26090003",
+          "type": "string",
+          "description": "เลขที่คำขอ หรือ uuid ก็ได้ — คนอ่านเลขที่จากอีเมลแล้วพิมพ์ ไม่ใช่ uuid"
+        }
+      },
+      "required": [
+        "ref"
+      ]
+    },
+    "x-request": {
+      "method": "GET",
+      "path": "/api/v1/request/requests/{ref}/comments"
     },
     "x-acting-permission": [
       "request.read"

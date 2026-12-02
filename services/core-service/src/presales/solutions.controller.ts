@@ -23,6 +23,7 @@ import {
 import {
   Authenticated,
   CurrentPrincipal,
+  AnyPermission,
   Permissions,
   SensitiveResource,
 } from '@request-management/share';
@@ -111,7 +112,7 @@ export class SolutionsController {
       'CD-133 สมมติฐานสำหรับคำขอสัญญา — จาก Solution เวอร์ชันที่อนุมัติล่าสุดของดีล (id หรือเลขดีล)',
   })
   @Get('opportunities/:ref/contract-assumptions')
-  @Permissions('crm.sales.read')
+  @Permissions('crm.deal.read')
   contractAssumptions(
     @Param('ref') ref: string,
     @CurrentPrincipal() actor: Principal,
@@ -121,7 +122,7 @@ export class SolutionsController {
 
   @ApiOperation({ summary: 'Solution ของดีล' })
   @Get('opportunities/:id/solutions')
-  @Permissions('crm.sales.read')
+  @Permissions('crm.deal.read')
   forDeal(@Param('id') id: string, @CurrentPrincipal() actor: Principal) {
     return this.solutions.forDeal(id, actor);
   }
@@ -761,7 +762,11 @@ export class SolutionsController {
       'CD-198 สร้างร่างใบเสนอราคาจาก Solution เวอร์ชันที่พร้อมส่ง Pricing (ต้นทุน+ที่มาต่อบรรทัด)',
   })
   @Post('presales/solutions/:id/versions/:no/quotation')
-  @Permissions('pricing.price.manage', 'crm.sales.manage')
+  @AnyPermission(
+    'pricing.price.manage',
+    'crm.sales.manage',
+    'crm.quotation.manage',
+  )
   // The quotation it answers with carries cost and margin — mask as /quotations.
   @SensitiveResource('quotation')
   createQuotation(
