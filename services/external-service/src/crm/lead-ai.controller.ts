@@ -39,6 +39,7 @@ import {
 const CONTACT_FIELDS = [
   'email',
   'phone',
+  'mobile',
   'contactName',
   'contactPosition',
 ] as const;
@@ -72,7 +73,7 @@ export class ExternalLeadAiController {
   @ApiOperation({
     summary: 'อ่าน Lead (ทั้งบริษัทของ key) — อีเมล/เบอร์ ต้องมี contact.read',
     description:
-      '`email` `phone` `contactName` `contactPosition` เป็น null และ `contacts` ว่าง ถ้า key ไม่มี ' +
+      '`email` `phone` `mobile` `contactName` `contactPosition` เป็น null และ `contacts` ว่าง ถ้า key ไม่มี ' +
       '`integration.crm.lead.contact.read`',
   })
   async findOne(
