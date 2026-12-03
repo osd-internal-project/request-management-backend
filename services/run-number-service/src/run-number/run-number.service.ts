@@ -32,6 +32,12 @@ const FALLBACK: Readonly<Record<RunNumberDocType, RunNumberFormat>> = {
     startNumber: 1,
     resetPeriod: 'none',
   },
+  LEAD: {
+    pattern: 'LEAD-{COMPANY_PREFIX}-{SEQ}',
+    seqPadding: 6,
+    startNumber: 1,
+    resetPeriod: 'none',
+  },
   OPPORTUNITY: {
     pattern: 'OPP-{COMPANY_PREFIX}-{SEQ}',
     seqPadding: 6,

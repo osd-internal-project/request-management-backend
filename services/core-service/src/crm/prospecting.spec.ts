@@ -160,6 +160,9 @@ describe('CD-85 Prospecting on leads', () => {
       } as never,
       targets as never,
       { emit: jest.fn(() => Promise.resolve()) } as never,
+      {
+        issueUnused: jest.fn(() => Promise.resolve('LEAD-OSD-000001')),
+      } as never,
     );
     return { service, leads, activities, targets };
   }
