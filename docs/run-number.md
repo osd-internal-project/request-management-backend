@@ -12,6 +12,7 @@
 |---|---|---|---|
 | `REQUEST` | `REQ-{COMPANY_PREFIX}-{TYPE}-{YYMM}{SEQ}` | 4 | รายเดือน |
 | `CUSTOMER` | `CUS-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต |
+| `LEAD` | `LEAD-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต |
 | `OPPORTUNITY` | `OPP-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต |
 | `SALE_ORDER` | `SO-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต |
 | `QUOTATION` | `QT-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต |

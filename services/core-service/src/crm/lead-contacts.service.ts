@@ -21,13 +21,27 @@ import {
 
 type OpenLead = Awaited<ReturnType<LeadsService['requireOpen']>>;
 
-/** The four `leads` columns a contact's values go into. */
+/** The `leads` columns a contact's values go into. */
 function primaryColumns(dto: LeadContactDto): LeadPrimaryColumns {
   return {
     contactName: dto.name.trim(),
     contactPosition: dto.position?.trim() || null,
     phone: dto.phone?.trim() || null,
+    mobile: dto.mobile?.trim() || null,
     email: dto.email?.trim() || null,
+    contactIsDecisionMaker: dto.is_decision_maker === true,
+  };
+}
+
+/** A primary contact's columns as an extra contact's row (demote / swap). */
+function rowOfPrimary(lead: LeadPrimaryColumns & { name: string }) {
+  return {
+    name: lead.contactName?.trim() || lead.name,
+    position: lead.contactPosition,
+    phone: lead.phone,
+    mobile: lead.mobile,
+    email: lead.email,
+    isDecisionMaker: lead.contactIsDecisionMaker,
   };
 }
 
@@ -37,7 +51,9 @@ function rowColumns(dto: LeadContactDto) {
     name: dto.name.trim(),
     position: dto.position?.trim() || null,
     phone: dto.phone?.trim() || null,
+    mobile: dto.mobile?.trim() || null,
     email: dto.email?.trim() || null,
+    isDecisionMaker: dto.is_decision_maker === true,
   };
 }
 
@@ -126,13 +142,7 @@ export class LeadContactsService {
           await this.contacts.update(
             {
               where: { id: contactId },
-              data: {
-                name: lead.contactName?.trim() || lead.name,
-                position: lead.contactPosition,
-                phone: lead.phone,
-                email: lead.email,
-                updatedBy: actor.userId,
-              },
+              data: { ...rowOfPrimary(lead), updatedBy: actor.userId },
             },
             { prisma },
           );
@@ -201,7 +211,9 @@ export class LeadContactsService {
             contactName: next?.name ?? null,
             contactPosition: next?.position ?? null,
             phone: next?.phone ?? null,
+            mobile: next?.mobile ?? null,
             email: next?.email ?? null,
+            contactIsDecisionMaker: next?.isDecisionMaker ?? false,
           },
           actor,
           prisma,
@@ -246,10 +258,7 @@ export class LeadContactsService {
         data: {
           companyId: actor.activeCompanyId,
           leadId: lead.id,
-          name: lead.contactName?.trim() || lead.name,
-          position: lead.contactPosition,
-          phone: lead.phone,
-          email: lead.email,
+          ...rowOfPrimary(lead),
           createdBy: actor.userId,
         },
       },
@@ -315,7 +324,9 @@ export class LeadContactsService {
           contactName: true,
           contactPosition: true,
           phone: true,
+          mobile: true,
           email: true,
+          contactIsDecisionMaker: true,
         },
       }) as Promise<LeadPrimaryColumns>,
       this.contacts.findMany({

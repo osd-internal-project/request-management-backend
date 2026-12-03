@@ -264,6 +264,9 @@ describe('CRM Lead — convert โดยไม่ต้องมีลูกค�
       { findFirst: jest.fn(() => Promise.resolve(null)) } as never,
       { updateMany: jest.fn(() => Promise.resolve({ count: 0 })) } as never,
       { emit: jest.fn(() => Promise.resolve()) } as never,
+      {
+        issueUnused: jest.fn(() => Promise.resolve('LEAD-OSD-000001')),
+      } as never,
     );
     return { service, leads, customers, opportunities };
   }

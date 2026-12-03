@@ -76,6 +76,7 @@ export const MASTER_TOKENS: Readonly<
     { token: 'M:REQUEST_TYPE', label: 'รหัสประเภทคำขอ', sample: 'PS01' },
   ],
   CUSTOMER: [],
+  LEAD: [],
   OPPORTUNITY: [],
   SALE_ORDER: [],
   QUOTATION: [],
