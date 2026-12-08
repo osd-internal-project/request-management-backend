@@ -51,7 +51,12 @@ import { DealsController, LeadsController } from './sales.controllers';
  */
 @Module({
   imports: [AccessModule, RequestsModule, OdooModule, PdpaModule, EventsModule],
-  controllers: [CustomersController, CrmAdminController, LeadsController, DealsController],
+  controllers: [
+    CustomersController,
+    CrmAdminController,
+    LeadsController,
+    DealsController,
+  ],
   providers: [
     CustomersService,
     CrmAdminService,

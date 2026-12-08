@@ -2,7 +2,9 @@ import { Principal } from '@request-management/share';
 import { DealsService } from './deals.service';
 import { LeadsService } from './leads.service';
 
-function principal(permissions: string[] = ['crm.sales.read', 'crm.sales.manage']): Principal {
+function principal(
+  permissions: string[] = ['crm.sales.read', 'crm.sales.manage'],
+): Principal {
   return {
     userId: 'me',
     displayName: 'ทดสอบ ขาย',
@@ -14,11 +16,13 @@ function principal(permissions: string[] = ['crm.sales.read', 'crm.sales.manage'
   } as unknown as Principal;
 }
 
-function dealHarness(options: {
-  found?: Record<string, unknown> | null;
-  reason?: { code: string; name: string } | null;
-  kycRules?: { productCode: string }[];
-} = {}) {
+function dealHarness(
+  options: {
+    found?: Record<string, unknown> | null;
+    reason?: { code: string; name: string } | null;
+    kycRules?: { productCode: string }[];
+  } = {},
+) {
   const audits: { eventType: string }[] = [];
   const timelineEvents: { eventType: string; summary: string }[] = [];
 
@@ -108,9 +112,7 @@ describe('CRM ดีล — ปิดชนะ/แพ้ และคำเต�
 
   it('ปิดแพ้สำเร็จ → audit crm.deal.lost + เหตุการณ์เข้าไทม์ไลน์ลูกค้า', async () => {
     const { service, audits, timelineEvents } = dealHarness();
-    jest
-      .spyOn(service, 'findOne')
-      .mockResolvedValue({ id: 'deal-1' } as never);
+    jest.spyOn(service, 'findOne').mockResolvedValue({ id: 'deal-1' } as never);
 
     await service.lose(
       'deal-1',

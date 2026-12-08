@@ -116,8 +116,12 @@ export class LeadsService {
         ...(dto.contact_name !== undefined
           ? { contactName: dto.contact_name?.trim() || null }
           : {}),
-        ...(dto.phone !== undefined ? { phone: dto.phone?.trim() || null } : {}),
-        ...(dto.email !== undefined ? { email: dto.email?.trim() || null } : {}),
+        ...(dto.phone !== undefined
+          ? { phone: dto.phone?.trim() || null }
+          : {}),
+        ...(dto.email !== undefined
+          ? { email: dto.email?.trim() || null }
+          : {}),
         ...(dto.note !== undefined ? { note: dto.note?.trim() || null } : {}),
         ...(dto.source_code !== undefined
           ? { sourceCode: dto.source_code?.trim() || null }
@@ -203,7 +207,7 @@ export class LeadsService {
       where: {
         id,
         AND: [visibleSalesWhere(salesAccessSubject(actor))],
-      } as Prisma.LeadWhereInput,
+      },
     })) as {
       id: string;
       name: string;

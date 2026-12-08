@@ -91,7 +91,7 @@ export class DealsService {
       where: {
         id,
         AND: [visibleSalesWhere(salesAccessSubject(actor))],
-      } as Prisma.DealWhereInput,
+      },
       include: {
         customer: {
           select: {
@@ -380,7 +380,7 @@ export class DealsService {
       where: {
         id,
         AND: [visibleSalesWhere(salesAccessSubject(actor))],
-      } as Prisma.DealWhereInput,
+      },
       select: {
         id: true,
         dealCode: true,

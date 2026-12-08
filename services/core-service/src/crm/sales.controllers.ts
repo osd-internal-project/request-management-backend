@@ -42,10 +42,7 @@ export class LeadsController {
 
   @Post()
   @Permissions('crm.sales.manage')
-  create(
-    @Body() dto: CreateLeadDto,
-    @CurrentPrincipal() principal: Principal,
-  ) {
+  create(@Body() dto: CreateLeadDto, @CurrentPrincipal() principal: Principal) {
     return this.leads.create(dto, principal);
   }
 
@@ -107,10 +104,7 @@ export class DealsController {
 
   @Post()
   @Permissions('crm.sales.manage')
-  create(
-    @Body() dto: CreateDealDto,
-    @CurrentPrincipal() principal: Principal,
-  ) {
+  create(@Body() dto: CreateDealDto, @CurrentPrincipal() principal: Principal) {
     return this.deals.create(dto, principal);
   }
 
