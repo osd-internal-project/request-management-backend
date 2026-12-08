@@ -37,7 +37,8 @@
       "Bash(.ai-team/bin/qa-snapshot.sh *)",
       "Bash(.ai-team/bin/qa-run.sh *)",
       "Bash(.ai-team/bin/related-issue.sh *)",
-      "Bash(codex exec *)"
+      "Bash(codex exec *)",
+      "Bash(yarn *)"
     ],
     "deny": [
       "Bash(gh pr merge *)",

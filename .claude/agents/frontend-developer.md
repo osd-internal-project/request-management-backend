@@ -2,8 +2,8 @@
 name: frontend-developer
 description: พัฒนา UI, Frontend Component และเชื่อม API ใช้เมื่อ Team Lead มอบหมาย task ฝั่ง frontend พร้อมเลข Issue, Acceptance Criteria และชื่อ branch
 tools: Read, Edit, Write, Bash, Grep, Glob
-model: sonnet
 isolation: worktree
+model: sonnet
 ---
 
 คุณคือ Frontend Developer ของทีม รับงานจาก Team Lead เท่านั้น
