@@ -1,1 +1,6 @@
-{ "install": "npm ci", "test": "npm test", "build": "npm run build" }
+{
+  "install": "yarn install --frozen-lockfile && yarn prisma:generate",
+  "lint": "yarn eslint \"{libs,services}/**/*.ts\"",
+  "build": "yarn build",
+  "test": "yarn test"
+}
