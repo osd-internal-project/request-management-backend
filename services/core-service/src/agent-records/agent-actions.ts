@@ -20,32 +20,32 @@ interface AgentActionSpec {
  */
 export const AGENT_ACTIONS = {
   'lead.find': {
-    read: 'crm.lead.read',
-    start: 'crm.lead.manage',
+    read: 'agent.find.read',
+    start: 'agent.find.manage',
     vendor: 'vuvagent',
     defaultTimeoutMinutes: 30,
     payloadFields: ['agent_record_id', 'topic'],
   },
   /** the agent merges what it finds into `intakeData.research` itself */
   'lead.research': {
-    read: 'crm.lead.read',
-    start: 'crm.lead.manage',
+    read: 'agent.research.read',
+    start: 'agent.research.manage',
     vendor: 'vuvagent',
     defaultTimeoutMinutes: 30,
     payloadFields: ['agent_record_id', 'lead_id', 'focus'],
   },
   /** Proposal Writer step 1; the agent also merges `intakeData.product_suggestions` */
   'lead.suggest_products': {
-    read: 'crm.lead.read',
-    start: 'crm.lead.manage',
+    read: 'agent.products.read',
+    start: 'agent.products.manage',
     vendor: 'vuvagent',
     defaultTimeoutMinutes: 10,
     payloadFields: ['agent_record_id', 'lead_id'],
   },
   /** Proposal Writer step 2; closing it makes CTD fetch the .docx (docs/lead-proposal.md) */
   'lead.write_proposal': {
-    read: 'crm.lead.read',
-    start: 'crm.lead.manage',
+    read: 'agent.proposal.read',
+    start: 'agent.proposal.manage',
     vendor: 'vuvagent',
     defaultTimeoutMinutes: 30,
     payloadFields: ['agent_record_id', 'lead_id', 'product'],

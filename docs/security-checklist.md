@@ -49,7 +49,7 @@ Three layers stack on top of the permission check:
 accepted `company_id` from the caller and trusted it.
 
 **§5.4 guardrail 1** is enforced server-side: a role holding `admin.*` is
-refused `approval.decide` or `request.sensitive.read` with 422, including on a
+refused `request.sensitive.read` with 422 (`approval.decide` allowed since 30 พ.ย. 2569), including on a
 direct API call that bypasses the screen.
 
 ## A02 — Cryptographic failures ✅

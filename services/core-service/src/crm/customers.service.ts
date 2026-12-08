@@ -11,6 +11,7 @@ import {
   hasPermission,
   paginated,
   Principal,
+  CustomerTabPermission,
   PrismaTransactionService,
   toOrderBy,
   toSkipTake,
@@ -436,7 +437,11 @@ export class CustomersService {
 
     // CD-68 — the same "about this customer" as the requests tab, so the
     // card and the rows under it cannot disagree.
+    // each card follows its tab (2 ธ.ค. 2569): no tab, no number
+    const sees = (tab: CustomerTabPermission) => hasPermission(actor, tab);
     const seesRequests = hasPermission(actor, 'request.read');
+    const seesRequestCard = seesRequests && sees('c360.requests.read');
+    const seesCaseCard = seesRequests && sees('c360.cases.read');
     const jobs = seesRequests ? await this.workOrderRequestIds(customer) : [];
     const requestWhere = seesRequests
       ? {
@@ -462,9 +467,12 @@ export class CustomersService {
       status: { notIn: ['completed', 'closed', 'cancelled', 'rejected'] },
     };
 
-    const seesFinancials = hasPermission(actor, 'crm.customer.financial.read');
+    const seesFinancials =
+      hasPermission(actor, 'crm.customer.financial.read') &&
+      sees('c360.financials.read');
 
-    const salesWhere = hasPermission(actor, 'crm.sales.read')
+    const salesWhere =
+      hasPermission(actor, 'crm.deal.read') && sees('c360.deals.read')
       ? ({
           AND: [
             visibleSalesWhere(salesAccessSubject(actor)),
@@ -485,24 +493,30 @@ export class CustomersService {
       opportunityOpenCount,
       opportunityOpenSum,
     ] = await Promise.all([
-      this.contacts.count({ where: { customerId: id, active: true } }),
-      this.locations.count({ where: { customerId: id, active: true } }),
-      this.customers.countWhere({
-        headOfficeId: id,
-        mergedIntoCustomerId: null,
-      }),
-      hasPermission(actor, 'request.read')
+      sees('c360.contacts.read')
+        ? this.contacts.count({ where: { customerId: id, active: true } })
+        : Promise.resolve(null),
+      sees('c360.locations.read')
+        ? this.locations.count({ where: { customerId: id, active: true } })
+        : Promise.resolve(null),
+      sees('c360.branches.read')
+        ? this.customers.countWhere({
+            headOfficeId: id,
+            mergedIntoCustomerId: null,
+          })
+        : Promise.resolve(null),
+      seesRequestCard
         ? this.requests.count({ where: requestWhere })
         : Promise.resolve(null),
-      seesRequests
+      seesRequestCard
         ? this.requests.count({
             where: { AND: [requestWhere, stillOpen] } as never,
           })
         : Promise.resolve(null),
-      seesRequests
+      seesCaseCard
         ? this.requests.count({ where: caseWhere })
         : Promise.resolve(null),
-      seesRequests
+      seesCaseCard
         ? this.requests.count({
             where: { AND: [caseWhere, stillOpen] } as never,
           })
@@ -548,7 +562,7 @@ export class CustomersService {
       locations,
       branchCustomers,
       // C360-01 — โอกาสการขายนับผ่าน visibleSalesWhere เดียวกับแท็บ (SCOPE-02);
-      // null = viewer ไม่มี crm.sales.read → การ์ดถูกซ่อน (C360-04).
+      // null = viewer ไม่มีแท็บโอกาสการขาย (c360.deals.read + crm.deal.read) → การ์ดถูกซ่อน (C360-04).
       opportunities:
         opportunityOpenCount === null
           ? null

@@ -75,6 +75,30 @@ export const PERMISSIONS = {
     'crm.sales.read.all',
     /** สร้าง/แก้/ปิดดีล. */
     'crm.sales.manage',
+    /*
+      แยก `crm.sales.*` ตามหน้าจอ (30 พ.ย. 2569, แผน BCD) ให้ role เปิดเฉพาะบางหน้าได้.
+      migration คัดลอก grant จาก `crm.sales.*` / `crm.customer.*` / `crm.lead.*` จึงไม่มีใครเสียสิทธิ์;
+      ทั้งบริษัท (`.read.all`) ยังใช้ `crm.sales.read.all` ตัวเดียว.
+    */
+    'crm.deal.read',
+    'crm.deal.manage',
+    'crm.quotation.read',
+    'crm.quotation.manage',
+    'crm.order.read',
+    'crm.order.manage',
+    /** ภาพรวม CRM, เป้าและพยากรณ์, รายงานยอดขาย. */
+    'crm.target.read',
+    /** หน้าบันทึกการเข้าพบ — บันทึกกิจกรรมเองยังใช้ `crm.deal.manage` เพราะกิจกรรมเป็นของดีล. */
+    'crm.visit.manage',
+    /** Portfolio ลูกค้าเดิม และแท็บแผนบัญชี (`keeper.controller.ts`). */
+    'crm.keeper.read',
+    'crm.keeper.manage',
+    /** บริษัทเป้าหมาย. */
+    'crm.targetaccount.read',
+    'crm.targetaccount.manage',
+    /** เมนูงานส่งมอบ (CD-84) และคลังแบรนด์ (CD-273) — คุมเมนูเท่านั้น, route ยัง `@Authenticated` (2 ธ.ค. 2569). */
+    'crm.handover.read',
+    'crm.brand.read',
     /**
      * CD-82: ตั้งเป้ายอดขายรายเดือนของพนักงาน/ทีม/ฝ่ายในบริษัท. ปรับเป้าของงวดที่
      * เริ่มแล้วต้องผ่านคำขออนุมัติ (ประเภทตั้งที่ ตั้งค่า CRM) — สิทธิ์นี้ยื่นได้
@@ -110,6 +134,47 @@ export const PERMISSIONS = {
    * versions.
    */
   presales: ['presales.solution.read', 'presales.solution.manage'],
+  /**
+   * แท็บในหน้าลูกค้า 360° ทีละแท็บ (2 ธ.ค. 2569) — ใช้คู่กับ `crm.customer.read`;
+   * แท็บที่ข้อมูลมาจาก module อื่นต้องมีสิทธิ์ของ module นั้นด้วย (`CUSTOMER_TABS`).
+   */
+  c360: [
+    'c360.contacts.read',
+    'c360.account.read',
+    'c360.locations.read',
+    'c360.branches.read',
+    'c360.segments.read',
+    'c360.deals.read',
+    'c360.quotations.read',
+    'c360.pricing-exceptions.read',
+    'c360.versions.read',
+    'c360.installed-base.read',
+    'c360.entitlements.read',
+    'c360.orders.read',
+    'c360.requests.read',
+    'c360.contracts.read',
+    'c360.projects.read',
+    'c360.cases.read',
+    'c360.history.read',
+    'c360.timeline.read',
+    'c360.kyc.read',
+    'c360.financials.read',
+    'c360.assets.read',
+  ],
+  /**
+   * งานที่ส่งให้ AI agent (Vuvagent) ต่องาน — `read` เห็น record และการ์ดของงานนั้น,
+   * `manage` สั่งงาน. คู่กับ `AGENT_ACTIONS` ใน core-service `agent-actions.ts`.
+   */
+  agent: [
+    'agent.find.read',
+    'agent.find.manage',
+    'agent.research.read',
+    'agent.research.manage',
+    'agent.products.read',
+    'agent.products.manage',
+    'agent.proposal.read',
+    'agent.proposal.manage',
+  ],
   report: [
     'report.request.read',
     /** CD-92: see the embedded Metabase dashboards (menu + signed URLs). */
@@ -144,6 +209,8 @@ export const PERMISSIONS = {
    * pays and closes; `fund.manage` keeps the petty-cash funds.
    */
   disbursement: [
+    /** เมนูรายการเบิก (เดิมเปิดด้วย `request.read`) — คุมเมนูเท่านั้น (2 ธ.ค. 2569). */
+    'disbursement.list.read',
     'disbursement.read.any',
     'disbursement.verify',
     'disbursement.pay',
@@ -154,7 +221,8 @@ export const PERMISSIONS = {
    * `pm.project.manage` opens projects from signed contracts and names their
    * manager and team. A project's manager and members see it without either.
    */
-  pm: ['pm.project.read', 'pm.project.manage'],
+  /** `pm.workspace.read` = เมนูโครงการ/workload/ตั้งค่า (เดิมเปิดด้วย `notification.read`) — คุมเมนูเท่านั้น. */
+  pm: ['pm.project.read', 'pm.project.manage', 'pm.workspace.read'],
   /**
    * CD-12 Pricing. `pricing.price.manage` keeps the standard price list
    * (CD-194); `pricing.price.read` sees it. A salesperson gets the price of a
@@ -182,6 +250,9 @@ export const PERMISSIONS = {
      */
     'hr.employee.read',
     'hr.employee.manage',
+    /** เมนู HR ของฉัน/timesheet/ลา และ เมนูหัวหน้า (ทีม, อนุมัติ, ใครว่าง) — คุมเมนูเท่านั้น. */
+    'hr.self.read',
+    'hr.team.read',
   ],
   /**
    * CD-21 Service & Support. `service.asset.read` sees the installed base
@@ -218,7 +289,8 @@ export const PERMISSIONS = {
    * rates them and writes drafts; `kb.article.manage` (knowledge owners)
    * edits anyone's, publishes, archives and keeps the categories.
    */
-  kb: ['kb.article.manage'],
+  /** `kb.article.read` = เมนูคลังความรู้/รอตรวจ/ช่องว่าง — คุมเมนูเท่านั้น. */
+  kb: ['kb.article.read', 'kb.article.manage'],
   admin: [
     'admin.role.manage',
     'admin.org.manage',
@@ -341,6 +413,15 @@ export const PERMISSIONS = {
     'integration.crm.customer.financial.read',
     'integration.crm.sales.read',
     'integration.crm.sales.manage',
+    'integration.crm.deal.read',
+    'integration.crm.deal.manage',
+    'integration.crm.quotation.read',
+    'integration.crm.quotation.manage',
+    'integration.crm.order.read',
+    'integration.crm.order.manage',
+    'integration.crm.target.read',
+    'integration.crm.targetaccount.read',
+    'integration.crm.targetaccount.manage',
     'integration.crm.lead.read',
     'integration.crm.lead.manage',
     'integration.crm.campaign.manage',

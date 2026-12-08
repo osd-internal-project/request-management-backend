@@ -25,6 +25,8 @@ import {
   permissionType,
 } from '../share/src/policy/permissions';
 import { adminPermissions } from '../share/src/policy/admin-role';
+import { withSplitGrants } from '../share/src/policy/permission-split';
+import { withCustomerTabGrants } from '../share/src/policy/customer-tabs';
 import { ensureSystemAdminRole, SYSTEM_ADMIN_ROLE_CODE } from './system-role';
 
 const prisma = new PrismaClient();
@@ -76,8 +78,27 @@ const SEED_ROLES: {
       'request.hold',
       'approval.decide',
       'notification.read',
-      // CM-01: ทะเบียนลูกค้าเปิดให้พนักงานสร้าง–แก้ตามสิทธิ์ — scope narrows
-      // what they *see* (own book + own drafts), not whether the menu exists.
+      // เมนูที่เคยเปิดทุกคนในโค้ด (2 ธ.ค. 2569) — admin ถอดจากพนักงานได้บนหน้าบทบาท
+      'hr.self.read',
+      'hr.team.read',
+      'pm.workspace.read',
+      'kb.article.read',
+      'crm.brand.read',
+      'crm.handover.read',
+      'disbursement.list.read',
+    ],
+  },
+  {
+    /*
+      CRM ที่เคยอยู่ใน "พนักงาน" (ย้ายออก 30 พ.ย. 2569, migration
+      20261130120000_permission_split_by_screen) — แผนกที่ต้องเห็นเฉพาะบางหน้า เช่น BCD
+      ถอนบทบาทนี้แล้วถือบทบาทของตัวเองแทน. CM-01: scope narrows what they *see*
+      (own book + own drafts), not whether the menu exists.
+    */
+    code: 'crm_general',
+    name: 'CRM ทั่วไป',
+    description: 'สิทธิ์ CRM ที่เคยอยู่ในบทบาทพนักงาน',
+    permissions: [
       'crm.customer.read',
       'crm.customer.manage',
       'crm.sales.read',
@@ -564,9 +585,12 @@ async function seedRoles(companyId: string) {
         visibilityLevel: role.visibilityLevel ?? null,
         permissions: {
           createMany: {
-            data: role.permissions.map((permissionCode) => ({
-              permissionCode,
-            })),
+            // Same tables as the split and customer-tab migrations, so a fresh seed and a migrated database agree.
+            data: withCustomerTabGrants(withSplitGrants(role.permissions)).map(
+              (permissionCode) => ({
+                permissionCode,
+              }),
+            ),
             skipDuplicates: true,
           },
         },

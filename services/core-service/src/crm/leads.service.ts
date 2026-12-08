@@ -14,6 +14,7 @@ import {
 import { CompanyMemberRepository } from '../access/company-member.repository';
 import { DomainEventsService } from '../events/domain-events.service';
 import type { LeadEventPayload } from '../events/event-catalog';
+import { RunNumberClient } from '../run-number/run-number.client';
 import { LeadStatusService } from './lead-status.service';
 import { LeadActivityRepository, LeadRepository } from './sales.repositories';
 import { contactsOf, type LeadContactRow } from './lead-contact-rules';
@@ -49,9 +50,11 @@ import {
 const TEXT_COLUMNS = [
   ['contact_name', 'contactName'],
   ['phone', 'phone'],
+  ['mobile', 'mobile'],
   ['email', 'email'],
   ['note', 'note'],
   ['source_code', 'sourceCode'],
+  ['source_detail', 'sourceDetail'],
   ['contact_position', 'contactPosition'],
   ['name_en', 'nameEn'],
   ['tax_id', 'taxId'],
@@ -86,6 +89,9 @@ function leadColumns(
     data[column] = value?.trim() || null;
   }
 
+  if (!onlyGiven || dto.contact_is_decision_maker !== undefined) {
+    data.contactIsDecisionMaker = dto.contact_is_decision_maker === true;
+  }
   if (!onlyGiven || dto.employee_count !== undefined) {
     data.employeeCount = dto.employee_count ?? null;
   }
@@ -199,6 +205,7 @@ export class LeadsService {
     private readonly configs: CrmConfigRepository,
     private readonly targets: TargetAccountRepository,
     private readonly events: DomainEventsService,
+    private readonly runNumbers: RunNumberClient,
   ) {}
 
   async list(actor: Principal, query: ListLeadsQueryDto) {
@@ -215,9 +222,11 @@ export class LeadsService {
     if (query.search) {
       const q = query.search.trim();
       filters.OR = [
+        { leadCode: { contains: q, mode: 'insensitive' } },
         { name: { contains: q, mode: 'insensitive' } },
         { contactName: { contains: q, mode: 'insensitive' } },
         { phone: { contains: q } },
+        { mobile: { contains: q } },
         { email: { contains: q, mode: 'insensitive' } },
         // ผู้ติดต่อเพิ่มเติม — ค้นเจอด้วยชื่อ/เบอร์/อีเมลของคนที่ไม่ใช่ผู้ติดต่อหลักด้วย
         {
@@ -227,6 +236,7 @@ export class LeadsService {
               OR: [
                 { name: { contains: q, mode: 'insensitive' } },
                 { phone: { contains: q } },
+                { mobile: { contains: q } },
                 { email: { contains: q, mode: 'insensitive' } },
               ],
             },
@@ -318,7 +328,9 @@ export class LeadsService {
           contactName: string | null;
           contactPosition: string | null;
           phone: string | null;
+          mobile: string | null;
           email: string | null;
+          contactIsDecisionMaker: boolean;
           contacts: LeadContactRow[];
           activities: {
             createdBy: string;
@@ -367,7 +379,7 @@ export class LeadsService {
             displayName: nameOf.get(found.ownerUserId) ?? found.ownerUserId,
           }
         : null,
-      /** ผู้ติดต่อทั้งหมด — หลัก (สี่คอลัมน์บน Lead) ก่อน แล้วตามด้วยคนที่เพิ่มทีหลัง. */
+      /** ผู้ติดต่อทั้งหมด — หลัก (คอลัมน์บน Lead) ก่อน แล้วตามด้วยคนที่เพิ่มทีหลัง. */
       contacts: contactsOf(found, found.contacts ?? []),
       activities: found.activities.map((activity) => ({
         ...activity,
@@ -408,8 +420,19 @@ export class LeadsService {
       actor.activeCompanyId,
     );
 
+    // ขั้นตั้งต้นมาจากหน้าตั้งค่า ไม่ใช่ค่า default ของคอลัมน์ — ผู้ดูแลที่ย้ายธง
+    // "สถานะตั้งต้น" ไปขั้นอื่นต้องเห็นผลกับ Lead ใบถัดไปทันที.
+    const status = await this.statuses.defaultCode(actor.activeCompanyId);
+
+    // ออกเลขนอก transaction และหลังตรวจทุกอย่างผ่าน — docs/run-number.md
+    const leadCode = await this.runNumbers.issueUnused(
+      { companyId: actor.activeCompanyId, docType: 'LEAD' },
+      (code) => this.leads.codeTaken(code),
+    );
+
     const row = (await this.leads.create({
       data: {
+        leadCode,
         companyId: actor.activeCompanyId,
         name: dto.name.trim(),
         ...leadColumns(dto, false),
@@ -420,9 +443,7 @@ export class LeadsService {
             }
           : {}),
         campaignId: campaignId ?? null,
-        // ขั้นตั้งต้นมาจากหน้าตั้งค่า ไม่ใช่ค่า default ของคอลัมน์ — ผู้ดูแลที่ย้ายธง
-        // "สถานะตั้งต้น" ไปขั้นอื่นต้องเห็นผลกับ Lead ใบถัดไปทันที.
-        status: await this.statuses.defaultCode(actor.activeCompanyId),
+        status,
         ownerUserId: options.unowned ? null : actor.userId,
         ownerOrgUnitId: options.unowned ? null : actor.orgUnitId,
         createdBy: actor.userId,
@@ -436,6 +457,7 @@ export class LeadsService {
       resourceType: 'lead',
       resourceId: row.id,
       after: {
+        leadCode,
         name: dto.name,
         sourceCode: dto.source_code,
         campaignCode: campaignId
@@ -861,6 +883,7 @@ export class LeadsService {
       where: { id },
       data: {
         convertedOpportunityId: opportunity.id,
+        convertedAt: new Date(),
         customerId: customerId ?? null,
         updatedBy: actor.userId,
       },
@@ -886,14 +909,10 @@ export class LeadsService {
 
     await this.events.emit({
       name: 'lead.converted',
-      payload: leadEvent(
-        actor.activeCompanyId,
-        lead,
-        {
-          opportunity_id: opportunity.id,
-          opportunity_code: opportunity.opportunityCode,
-        },
-      ),
+      payload: leadEvent(actor.activeCompanyId, lead, {
+        opportunity_id: opportunity.id,
+        opportunity_code: opportunity.opportunityCode,
+      }),
     });
 
     return opportunity;
@@ -941,7 +960,9 @@ export class LeadsService {
       contactName: string | null;
       contactPosition: string | null;
       phone: string | null;
+      mobile: string | null;
       email: string | null;
+      contactIsDecisionMaker: boolean;
     } | null;
 
     if (!found) throw new AppError('NOT_FOUND', 'ไม่พบ Lead ที่ระบุ');
@@ -972,7 +993,13 @@ export class LeadsService {
         companies: { some: { companyId: actor.activeCompanyId } },
       },
       // the owner's unit in THIS company, not another company's
-      select: { id: true, companies: { where: { companyId: actor.activeCompanyId }, select: { orgUnitId: true } } },
+      select: {
+        id: true,
+        companies: {
+          where: { companyId: actor.activeCompanyId },
+          select: { orgUnitId: true },
+        },
+      },
     })) as { id: string; companies: { orgUnitId: string | null }[] } | null;
 
     if (!member) {

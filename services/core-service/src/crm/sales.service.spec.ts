@@ -390,6 +390,9 @@ describe('CRM Lead — แปลงเป็นโอกาสการขาย
       { findFirst: jest.fn(() => Promise.resolve(null)) } as never,
       { updateMany: jest.fn(() => Promise.resolve({ count: 0 })) } as never,
       events as never,
+      {
+        issueUnused: jest.fn(() => Promise.resolve('LEAD-OSD-000001')),
+      } as never,
     );
 
     return {
@@ -566,6 +569,66 @@ describe('CRM Lead — แปลงเป็นโอกาสการขาย
       leads.update.mock.calls as unknown as [{ data: { status?: string } }][]
     )[0][0];
     expect(written.data.status).toBeUndefined();
+  });
+
+  it('convert ลงเวลาที่แปลง (convertedAt) พร้อมกับชี้โอกาสการขาย', async () => {
+    const { service, leads } = leadHarness();
+
+    await service.convert('lead-1', { customer_id: 'cust-1' }, principal());
+
+    const written = (
+      leads.update.mock.calls as unknown as [{ data: { convertedAt?: Date } }][]
+    )[0][0];
+    expect(written.data.convertedAt).toBeInstanceOf(Date);
+  });
+
+  it('สร้าง Lead: ออกรหัส LEAD จาก run number แล้วเขียนมือถือ/รายละเอียดแหล่งที่มา/ผู้ตัดสินใจ', async () => {
+    const { service, leads, audits } = leadHarness();
+
+    await service.create(
+      {
+        name: 'บริษัท ใหม่ จำกัด',
+        mobile: ' 0891234567 ',
+        source_code: 'event',
+        source_detail: 'Trade Show',
+        contact_is_decision_maker: true,
+      },
+      principal(),
+    );
+
+    expect(leads.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        leadCode: 'LEAD-OSD-000001',
+        mobile: '0891234567',
+        sourceDetail: 'Trade Show',
+        contactIsDecisionMaker: true,
+      }),
+    });
+    expect(audits).toContainEqual(
+      expect.objectContaining({
+        eventType: 'crm.lead.created',
+        after: expect.objectContaining({ leadCode: 'LEAD-OSD-000001' }),
+      }),
+    );
+  });
+
+  it('แก้ Lead ด้วย field เดียว: ไม่แตะธงผู้ตัดสินใจและมือถือที่ไม่ได้ส่งมา', async () => {
+    const { service, leads } = leadHarness();
+
+    await service.update(
+      'lead-1',
+      { source_detail: 'Seminar' } as never,
+      principal(),
+    );
+
+    const written = (
+      leads.update.mock.calls as unknown as [
+        { data: Record<string, unknown> },
+      ][]
+    )[0][0];
+    expect(written.data.sourceDetail).toBe('Seminar');
+    expect(written.data).not.toHaveProperty('contactIsDecisionMaker');
+    expect(written.data).not.toHaveProperty('mobile');
   });
 
   it('Lead ที่แปลงแล้วแต่ยังเปิดอยู่ convert ซ้ำไม่ได้ — ไม่เกิดโอกาสการขายใบที่สอง', async () => {

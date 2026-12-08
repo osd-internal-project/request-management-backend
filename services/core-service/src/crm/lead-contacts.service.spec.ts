@@ -23,7 +23,9 @@ interface LeadState {
   contactName: string | null;
   contactPosition: string | null;
   phone: string | null;
+  mobile: string | null;
   email: string | null;
+  contactIsDecisionMaker: boolean;
 }
 
 interface RowState {
@@ -32,7 +34,9 @@ interface RowState {
   name: string;
   position: string | null;
   phone: string | null;
+  mobile: string | null;
   email: string | null;
+  isDecisionMaker: boolean;
   active: boolean;
 }
 
@@ -52,7 +56,9 @@ function harness(
     contactName: null,
     contactPosition: null,
     phone: null,
+    mobile: null,
     email: null,
+    contactIsDecisionMaker: false,
     ...(options.primary === null
       ? {}
       : {
@@ -68,7 +74,9 @@ function harness(
     name: `คนที่ ${index + 2}`,
     position: null,
     phone: null,
+    mobile: null,
     email: null,
+    isDecisionMaker: false,
     active: true,
     ...row,
   }));
@@ -91,7 +99,9 @@ function harness(
         id: `row-${rows.length + 1}`,
         position: null,
         phone: null,
+        mobile: null,
         email: null,
+        isDecisionMaker: false,
         active: true,
         ...data,
       } as RowState;
@@ -143,7 +153,9 @@ describe('ผู้ติดต่อของ Lead — อ่านเป็น
         contactName: 'สมชาย',
         contactPosition: null,
         phone: null,
+        mobile: null,
         email: null,
+        contactIsDecisionMaker: false,
       },
       [
         {
@@ -151,7 +163,9 @@ describe('ผู้ติดต่อของ Lead — อ่านเป็น
           name: 'สมหญิง',
           position: null,
           phone: null,
+          mobile: null,
           email: null,
+          isDecisionMaker: false,
         },
       ],
     );
@@ -167,10 +181,13 @@ describe('ผู้ติดต่อของ Lead — อ่านเป็น
       contactName: null,
       contactPosition: null,
       phone: null,
+      mobile: null,
       email: null,
+      contactIsDecisionMaker: false,
     };
 
     expect(hasPrimaryContact({ ...blank, email: 'a@b.co' })).toBe(true);
+    expect(hasPrimaryContact({ ...blank, mobile: '0891234567' })).toBe(true);
     expect(hasPrimaryContact({ ...blank, contactName: '  ' })).toBe(false);
     expect(contactsOf(blank, [])).toEqual([]);
   });
@@ -278,6 +295,39 @@ describe('LeadContactsService — เพิ่ม', () => {
 });
 
 describe('LeadContactsService — แก้และตั้งผู้ติดต่อหลัก', () => {
+  it('สลับผู้ติดต่อหลัก: มือถือและธงผู้มีอำนาจตัดสินใจตามคนไปทั้งสองฝั่ง', async () => {
+    const { service, lead, rows } = harness({
+      primary: { mobile: '0811111111', contactIsDecisionMaker: true },
+      rows: [{ name: 'สมหญิง' }],
+    });
+
+    const list = await service.update(
+      'lead-1',
+      'row-1',
+      { name: 'สมหญิง', mobile: '0822222222', is_primary: true },
+      principal(),
+    );
+
+    expect(lead).toEqual(
+      expect.objectContaining({
+        contactName: 'สมหญิง',
+        mobile: '0822222222',
+        contactIsDecisionMaker: false,
+      }),
+    );
+    expect(rows[0]).toEqual(
+      expect.objectContaining({
+        name: 'สมชาย ใจดี',
+        mobile: '0811111111',
+        isDecisionMaker: true,
+      }),
+    );
+    expect(list).toEqual([
+      expect.objectContaining({ id: 'primary', isDecisionMaker: false }),
+      expect.objectContaining({ id: 'row-1', isDecisionMaker: true }),
+    ]);
+  });
+
   it('แก้ผู้ติดต่อหลัก (`primary`) = เขียนสี่คอลัมน์บน Lead', async () => {
     const { service, lead } = harness();
 

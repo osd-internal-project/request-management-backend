@@ -250,7 +250,11 @@ export function workingMsBetween(
     const until = endOfWindow < to ? endOfWindow : to;
 
     counted += until.getTime() - cursor.getTime();
-    cursor = until === to ? to : startOfNextDay(until, parts, calendar);
+    // `until` is closing time, not `cursor`: its own local parts decide how far tomorrow is.
+    cursor =
+      until === to
+        ? to
+        : startOfNextDay(until, localParts(until, calendar.timeZone), calendar);
   }
 
   return counted;

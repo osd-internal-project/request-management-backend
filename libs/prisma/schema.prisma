@@ -2836,11 +2836,20 @@ model Lead {
   id        String @id @default(uuid())
   companyId String
 
+  /// รหัส Lead ที่คนอ่านได้ (3 ธ.ค. 2569) — `LEAD-{docPrefix}-xxxxxx` จาก
+  /// run-number-service เหมือน OPP/SO/QT. NULL ได้เฉพาะแถวที่ migration เติมไม่ถึง.
+  leadCode String? @unique
+
   name        String
   contactName String?
   phone       String?
+  /// มือถือของผู้ติดต่อหลัก — แยกจาก `phone` (เบอร์สำนักงาน).
+  mobile      String?
   email       String?
   note        String?
+
+  /// ผู้ติดต่อหลักเป็นผู้มีอำนาจตัดสินใจ — คู่กับ `lead_contacts.isDecisionMaker`.
+  contactIsDecisionMaker Boolean @default(false)
 
   /// ตำแหน่ง/ฝ่ายของผู้ติดต่อ (หน้ารายละเอียด Lead, 10 ก.ย. 2569).
   contactPosition String?
@@ -2866,6 +2875,9 @@ model Lead {
   /// แหล่งที่มา — free code วันนี้ (LINE OA, เว็บไซต์, งานอีเวนต์, AI SMART
   /// จะเข้ามาเป็นค่าหนึ่งในระยะ 2).
   sourceCode String?
+
+  /// รายละเอียดของแหล่งที่มา เช่น ประเภท Event เมื่อแหล่งที่มาเป็นงานอีเวนต์ — free text.
+  sourceDetail String?
 
   /// CD-71 — แคมเปญการตลาดที่ Lead นี้มาจาก (ถ้ามี) — วัดผลแคมเปญได้ถึงยอดขาย.
   campaignId String?
@@ -2897,6 +2909,8 @@ model Lead {
 
   /// โอกาสการขายที่เกิดจากการแปลง — ข้อมูลไหลต่อ ไม่พิมพ์ซ้ำ.
   convertedOpportunityId String? @unique
+  /// เวลาที่แปลงเป็นโอกาสการขาย — เขียนพร้อม `convertedOpportunityId`.
+  convertedAt            DateTime?
 
   /// instance ของ workflow `lwf-0001` บน OSD Workflow ที่กำลังเดิน Lead ใบนี้
   /// (PO 10 ก.ย. 2569: "Workflow owns Process, Core owns Data").
@@ -3031,7 +3045,11 @@ model LeadContact {
   name     String
   position String?
   phone    String?
+  mobile   String?
   email    String?
+
+  /// ผู้มีอำนาจตัดสินใจ — ติ๊กได้หลายคนต่อ Lead.
+  isDecisionMaker Boolean @default(false)
 
   active Boolean @default(true)
 

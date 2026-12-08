@@ -53,7 +53,7 @@ export class QuotationDiscountController {
       'ต้นทุน/margin เห็นเฉพาะผู้อนุมัติของคำขอและผู้มี crm.sales.manage',
   })
   @Get(':requestId')
-  @AnyPermission('approval.decide', 'crm.sales.read')
+  @AnyPermission('approval.decide', 'crm.sales.read', 'crm.quotation.read')
   impact(
     @Param('requestId') requestId: string,
     @CurrentPrincipal() principal: Principal,
