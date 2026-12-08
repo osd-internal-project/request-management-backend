@@ -140,17 +140,21 @@ export class CustomersService {
     // and another on none.
     // Most customers have no branch name; left to Postgres they would lead a
     // descending sort, burying every row that has one.
-    const sorted = toOrderBy(query.sort, SORTABLE);
-    const primary: Prisma.CustomerOrderByWithRelationInput | undefined =
-      sorted?.branchName
-        ? { branchName: { sort: sorted.branchName, nulls: 'last' } }
-        : sorted;
+    // Unsorted, the register reads in customer-code order: it is how people
+    // look a customer up, and unlike `createdAt` it means something after an
+    // import, where thousands of rows share one creation time.
+    const sorted = toOrderBy(query.sort, SORTABLE) ?? {
+      customerCode: 'asc' as const,
+    };
+    const primary: Prisma.CustomerOrderByWithRelationInput = sorted.branchName
+      ? { branchName: { sort: sorted.branchName, nulls: 'last' } }
+      : sorted;
 
     const [rows, total] = await Promise.all([
       this.customers.search(where, {
         skip,
         take,
-        orderBy: primary ? [primary, { id: 'asc' }] : undefined,
+        orderBy: [primary, { id: 'asc' }],
       }),
       this.customers.countWhere(where),
     ]);

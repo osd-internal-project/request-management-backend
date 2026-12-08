@@ -980,7 +980,21 @@ describe('CM-08 เลขผู้เสียภาษีไม่หลุด�
 
     await h.service.list(principal(), { sort: 'taxId' } as never);
 
-    expect(orderByOf(h.customers.search)).toBeUndefined();
+    expect(orderByOf(h.customers.search)).toEqual([
+      { customerCode: 'asc' },
+      { id: 'asc' },
+    ]);
+  });
+
+  it('เรียงลำดับ: ไม่ระบุ = เรียงตามรหัสลูกค้าจากน้อยไปมาก', async () => {
+    const h = harness({});
+
+    await h.service.list(principal(), {} as never);
+
+    expect(orderByOf(h.customers.search)).toEqual([
+      { customerCode: 'asc' },
+      { id: 'asc' },
+    ]);
   });
 
   it('ค้นรายการ: ค้นจังหวัดของที่อยู่ที่ยังใช้งาน', async () => {
