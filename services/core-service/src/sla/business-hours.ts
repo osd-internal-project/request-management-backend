@@ -24,6 +24,9 @@ export interface WorkingCalendar {
   readonly workdayStartMinute: number;
   /** Minutes from midnight, e.g. 1050 = 17:30. */
   readonly workdayEndMinute: number;
+  /** Lunch break inside the window, e.g. 720–780 = 12:00–13:00; null = none. */
+  readonly breakStartMinute?: number | null;
+  readonly breakEndMinute?: number | null;
   /** ISO weekday numbers that are working days (1 = Monday, 7 = Sunday). */
   readonly workingWeekdays: readonly number[];
   /** `YYYY-MM-DD` dates the office is closed. */
@@ -178,16 +181,38 @@ export function addWorkingMs(
       continue;
     }
 
-    const leftToday =
-      (calendar.workdayEndMinute - parts.minuteOfDay) * MINUTE_MS;
+    const lunch = breakOf(calendar);
+    if (lunch && parts.minuteOfDay >= lunch.start && parts.minuteOfDay < lunch.end) {
+      cursor = new Date(cursor.getTime() + (lunch.end - parts.minuteOfDay) * MINUTE_MS);
+      continue;
+    }
 
-    if (remaining <= leftToday) return new Date(cursor.getTime() + remaining);
+    const leftInStretch =
+      (stretchEndMinute(parts.minuteOfDay, calendar) - parts.minuteOfDay) *
+      MINUTE_MS;
 
-    remaining -= leftToday;
-    cursor = new Date(cursor.getTime() + leftToday);
+    if (remaining <= leftInStretch) return new Date(cursor.getTime() + remaining);
+
+    remaining -= leftInStretch;
+    cursor = new Date(cursor.getTime() + leftInStretch);
   }
 
   return new Date(cursor.getTime() + remaining);
+}
+
+/** The break, when it lies inside the working window; anything else counts as none. */
+function breakOf(calendar: WorkingCalendar): { start: number; end: number } | null {
+  const start = calendar.breakStartMinute;
+  const end = calendar.breakEndMinute;
+  if (start == null || end == null || start >= end) return null;
+  if (start < calendar.workdayStartMinute || end > calendar.workdayEndMinute) return null;
+  return { start, end };
+}
+
+/** Where the working stretch containing `minuteOfDay` ends: the break, or closing. */
+function stretchEndMinute(minuteOfDay: number, calendar: WorkingCalendar): number {
+  const lunch = breakOf(calendar);
+  return lunch && minuteOfDay < lunch.start ? lunch.start : calendar.workdayEndMinute;
 }
 
 /** The opening minute of the day after `parts`, as an instant. */
@@ -243,18 +268,23 @@ export function workingMsBetween(
       continue;
     }
 
-    const endOfWindow = new Date(
-      cursor.getTime() +
-        (calendar.workdayEndMinute - parts.minuteOfDay) * MINUTE_MS,
+    const lunch = breakOf(calendar);
+    if (lunch && parts.minuteOfDay >= lunch.start && parts.minuteOfDay < lunch.end) {
+      cursor = new Date(cursor.getTime() + (lunch.end - parts.minuteOfDay) * MINUTE_MS);
+      continue;
+    }
+
+    const stretchEnd = stretchEndMinute(parts.minuteOfDay, calendar);
+    const endOfStretch = new Date(
+      cursor.getTime() + (stretchEnd - parts.minuteOfDay) * MINUTE_MS,
     );
-    const until = endOfWindow < to ? endOfWindow : to;
+    const until = endOfStretch < to ? endOfStretch : to;
 
     counted += until.getTime() - cursor.getTime();
-    // `until` is closing time, not `cursor`: its own local parts decide how far tomorrow is.
-    cursor =
-      until === to
-        ? to
-        : startOfNextDay(until, localParts(until, calendar.timeZone), calendar);
+    // At the break the loop resumes from `until`; at closing, `until`'s own local parts decide how far tomorrow is.
+    if (until === to) cursor = to;
+    else if (stretchEnd < calendar.workdayEndMinute) cursor = until;
+    else cursor = startOfNextDay(until, localParts(until, calendar.timeZone), calendar);
   }
 
   return counted;

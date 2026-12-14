@@ -149,6 +149,14 @@ enum SlaCoverage {
   H8X5
 }
 
+/// When a request's work clock starts counting (14 ธ.ค. 2569): at submit, or at
+/// the first receive/assign (PO D1, 25 ก.ย. 2569 — the default). A case type
+/// (severity targets) always runs from submit.
+enum SlaStart {
+  SUBMIT
+  RECEIVE
+}
+
 /// CD-67 — ระดับความรุนแรงของเคส/ข้อร้องเรียน. กำหนดเวลาตอบกลับและแก้ไขของแต่ละ
 /// ระดับตั้งต่อประเภทคำขอใน `SlaConfig.severityTargets` — ประเภทที่ตั้งไว้ = ประเภทเคส
 /// (ต้องเลือกระดับตอนยื่น).
@@ -992,6 +1000,7 @@ model RequestType {
 
   slaHours    Int?
   slaCoverage SlaCoverage @default(H24X7)
+  slaStartsAt SlaStart    @default(RECEIVE)
 
   /// Whether ยื่นคำขอ demands `refId` — §16 marks it required, but only on the
   /// DSC mockup, and most types have no opportunity to point at. Per type rather than
@@ -1775,6 +1784,10 @@ model HolidayCalendar {
   /// Minutes from midnight, e.g. 510 = 08:30.
   workdayStartMinute Int   @default(510)
   workdayEndMinute   Int   @default(1050)
+  /// พักเที่ยงในช่วงทำงาน (นาทีจากเที่ยงคืน เช่น 720–780 = 12:00–13:00); NULL = ไม่มีพัก.
+  /// OSD 14 ธ.ค. 2569: 08:30–17:30 หักพัก = 8 ชม./วัน ตรงกับ SLA ที่ตั้งเป็นวัน × 8.
+  breakStartMinute   Int?
+  breakEndMinute     Int?
   /// ISO weekday numbers that are working days (1 = Monday).
   workingWeekdays    Int[] @default([1, 2, 3, 4, 5])
   /// ["2026-01-01", …]
