@@ -261,3 +261,23 @@ export function interimFormSchema(): Prisma.InputJsonValue {
     },
   };
 }
+
+/** `01_REQUEST_LOG` W, X and AA: the receiver's side per `20_FIELD_DICTIONARY`, so not the requester's form. */
+export const RECEIVER_SIDE_FIELDS = ['current_owner_name', 'assignee_name', 'result_summary'] as const;
+
+/** What the receiver fills in on "เสร็จงาน": AA and AC of `01_REQUEST_LOG`, per `20_FIELD_DICTIONARY`. */
+export function interimReceiverFormSchema(): Prisma.InputJsonValue {
+  return {
+    type: 'object',
+    required: [],
+    properties: {
+      result_summary: { type: 'string', title: 'สรุปผลการดำเนินการ', 'x-multiline': true, 'x-order': 10 },
+      target_system_ref: {
+        type: 'string',
+        title: 'เลขที่ในระบบปลายทาง',
+        description: 'เช่น เลข PR/PO ใน Odoo หรือเลข Ticket ใน D-Service',
+        'x-order': 20,
+      },
+    },
+  };
+}
