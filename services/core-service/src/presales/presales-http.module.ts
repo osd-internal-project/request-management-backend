@@ -8,6 +8,7 @@ import { SolutionQuotationService } from './solution-quotation.service';
 import { PresalesModule } from './presales.module';
 import { PartnersController } from './partners.controller';
 import { PartnersService } from './partners.service';
+import { PresalesRequestsController } from './presales-requests.controller';
 import { SolutionsController } from './solutions.controller';
 import { SolutionsService } from './solutions.service';
 import { RequirementsService } from './requirements.service';
@@ -36,7 +37,11 @@ import { ProposalService } from './proposal.service';
         config.get<StorageOptions>('storage'),
     }),
   ],
-  controllers: [SolutionsController, PartnersController],
+  controllers: [
+    SolutionsController,
+    PartnersController,
+    PresalesRequestsController,
+  ],
   providers: [
     SolutionsService,
     RequirementsService,

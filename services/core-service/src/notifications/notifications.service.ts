@@ -199,6 +199,39 @@ export class NotificationsService {
     });
   }
 
+  /**
+   * A request was edited after it was sent: the other side hears about it,
+   * never the person who edited.
+   */
+  async requestEdited(
+    request: {
+      id: string;
+      companyId: string;
+      requestNo: string | null;
+      typeName: string;
+    },
+    recipients: readonly (string | null)[],
+    actor: { userId: string; displayName: string },
+    summary: string,
+  ): Promise<void> {
+    await this.emitTo(
+      recipients.filter((userId) => userId !== actor.userId),
+      {
+        companyId: request.companyId,
+        eventType: 'request.edited',
+        values: {
+          subject: [request.requestNo, request.typeName]
+            .filter(Boolean)
+            .join(' · '),
+          actor_name: actor.displayName,
+          summary,
+        },
+        resourceType: 'request',
+        resourceId: request.id,
+      },
+    );
+  }
+
   /** What a notification names and links to: the request when there is one. */
   private async subjectOf(approvalCase: ApprovalCase) {
     const request = approvalCase.requestId

@@ -47,6 +47,7 @@ export function categoryOf(eventType: string): NotificationCategory {
   if (eventType.startsWith('sla.')) return 'sla';
   if (eventType.startsWith('crm.')) return 'crm';
   if (eventType.startsWith('disbursement.')) return 'my_requests';
+  if (eventType === 'request.edited') return 'my_requests';
   return 'other';
 }
 

@@ -93,6 +93,17 @@ export const NOTIFICATION_TEMPLATES: readonly TemplateDefinition[] = [
     variables: { subject: SUBJECT },
   },
   {
+    eventType: 'request.edited',
+    label: 'คำขอถูกแก้ไขหลังส่ง (ถึงอีกฝ่าย)',
+    title: 'คำขอมีการแก้ไข',
+    body: '{{actor_name}} แก้ไข {{subject}}: {{summary}}',
+    variables: {
+      subject: { label: 'คำขอ', sample: 'REQ-OSD-2609-0012 · ขอซื้ออุปกรณ์' },
+      actor_name: { label: 'ผู้แก้ไข', sample: 'สมชาย ใจดี' },
+      summary: { label: 'สิ่งที่แก้', sample: 'จำนวน, รายละเอียด' },
+    },
+  },
+  {
     eventType: 'approval.overdue',
     label: 'รายการรออนุมัติเกินเวลา (ถึงผู้อนุมัติ)',
     title: 'รายการรออนุมัติเกินเวลาที่ตั้งไว้',

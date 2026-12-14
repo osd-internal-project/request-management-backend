@@ -693,6 +693,37 @@ export class ApprovalsService {
     return this.matrix.countForSubject(subjectType);
   }
 
+  /**
+   * Form fields any ladder of this request type tests (`:pre`, after-work, `:step:*`),
+   * read from each subject's newest published version — a future-dated one counts,
+   * so a field is not unlocked the day before it starts to route.
+   */
+  async conditionFieldsFor(
+    companyId: string,
+    typeCode: string,
+  ): Promise<string[]> {
+    const subject = `request:${typeCode}`;
+    const rows = (await this.matrix.list(companyId)).filter(
+      (row) =>
+        row.publishedAt !== null &&
+        (row.subjectType === subject ||
+          row.subjectType.startsWith(`${subject}:`)),
+    );
+    const newest = new Map<string, (typeof rows)[number]>();
+    for (const row of rows) {
+      if (!newest.has(row.subjectType)) newest.set(row.subjectType, row);
+    }
+    const fields = [...newest.values()]
+      .filter((row) => !row.retired)
+      // Levels are checked by `assertValidLevels` before a version is published.
+      .flatMap((row) =>
+        Array.isArray(row.levels) ? (row.levels as unknown as MatrixLevel[]) : [],
+      )
+      .map((level) => level.condition?.field)
+      .filter((field): field is string => typeof field === 'string');
+    return [...new Set(fields)];
+  }
+
   // --- APV-02 / APV-03 / APV-05: deciding ---------------------------------
 
   /**
