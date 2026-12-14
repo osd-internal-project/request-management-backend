@@ -107,6 +107,36 @@ describe('SUP-01: the SLA counts from the first assignment (PO, 25 Sep 2026)', (
   });
 });
 
+describe('a type set to SUBMIT counts from submit (14 Dec 2026)', () => {
+  it('creates the clock running with a deadline at submit', async () => {
+    const at = new Date('2026-12-14T01:30:00Z');
+    const { prisma, clockWrites, requestWrites } = prismaWith();
+    const fromSubmit = {
+      ...(submitted as object),
+      requestType: { slaHours: 8, slaCoverage: 'H24X7', slaStartsAt: 'SUBMIT' },
+    } as never;
+
+    await service.start(prisma as never, fromSubmit, at);
+
+    const dueAt = new Date(at.getTime() + 8 * HOUR_MS);
+    expect(clockWrites[0]).toMatchObject({ create: { state: 'running', startedAt: at, dueAt } });
+    expect(requestWrites).toEqual([{ dueAt }]);
+  });
+
+  it('leaves a RECEIVE type paused until the first assignment', async () => {
+    const at = new Date('2026-12-14T01:30:00Z');
+    const { prisma, clockWrites } = prismaWith();
+    const fromReceipt = {
+      ...(submitted as object),
+      requestType: { slaHours: 8, slaCoverage: 'H24X7', slaStartsAt: 'RECEIVE' },
+    } as never;
+
+    await service.start(prisma as never, fromReceipt, at);
+
+    expect(clockWrites[0]).toMatchObject({ create: { state: 'paused', pausedAt: at } });
+  });
+});
+
 describe('SUP-01: met or breached is judged from the time actually used', () => {
   function clockUsing(accumulatedMs: number, state: 'running' | 'paused') {
     return storedClock({
@@ -196,5 +226,59 @@ describe('Phase 3: a late clock that stopped reads a fixed overrun', () => {
     const late = { state: 'breached' as const, accumulatedMs: 10 * HOUR_MS };
 
     await expect(service.overrunMs(subject, late, prisma as never)).resolves.toBe(6 * HOUR_MS);
+  });
+});
+
+describe('a stopped clock reads what it still owes (หยุด / เหลือ)', () => {
+  const subject = {
+    companyId: 'company-osd',
+    typeCode: 'DSC',
+    severity: null,
+    refType: null,
+    refId: null,
+    requestType: { slaHours: 80, slaCoverage: 'H8X5' as const },
+  };
+  const submitted = new Date('2026-12-14T02:00:00Z');
+  const later = new Date('2026-12-15T02:00:00Z');
+
+  it('is the whole budget, not started, for a clock no one has picked up', async () => {
+    const { prisma } = prismaWith();
+    const waiting = { state: 'paused', accumulatedMs: 0, startedAt: submitted, pausedAt: submitted };
+
+    await expect(service.pausedBudget(subject, waiting, prisma as never)).resolves.toEqual({
+      budgetMs: 80 * HOUR_MS,
+      remainingMs: 80 * HOUR_MS,
+      started: false,
+    });
+  });
+
+  it('is the budget less the working time used, for a clock put on hold', async () => {
+    const { prisma } = prismaWith();
+    const held = { state: 'paused', accumulatedMs: 73.5 * HOUR_MS, startedAt: submitted, pausedAt: later };
+
+    await expect(service.pausedBudget(subject, held, prisma as never)).resolves.toEqual({
+      budgetMs: 80 * HOUR_MS,
+      remainingMs: 6.5 * HOUR_MS,
+      started: true,
+    });
+  });
+
+  it('goes negative once the hold came after the budget ran out', async () => {
+    const { prisma } = prismaWith();
+    const over = { state: 'paused', accumulatedMs: 82 * HOUR_MS, startedAt: submitted, pausedAt: later };
+
+    await expect(service.pausedBudget(subject, over, prisma as never)).resolves.toMatchObject({
+      remainingMs: -2 * HOUR_MS,
+    });
+  });
+
+  it('is null for a running clock and for a type with no hour budget', async () => {
+    const { prisma } = prismaWith();
+    const running = { state: 'running', accumulatedMs: 0, startedAt: submitted, pausedAt: null };
+    const noBudget = { ...subject, requestType: { slaHours: null, slaCoverage: 'H8X5' as const } };
+    const held = { state: 'paused', accumulatedMs: HOUR_MS, startedAt: submitted, pausedAt: later };
+
+    await expect(service.pausedBudget(subject, running, prisma as never)).resolves.toBeNull();
+    await expect(service.pausedBudget(noBudget, held, prisma as never)).resolves.toBeNull();
   });
 });
