@@ -13,7 +13,7 @@ sub-flow ในไฟล์นี้ใช้ได้กับคำขอท�
 | route ของ Open API (external) | `services/external-service/src/request/request.controller.ts` (prefix `request/`) |
 | MCP tool | `docs/openapi/external-tools.json` |
 | event | `services/core-service/src/events/event-catalog.ts` · ส่งออกผ่าน `webhook/webhook-delivery.service.ts` |
-| บทสนทนาในแชท | [`docs/system-overview/04-chat-workflow.md`](../../system-overview/04-chat-workflow.md) (C-01…C-23) |
+| บทสนทนาในแชท | [`docs/architecture/system-overview/04-chat-workflow.md`](../../architecture/system-overview/04-chat-workflow.md) (C-01…C-23) |
 
 > **flow v2 เปลี่ยนชุด action**
 > ประเภทคำขอที่ publish flow `schema_version: 2` (FI05, FI06 และ SOP_DOCREQ ใช้แบบนี้ทั้งหมด) ไม่มี action `complete`, `close`, `resubmit` และ `return` (`REPLACED_BY_FLOW_V2`)
@@ -92,7 +92,7 @@ flowchart LR
 | 3′ เก็บร่าง (เว็บ) | ผู้ขอ | `POST requests` · `PATCH requests/:id` (core) | `form_data` | คำขอ `draft` ที่ยังไม่มีเลขที่ | แก้ได้เฉพาะ `draft` / `returned` (`EDITABLE_STATUSES`) | `draft` |
 
 - Open API ไม่มีขั้นเก็บร่าง เพราะสร้างกับยื่นอยู่ใน call เดียว (REQ-SUBMIT)
-- ฟอร์มของ flow v2 คือ `form_schema` ของขั้น `REQUEST` แต่ `GET request-types/:code/form` อ่านฟอร์มของ type ไม่ใช่ของขั้น จึงไม่ส่งตัวเลือก `cost_centers` มาด้วย ([disbursement.md §8](../../../request-management-backend/docs/disbursement.md))
+- ฟอร์มของ flow v2 คือ `form_schema` ของขั้น `REQUEST` แต่ `GET request-types/:code/form` อ่านฟอร์มของ type ไม่ใช่ของขั้น จึงไม่ส่งตัวเลือก `cost_centers` มาด้วย ([disbursement.md §8](../../features/disbursement.md))
 
 ## REQ-SUBMIT
 
@@ -119,7 +119,7 @@ flowchart LR
 - นาฬิกา SLA ยังไม่เดิน ทั้งตอน `submitted` และ `pending_approval` ก่อนมีคนรับเรื่อง จะเริ่มนับเมื่อรับเรื่องครั้งแรก (`CLOCK_PAUSED_IN`, PO D1 2026-09-25)
 - event: `request.submitted` · flow v2 ส่ง `request.step.entered` ด้วย
 
-ข้อจำกัดที่รู้: ถ้า Open API ตอบ 422 จะเหลือคำขอ `draft` ที่ไม่มีเลขที่ค้างไว้ และคำตอบไม่บอก id ([disbursement.md §8](../../../request-management-backend/docs/disbursement.md))
+ข้อจำกัดที่รู้: ถ้า Open API ตอบ 422 จะเหลือคำขอ `draft` ที่ไม่มีเลขที่ค้างไว้ และคำตอบไม่บอก id ([disbursement.md §8](../../features/disbursement.md))
 
 ## REQ-APPROVE
 

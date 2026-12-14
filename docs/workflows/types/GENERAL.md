@@ -4,7 +4,7 @@
 
 เป็นวงจรของ type ที่**ไม่มี flow** ซึ่งเป็น type ส่วนใหญ่ในระบบ เช่น `BS-01` ขอเปิด SO และ `PS01` ขอ Pre-Sales
 สถานะเดินตาม `REQUEST_TRANSITIONS` ใน `services/core-service/src/requests/request-state-machine.ts` ไม่มีขั้น (step) และไม่มีโมดูลปลายทาง
-ตัวอย่าง curl ที่ยิงได้จริงอยู่ที่ [`docs/ex/use-case-curl.md` ข้อ 1](../../ex/use-case-curl.md) (BS-01) และฉบับ Keycloak อยู่ที่ [`docs/ex/uat-request-open-api-keycloak/`](../../ex/uat-request-open-api-keycloak/README.md)
+ตัวอย่าง curl ที่ยิงได้จริงอยู่ที่ [`docs/api/examples/use-case-curl.md` ข้อ 1](../../api/examples/use-case-curl.md) (BS-01) และฉบับ Keycloak อยู่ที่ [`docs/api/examples/uat-request-open-api-keycloak/`](../../api/examples/uat-request-open-api-keycloak/README.md)
 
 ## วงจร
 
@@ -44,4 +44,4 @@ flowchart LR
 
 ## ถ้า type มี flow
 
-type ที่ publish flow v2 ไม่ใช้วงจรนี้ ไม่มี `complete` / `close` / `return` / `resubmit` และเลื่อนขั้นด้วย `advance` แทน ดูได้ที่ไฟล์ของ type นั้นใน [`types/`](./)
+type ที่ publish flow v2 ไม่ใช้วงจรนี้ ไม่มี `complete` / `close` / `return` / `resubmit` และเลื่อนขั้นด้วย `advance` แทน ดูได้ที่ไฟล์ของ type นั้นใน [`types/`](././)

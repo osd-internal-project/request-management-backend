@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const SOURCE_DIR = join(__dirname, '..', 'docs', 'source');
+const SOURCE_DIR = join(__dirname, '..', 'docs', 'spec', 'source');
 const SOURCE_HTML = join(
   SOURCE_DIR,
   'CTD Foundation Sprint_files',
@@ -13,7 +13,7 @@ const OUTPUT = join(SOURCE_DIR, 'spec.txt');
  * Turns the saved specification page into plain text that can be committed,
  * diffed, and grepped.
  *
- * `docs/source/CTD Foundation Sprint.html` is only the Claude artifact shell —
+ * `docs/spec/source/CTD Foundation Sprint.html` is only the Claude artifact shell —
  * it contains no specification text at all, and every attempt to read it comes
  * back empty. The content lives in the `_files` companion directory that the
  * shell references. Extracting once into a committed `spec.txt` means nobody
@@ -46,7 +46,7 @@ function main(): void {
   } catch {
     console.error(
       `ไม่พบต้นฉบับที่ ${SOURCE_HTML}\n` +
-        'บันทึกหน้าเอกสารทั้งชุด (HTML + โฟลเดอร์ _files) ลง docs/source/ ก่อน',
+        'บันทึกหน้าเอกสารทั้งชุด (HTML + โฟลเดอร์ _files) ลง docs/spec/source/ ก่อน',
     );
     process.exit(1);
   }
@@ -60,7 +60,7 @@ function main(): void {
   if (lines < 500) {
     console.error(
       `ต้นฉบับแปลงได้เพียง ${lines} บรรทัด — น่าจะเป็นเปลือกที่ไม่มีเนื้อหา\n` +
-        'ตรวจว่า docs/source/CTD Foundation Sprint_files/saved_resource.html คือไฟล์เนื้อหาจริง',
+        'ตรวจว่า docs/spec/source/CTD Foundation Sprint_files/saved_resource.html คือไฟล์เนื้อหาจริง',
     );
     process.exit(1);
   }

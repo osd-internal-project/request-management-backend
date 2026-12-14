@@ -69,7 +69,7 @@ services:
     # Unlike 3501 and 3502, this one is published for callers OUTSIDE the VM —
     # chatbots, the Lead intake web form, the workflow engine, MCP clients. They
     # are not on `rm-net`, so they arrive through the host. See §7 Firewall in
-    # docs/labs-server-setup.md.
+    # docs/ops/labs-server-setup.md.
     ports: ["3503:3003"]
     # Ordering only, same reasoning as core-service: it resolves callers through
     # user-service on every request and retries, so it must not refuse to start
@@ -96,7 +96,7 @@ services:
     container_name: rm-runnumber
     # Host 3504 → container 3004, the same +500 offset. Published for symmetry
     # and for `curl` from the VM only — no caller outside the VM reaches it, so
-    # it stays closed at the firewall. See §7 in docs/labs-server-setup.md.
+    # it stays closed at the firewall. See §7 in docs/ops/labs-server-setup.md.
     ports: ["3504:3004"]
     # Ordering only, same reasoning as the others: it resolves callers through
     # user-service on every request and retries.

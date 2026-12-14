@@ -74,7 +74,7 @@ function readSettings(): Settings | string {
     return (
       'ระบบยังไม่ได้ตั้งค่า INTEGRATION_CLIENT_ID / INTEGRATION_CLIENT_SECRET\n' +
       'ทั้งสองค่าใช้ค่าเดียวกับ KEYCLOAK_CLIENT_ID / KEYCLOAK_CLIENT_SECRET ใน .env — ' +
-      'ดู docs/EXTERNAL_API.md'
+      'ดู docs/api/EXTERNAL_API.md'
     );
   }
 

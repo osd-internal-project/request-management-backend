@@ -42,7 +42,7 @@ export const AGENT_ACTIONS = {
     defaultTimeoutMinutes: 10,
     payloadFields: ['agent_record_id', 'lead_id'],
   },
-  /** Proposal Writer step 2; closing it makes CTD fetch the .docx (docs/lead-proposal.md) */
+  /** Proposal Writer step 2; closing it makes CTD fetch the .docx (docs/features/lead-proposal.md) */
   'lead.write_proposal': {
     read: 'agent.proposal.read',
     start: 'agent.proposal.manage',

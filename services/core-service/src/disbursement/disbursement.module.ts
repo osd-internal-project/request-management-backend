@@ -16,7 +16,7 @@ import {
   PettyCashReplenishmentRepository,
 } from './disbursement.repositories';
 
-/** การเบิก — advances and petty cash, raised through requests (docs/disbursement.md). */
+/** การเบิก — advances and petty cash, raised through requests (docs/features/disbursement.md). */
 @Module({
   imports: [
     RequestsModule,

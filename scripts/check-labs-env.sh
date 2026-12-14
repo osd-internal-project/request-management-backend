@@ -59,7 +59,7 @@ owner() {
 # whichever is free and this check fails on the unprovisioned one — and the
 # host name is the only thing in the log that tells those two stories apart.
 # That the runner is `github-runner` is asserted in prose in
-# docs/labs-server-setup.md and has never been checked by anything that runs.
+# docs/ops/labs-server-setup.md and has never been checked by anything that runs.
 echo "host   : $(hostname)"
 echo "user   : $(id -un) (uid $(id -u))"
 echo "groups : $(id -Gn)"
@@ -68,7 +68,7 @@ echo "target : ${ENV_FILE}"
 if [ ! -d "${ENV_DIR}" ]; then
   fail "${ENV_DIR} does not exist — this VM has not been provisioned" \
     "Fix: sudo install -d -m 755 ${ENV_DIR}" \
-    "See docs/labs-server-setup.md §4."
+    "See docs/ops/labs-server-setup.md §4."
 fi
 
 # A directory without its x bit hides its contents from stat(2): the file would

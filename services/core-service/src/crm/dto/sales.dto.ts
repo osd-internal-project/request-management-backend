@@ -88,10 +88,27 @@ export class CreateLeadDto {
   @MaxLength(50)
   phone?: string;
 
+  @ApiPropertyOptional({
+    example: '089-123-4567',
+    description: 'มือถือของผู้ติดต่อ — แยกจาก `phone` (เบอร์สำนักงาน)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  mobile?: string;
+
   @ApiPropertyOptional({ example: 'somchai@example.com' })
   @IsOptional()
   @IsEmail()
   email?: string;
+
+  @ApiPropertyOptional({
+    example: true,
+    description: 'ผู้ติดต่อหลักเป็นผู้มีอำนาจตัดสินใจ',
+  })
+  @IsOptional()
+  @IsBoolean()
+  contact_is_decision_maker?: boolean;
 
   @ApiPropertyOptional({ example: 'สนใจระบบ ERP สำหรับ 50 ผู้ใช้' })
   @IsOptional()
@@ -107,6 +124,16 @@ export class CreateLeadDto {
   @IsString()
   @MaxLength(64)
   source_code?: string;
+
+  @ApiPropertyOptional({
+    example: 'Trade Show',
+    description:
+      'รายละเอียดของแหล่งที่มา เช่น ประเภท Event เมื่อแหล่งที่มาเป็นงานอีเวนต์',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  source_detail?: string;
 
   /** CD-71 — รหัสแคมเปญที่ Lead นี้มาจาก; ว่าง = ไม่ผูก. */
   @ApiPropertyOptional({ example: 'EXPO-2026-Q4' })
@@ -405,8 +432,18 @@ export class LeadContactDto {
   phone?: string;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  mobile?: string;
+
+  @IsOptional()
   @IsEmail()
   email?: string;
+
+  /** true = ผู้มีอำนาจตัดสินใจ — ติ๊กได้หลายคน. */
+  @IsOptional()
+  @IsBoolean()
+  is_decision_maker?: boolean;
 
   /** true = ตั้งเป็นผู้ติดต่อหลัก — คนเดิมย้ายลงมาเป็นผู้ติดต่อเพิ่มเติม. */
   @IsOptional()

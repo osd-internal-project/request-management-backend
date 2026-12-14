@@ -74,7 +74,7 @@ export class McpController {
     description:
       'Endpoint เดียวสำหรับทุก tool — ชื่อ tool อยู่ใน body ไม่ใช่ใน path ' +
       'รายการ tool ทั้งหมดอยู่ที่ docs/openapi/external-tools.json ' +
-      'ดูวิธีใช้ที่ docs/EXTERNAL_API.md',
+      'ดูวิธีใช้ที่ docs/api/EXTERNAL_API.md',
   })
   async handle(
     @Body() body: unknown,

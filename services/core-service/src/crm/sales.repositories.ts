@@ -26,6 +26,16 @@ export class LeadRepository extends BaseRepository<PrismaService['lead']> {
     return client.lead;
   }
 
+  /** รหัส Lead นี้มีใบถืออยู่แล้วหรือไม่ — ทุกบริษัท เพราะคอลัมน์ unique ทั้งตาราง. */
+  async codeTaken(leadCode: string, option?: TxOption): Promise<boolean> {
+    const row = (await this.findUnique(
+      { where: { leadCode }, select: { id: true } },
+      option,
+    )) as { id: string } | null;
+
+    return row !== null;
+  }
+
   /** CD-73 — จำนวน Lead ต่อรหัสสถานะ ตาม where. */
   async countByStatus(
     where: Prisma.LeadWhereInput,

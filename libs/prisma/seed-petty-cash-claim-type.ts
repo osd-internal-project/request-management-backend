@@ -1,6 +1,6 @@
 /**
  * `FI06` ขอเบิกเงินสดย่อย, and the company's disbursement settings (FI05 → ADVANCE,
- * FI06 → PETTY_CASH). `yarn petty-claim:seed` — idempotent. docs/disbursement.md
+ * FI06 → PETTY_CASH). `yarn petty-claim:seed` — idempotent. docs/features/disbursement.md
  */
 import { PrismaClient } from '@prisma/client';
 

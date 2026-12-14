@@ -84,6 +84,6 @@
 
 ## เอกสารที่เกี่ยวข้อง
 
-- [system-overview/04-chat-workflow.md](../system-overview/04-chat-workflow.md): บทสนทนาในแชท C-01…C-23 (sub-flow แต่ละตัวอ้างหมายเลข C ไว้)
-- [request-management-backend/docs/disbursement.md](../../request-management-backend/docs/disbursement.md): กติกาการเบิกฉบับเต็ม
-- [request-management-backend/docs/EXTERNAL_API_INDEX.md](../../request-management-backend/docs/EXTERNAL_API_INDEX.md): Open API ทุก route
+- [system-overview/04-chat-workflow.md](../architecture/system-overview/04-chat-workflow.md): บทสนทนาในแชท C-01…C-23 (sub-flow แต่ละตัวอ้างหมายเลข C ไว้)
+- [request-management-backend/docs/features/disbursement.md](../features/disbursement.md): กติกาการเบิกฉบับเต็ม
+- [request-management-backend/docs/api/EXTERNAL_API_INDEX.md](../api/EXTERNAL_API_INDEX.md): Open API ทุก route

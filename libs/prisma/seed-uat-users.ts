@@ -1,6 +1,6 @@
 /**
  * Provision the UAT test accounts — one per role in the §5.2 table — so that
- * `docs/uat-scenarios.md` can actually be run end to end.
+ * `docs/ops/uat-scenarios.md` can actually be run end to end.
  *
  *   UAT_SEED_ALLOW=1 UAT_DEFAULT_PASSWORD=… yarn uat:users
  *

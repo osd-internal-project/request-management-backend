@@ -1450,7 +1450,7 @@ model DocNumberCounter {
 /// §03: เจ้าของตารางนี้คือ `run-number-service` — service อื่นออกเลขผ่าน
 /// `POST internal/run-numbers/issue` ห้าม query ตรง. `doc_number_configs` และ
 /// `crm_company_configs.codePrefix/codePadding` คือที่เก่าของข้อมูลนี้ ยังไม่ถูกลบ
-/// (ดู docs/run-number.md).
+/// (ดู docs/architecture/run-number.md).
 model RunNumberSetting {
   id        String @id @default(uuid())
   companyId String
@@ -1990,7 +1990,7 @@ model BiDashboard {
   active              Boolean @default(true)
   /// CD-92 — sign the embed with the viewer's company as a locked `company`
   /// parameter, so a dashboard over the Data Mart shows only that company's
-  /// rows. The dashboard must declare the parameter (see docs/metabase.md);
+  /// rows. The dashboard must declare the parameter (see docs/features/metabase.md);
   /// one that does not would reject the token, hence off by default.
   lockCompany         Boolean @default(false)
 
@@ -2836,11 +2836,20 @@ model Lead {
   id        String @id @default(uuid())
   companyId String
 
+  /// รหัส Lead ที่คนอ่านได้ (3 ธ.ค. 2569) — `LEAD-{docPrefix}-xxxxxx` จาก
+  /// run-number-service เหมือน OPP/SO/QT. NULL ได้เฉพาะแถวที่ migration เติมไม่ถึง.
+  leadCode String? @unique
+
   name        String
   contactName String?
   phone       String?
+  /// มือถือของผู้ติดต่อหลัก — แยกจาก `phone` (เบอร์สำนักงาน).
+  mobile      String?
   email       String?
   note        String?
+
+  /// ผู้ติดต่อหลักเป็นผู้มีอำนาจตัดสินใจ — คู่กับ `lead_contacts.isDecisionMaker`.
+  contactIsDecisionMaker Boolean @default(false)
 
   /// ตำแหน่ง/ฝ่ายของผู้ติดต่อ (หน้ารายละเอียด Lead, 10 ก.ย. 2569).
   contactPosition String?
@@ -2866,6 +2875,9 @@ model Lead {
   /// แหล่งที่มา — free code วันนี้ (LINE OA, เว็บไซต์, งานอีเวนต์, AI SMART
   /// จะเข้ามาเป็นค่าหนึ่งในระยะ 2).
   sourceCode String?
+
+  /// รายละเอียดของแหล่งที่มา เช่น ประเภท Event เมื่อแหล่งที่มาเป็นงานอีเวนต์ — free text.
+  sourceDetail String?
 
   /// CD-71 — แคมเปญการตลาดที่ Lead นี้มาจาก (ถ้ามี) — วัดผลแคมเปญได้ถึงยอดขาย.
   campaignId String?
@@ -2897,6 +2909,8 @@ model Lead {
 
   /// โอกาสการขายที่เกิดจากการแปลง — ข้อมูลไหลต่อ ไม่พิมพ์ซ้ำ.
   convertedOpportunityId String? @unique
+  /// เวลาที่แปลงเป็นโอกาสการขาย — เขียนพร้อม `convertedOpportunityId`.
+  convertedAt            DateTime?
 
   /// instance ของ workflow `lwf-0001` บน OSD Workflow ที่กำลังเดิน Lead ใบนี้
   /// (PO 10 ก.ย. 2569: "Workflow owns Process, Core owns Data").
@@ -3031,7 +3045,11 @@ model LeadContact {
   name     String
   position String?
   phone    String?
+  mobile   String?
   email    String?
+
+  /// ผู้มีอำนาจตัดสินใจ — ติ๊กได้หลายคนต่อ Lead.
+  isDecisionMaker Boolean @default(false)
 
   active Boolean @default(true)
 
@@ -4867,7 +4885,7 @@ model CustomerTouchpoint {
 /// CD-66 — one company's setting for one intake channel: whether it is open,
 /// which staff user stands as the requester, which request types a customer
 /// may raise through it, and (web form) the public link and wording.
-/// Connector secrets (LINE) are not stored here — see docs/customer-intake.md.
+/// Connector secrets (LINE) are not stored here — see docs/features/customer-intake.md.
 model RequestIntakeChannel {
   id              String        @id @default(uuid())
   companyId       String
@@ -8813,7 +8831,7 @@ model ProjectDeliveryDocument {
 }
 
 /// การเบิก — which request type raises which kind of disbursement, per company
-/// (config over code). docs/disbursement.md
+/// (config over code). docs/features/disbursement.md
 model DisbursementSettings {
   id                String   @id @default(uuid())
   companyId         String   @unique
@@ -8853,7 +8871,7 @@ model CostCenter {
 }
 
 /// การเบิก — one per request (FI05 advance / FI06 petty cash), created once the request is approved.
-/// docs/disbursement.md
+/// docs/features/disbursement.md
 ///   kind: ADVANCE · PETTY_CASH
 ///   status: APPROVED · PARTIALLY_PAID · PAID · CLEARING · CLOSED · CANCELLED
 ///           (rows from the old flow may also hold PENDING_HEAD · RETURNED · PENDING_VERIFY · PENDING_EXEC · REJECTED)

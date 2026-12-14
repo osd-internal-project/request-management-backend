@@ -5,6 +5,7 @@
 export const RUN_NUMBER_DOC_TYPES = [
   'REQUEST',
   'CUSTOMER',
+  'LEAD',
   'OPPORTUNITY',
   'SALE_ORDER',
   'QUOTATION',

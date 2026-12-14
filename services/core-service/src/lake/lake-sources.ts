@@ -108,6 +108,7 @@ export const LAKE_SOURCES: readonly LakeSource[] = [
       'contactName',
       'contactPosition',
       'phone',
+      'mobile',
       'email',
       'taxId',
       'addressLine',
