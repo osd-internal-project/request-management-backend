@@ -1,6 +1,6 @@
 /**
  * เดินทุก action ของ Lead ในนามผู้ใช้ที่ถือแค่ `sales_lead` แล้วตรวจทั้งทางที่ต้องผ่านและที่ต้องถูกปฏิเสธ
- * docs/lead-only-access.md คือสเปกของสคริปต์นี้ — แก้ที่นั่นก่อน แล้วค่อยแก้ที่นี่
+ * docs/access/lead-only-access.md คือสเปกของสคริปต์นี้ — แก้ที่นั่นก่อน แล้วค่อยแก้ที่นี่
  *
  *   BASE_URL=http://192.168.31.52:3503/api/v1 API_KEY=rfk_… AS=sale.lead@uat.local \
  *   [OTHER_LEAD_ID=<lead ของบริษัทอื่น>] [AGENT_RECORD_IDS=<id>,<id>] yarn uat:lead-only

@@ -7,7 +7,7 @@
 # `metabase-app-db` Postgres, NOT in the application database. It reads the
 # application database through the read-only `metabase_ro` role created by
 # reporting.sql — apply that file to the app DB first, then register the
-# connection in Metabase's admin UI (see docs/metabase.md).
+# connection in Metabase's admin UI (see docs/features/metabase.md).
 #
 # Default port 3300 on purpose: 3000 is reserved for the frontend SPA
 # (Keycloak redirect URIs already point there) and 3001/3002 are the services.

@@ -39,7 +39,7 @@ import {
  * `LINE_CHANNEL_SECRET_<CODE>` configured answers 404, as does one whose
  * `line` channel is not set up — the route discloses nothing.
  *
- * Off until configured: see docs/customer-intake.md for the LINE side
+ * Off until configured: see docs/features/customer-intake.md for the LINE side
  * (webhook URL, secrets).
  *
  * CD-285 — once the company's AI CARE channel is on, LINE is a conversation

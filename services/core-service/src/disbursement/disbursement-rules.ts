@@ -1,7 +1,7 @@
 /**
  * การเบิก — the rules with no I/O: status moves, the form → lines mapping,
  * and the settlement arithmetic. Money is handled in satang (integers) so a
- * sum never drifts; docs/disbursement.md §4–5.
+ * sum never drifts; docs/features/disbursement.md §4–5.
  */
 
 export type DisbursementKind = 'ADVANCE' | 'PETTY_CASH';

@@ -85,7 +85,7 @@ import configs from './configs';
     CrmModule,
     ApprovalModule,
     DisbursementModule,
-    // After the deal (6 Oct 2026) — docs/EXTERNAL_API_GUIDE.md walks them in order.
+    // After the deal (6 Oct 2026) — docs/api/EXTERNAL_API_GUIDE.md walks them in order.
     PresalesModule,
     LegalModule,
     PmModule,

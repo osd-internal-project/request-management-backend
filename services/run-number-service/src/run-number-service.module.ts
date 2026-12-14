@@ -18,7 +18,7 @@ import configs from './configs';
 
 /**
  * เจ้าของเลขรันทุกชนิดเอกสาร แยก deploy จาก core-service.
- * ด่านสิทธิ์ชุดเดียวกับอีกสาม service — docs/run-number.md.
+ * ด่านสิทธิ์ชุดเดียวกับอีกสาม service — docs/architecture/run-number.md.
  */
 @Module({
   imports: [

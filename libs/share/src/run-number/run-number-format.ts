@@ -13,7 +13,7 @@ import type {
 
 /**
  * เขตเวลาที่ใช้ตัดวัน/เดือน/ปีของเลขรัน — เวลาไทย.
- * ตั้งเป็น 0 เพื่อกลับไปตัดตาม UTC แบบเดิม (docs/run-number.md).
+ * ตั้งเป็น 0 เพื่อกลับไปตัดตาม UTC แบบเดิม (docs/architecture/run-number.md).
  */
 export const RUN_NUMBER_TZ_OFFSET_MINUTES = 420;
 

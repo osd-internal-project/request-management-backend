@@ -1,7 +1,7 @@
 /**
  * Puts FI05 / FI06 on their flow-v2 tickets and maps the work steps for the
  * disbursement screen. `yarn disbursement-flow:seed` — idempotent; run after
- * `petty:seed` and `petty-claim:seed`. docs/disbursement.md §3
+ * `petty:seed` and `petty-claim:seed`. docs/features/disbursement.md §3
  */
 import { Prisma, PrismaClient } from '@prisma/client';
 import { disbursementFlow, WORK_STEPS } from './disbursement-flows';

@@ -8,7 +8,7 @@ import { AppError } from '@request-management/share';
  * selected by comparing the request's amount against a ceiling, and a resolver
  * that walked the org chart looking for each position. All of it went with the
  * ceilings — see the declared amendment in §8 of
- * `docs/ctd-foundation-spec.md`, the publish rules in `matrix-rules.ts`, and
+ * `docs/spec/ctd-foundation-spec.md`, the publish rules in `matrix-rules.ts`, and
  * the resolution itself in `access.service.ts`.
  *
  * What is left is the shape a resolved ladder has, and the one rule about it

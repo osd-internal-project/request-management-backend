@@ -6,7 +6,7 @@
  * JSON is committed — so a git diff answers "did the source data change between
  * these two import runs", which a binary workbook cannot.
  *
- * See `docs/REQUEST_RAW_STRUCTURE.md` for what each sheet and column holds.
+ * See `docs/architecture/request-raw/REQUEST_RAW_STRUCTURE.md` for what each sheet and column holds.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -176,7 +176,7 @@ export function readTypes(dir: string): CatalogType[] {
  *
  * Every column of `01_REQUEST_LOG` that has no column in `requests` is declared
  * here, so the value that lands in `Request.formData` is a declared field
- * rather than a loose key. `docs/REQUEST_RAW_STRUCTURE.md` §3.1 is the
+ * rather than a loose key. `docs/architecture/request-raw/REQUEST_RAW_STRUCTURE.md` §3.1 is the
  * authority for which is which.
  */
 export function interimFormSchema(): Prisma.InputJsonValue {

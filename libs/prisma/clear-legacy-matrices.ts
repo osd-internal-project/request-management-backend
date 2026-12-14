@@ -7,7 +7,7 @@
  *
  * A legacy matrix is one with no `levels` — a ladder of amount ceilings, the
  * §8.1 shape withdrawn on 31 Aug 2026 (see the declared amendment in §8 of
- * `docs/ctd-foundation-spec.md`). Clearing them is what lets `selectTier`,
+ * `docs/spec/ctd-foundation-spec.md`). Clearing them is what lets `selectTier`,
  * `ceilingIntroducing` and `amountFor` be deleted rather than kept alive for
  * rows nobody wants any more.
  *

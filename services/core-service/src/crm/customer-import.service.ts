@@ -200,7 +200,7 @@ export class CustomerImportService {
     }
 
     try {
-      // ออกเลขนอก transaction และหลังตรวจทุกอย่างผ่าน — docs/run-number.md
+      // ออกเลขนอก transaction และหลังตรวจทุกอย่างผ่าน — docs/architecture/run-number.md
       const customerCode = await this.runNumbers.issueUnused(
         { companyId: actor.activeCompanyId, docType: 'CUSTOMER' },
         (code) => this.customers.codeTaken(code),

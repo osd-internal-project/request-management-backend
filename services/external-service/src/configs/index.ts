@@ -15,7 +15,7 @@ export default () => ({
 
   /**
    * ที่ที่ขอเลขรัน — service นี้รัน `RequestsModule` ของ core ในโปรเซสตัวเอง
-   * จึงเรียก `RunNumberClient` ด้วย (docs/run-number.md).
+   * จึงเรียก `RunNumberClient` ด้วย (docs/architecture/run-number.md).
    */
   runNumberServiceUrl:
     process.env.RUN_NUMBER_SERVICE_URL ?? 'http://localhost:3004/api/v1',
