@@ -206,6 +206,10 @@ export function numberParts(typeCode: string, isoDate: string, companyPrefix: st
   return { prefix, periodKey: periodKeyOf(REQUEST_NUMBER.resetPeriod, at) };
 }
 
+/** A typed Thai name compared without title or spaces: `นาย สมชาย ใจดี` = `สมชายใจดี`. */
+export const nameKeySql = (sql: string): string =>
+  `lower(regexp_replace(regexp_replace(${sql}, '^\\s*(นางสาว|นาง|นาย|น\\.ส\\.|คุณ)\\s*', ''), '\\s+', '', 'g'))`;
+
 const bangkok = (isoDate: string, time = '00:00:00'): Date => new Date(`${isoDate}T${time}+07:00`);
 
 /** Action words the timeline already labels; anything else is shown as written. */
@@ -239,12 +243,19 @@ export interface LegacyRequest {
   readonly row: number;
   readonly typeCode: string;
   readonly requesterEmp: string;
+  /** Employee code to look up; '' for none. */
   readonly receiverEmp: string;
+  /** X typed as a name: matched to one OSD user's name when the code finds nobody. */
+  readonly receiverName: string | null;
+  /** Where the receiver came from when not X's EMP- code; written to `formData.receiver_from`. */
+  readonly receiverFrom: 'action_log' | 'column_x' | null;
   readonly status: ImportStatus;
   readonly submittedAt: string;
   readonly dueAt: string | null;
   readonly completedAt: string | null;
   readonly formData: Record<string, unknown>;
+  /** AA and AC: what the receiver reports on "เสร็จงาน", per `20_FIELD_DICTIONARY`. */
+  readonly receiverFormData: Record<string, unknown>;
   readonly parentKey: string | null;
   readonly prefix: string;
   readonly periodKey: string;
@@ -285,8 +296,6 @@ const FORM_FIELDS = [
   'cost_center',
   'priority',
   'source_channel',
-  'current_owner_name',
-  'result_summary',
   'legacy_doc_no',
   'is_backfill',
   'remark',
@@ -298,11 +307,6 @@ function formDataOf(r: SheetRow, key: string, estimated: boolean): Record<string
     const value = r.text(field);
     if (value) data[field] = value;
   }
-  // `refId` carries the Excel number (user, 12 Dec 2026); the old system's number joins the legacy one.
-  const systemRef = r.text('target_system_ref');
-  if (systemRef) data.legacy_doc_no = [r.text('legacy_doc_no'), systemRef].filter(Boolean).join(' · ');
-  const assignee = r.text('assignee');
-  if (assignee) data.assignee_name = assignee;
   const amount = Number(r.text('amount').replace(/,/g, ''));
   if (r.text('amount') && Number.isFinite(amount)) data.amount = amount;
   const neededBy = r.date('needed_by_date');
@@ -313,12 +317,82 @@ function formDataOf(r: SheetRow, key: string, estimated: boolean): Record<string
   return data;
 }
 
+/** AA and AC go to the receiver's form; W, X and AA never reach the requester's (`RECEIVER_SIDE_FIELDS`). */
+function receiverFormDataOf(r: SheetRow): Record<string, unknown> {
+  const data: Record<string, unknown> = {};
+  const summary = r.text('result_summary');
+  if (summary) data.result_summary = summary;
+  const systemRef = r.text('target_system_ref');
+  if (systemRef) data.target_system_ref = systemRef;
+  return data;
+}
+
+const RECEIVER_ACTIONS = ['COMPLETED', 'RECEIVED', 'ASSIGNED'] as const;
+const byActionDate = (a: SheetRow, b: SheetRow): number =>
+  (a.date('action_date') ?? '').localeCompare(b.date('action_date') ?? '') || a.row - b.row;
+
+/** Who handled it in `02_ACTION_LOG`: whoever completed, else received, else assigned it — never the requester. */
+export function receiverFromActions(requesterEmp: string, acts: SheetRow[]): string {
+  for (const action of RECEIVER_ACTIONS) {
+    const last = acts
+      .filter((a) => {
+        const emp = employeeCodeOf(a.text('actor'));
+        return a.text('action').toUpperCase() === action && emp && emp !== requesterEmp;
+      })
+      .sort(byActionDate)
+      .pop();
+    if (last) return employeeCodeOf(last.text('actor'));
+  }
+  return '';
+}
+
+/** X is "รหัส · ชื่อ" per `20_FIELD_DICTIONARY`; an EMP- code wins, then 02, then X's other code or bare name. */
+export function receiverOf(assignee: string, requesterEmp: string, acts: SheetRow[]): Pick<LegacyRequest, 'receiverEmp' | 'receiverName' | 'receiverFrom'> {
+  const emp = employeeCodeOf(assignee);
+  if (emp) return { receiverEmp: emp, receiverName: null, receiverFrom: null };
+  const [typedCode, typedName] = assignee.includes('·') ? assignee.split('·').map((s) => s.trim()) : ['', assignee.trim()];
+  const fromLog = receiverFromActions(requesterEmp, acts);
+  if (fromLog) return { receiverEmp: fromLog, receiverName: typedName || null, receiverFrom: 'action_log' };
+  if (typedCode || typedName) return { receiverEmp: typedCode.toUpperCase(), receiverName: typedName || null, receiverFrom: 'column_x' };
+  return { receiverEmp: '', receiverName: null, receiverFrom: null };
+}
+
+export type CompletedFrom = 'action_log' | 'recorded_at' | 'submitted_at';
+
+/** A finished request with no close date (Y): last 02 COMPLETED, else the recorded date (AJ), else the submitted date — 17:00 Bangkok. */
+export function estimatedCompletion(submittedAt: string, recordedAt: string | null, acts: SheetRow[]): { at: string; from: CompletedFrom } {
+  const done = acts.filter((a) => a.text('action').toUpperCase() === 'COMPLETED' && a.date('action_date')).sort(byActionDate).pop();
+  const doneOn = done?.date('action_date');
+  if (doneOn) return { at: bangkok(doneOn, '17:00:00').toISOString(), from: 'action_log' };
+  if (recordedAt) return { at: bangkok(recordedAt, '17:00:00').toISOString(), from: 'recorded_at' };
+  const submittedDay = new Date(Date.parse(submittedAt) + 7 * 3_600_000).toISOString().slice(0, 10);
+  return { at: bangkok(submittedDay, '17:00:00').toISOString(), from: 'submitted_at' };
+}
+
+/** Fills a completed/closed request's missing completion date and marks it estimated. */
+function withCompletion(q: LegacyRequest, recordedAt: string | null, acts: SheetRow[]): LegacyRequest {
+  if (q.completedAt || (q.status !== 'completed' && q.status !== 'closed')) return q;
+  const { at, from } = estimatedCompletion(q.submittedAt, recordedAt, acts);
+  return { ...q, completedAt: at, formData: { ...q.formData, completed_at_estimated: true, completed_at_from: from } };
+}
+
+/** `02_ACTION_LOG` rows per request number. */
+function actionsByKey(logs: Logs): Map<string, SheetRow[]> {
+  const out = new Map<string, SheetRow[]>();
+  for (const a of logs.actions) {
+    const key = normalizeSourceId(a.text('id'));
+    out.set(key, [...(out.get(key) ?? []), a]);
+  }
+  return out;
+}
+
 /** Turns the sheets into what the SQL loads, plus every row it skipped or filled in, with why. */
 export function planImport(logs: Logs, companyPrefix: string): Plan {
   const skipped: Note[] = [];
   const filled: Note[] = [];
   const requests: LegacyRequest[] = [];
   const keys = new Map<string, number>();
+  const actions = actionsByKey(logs);
 
   const byFile = new Map<string, SheetRow[]>();
   for (const r of logs.requests) byFile.set(r.file, [...(byFile.get(r.file) ?? []), r]);
@@ -368,23 +442,26 @@ export function planImport(logs: Logs, companyPrefix: string): Plan {
 
     const parent = normalizeSourceId(r.text('parent_request_id'));
     const { prefix, periodKey } = numberParts(typeCode, submitted.date, companyPrefix);
-    requests.push({
+    const acts = actions.get(raw) ?? [];
+    const request: LegacyRequest = {
       key,
       file: r.file,
       row: r.row,
       typeCode,
       requesterEmp,
-      receiverEmp: employeeCodeOf(r.text('assignee')),
+      ...receiverOf(r.text('assignee'), requesterEmp, acts),
       status: status.status,
       submittedAt: bangkok(submitted.date).toISOString(),
       dueAt: r.date('due_date') ? bangkok(r.date('due_date') as string, '23:59:59').toISOString() : null,
       completedAt: closedOn && !OPEN.includes(status.status) ? bangkok(closedOn, '17:00:00').toISOString() : null,
       formData: formDataOf(r, key, submitted.estimated),
+      receiverFormData: receiverFormDataOf(r),
       parentKey: parent && parent !== raw ? parent : null,
       prefix,
       periodKey,
       fromActionLog: false,
-    });
+    };
+    requests.push(withCompletion(request, r.date('recorded_at'), acts));
   }
 
   const known = new Set(requests.map((q) => q.key));
@@ -462,13 +539,13 @@ function actionOnlyRequests(
     const subject = ordered.map((a) => a.text('comment')).find(Boolean) ?? key;
     const { prefix, periodKey } = numberParts(typeCode, startedOn, companyPrefix);
     filled.push({ file: first.file, row: first.row, ref: key, note: `เปิดจาก ACTION_LOG (${rows.length} รายการ) · ประเภท ${typeCode} · สถานะ ${status}` });
-    out.push({
+    const request: LegacyRequest = {
       key,
       file: first.file,
       row: first.row,
       typeCode,
       requesterEmp,
-      receiverEmp: '',
+      ...receiverOf('', requesterEmp, rows),
       status,
       submittedAt: bangkok(startedOn).toISOString(),
       dueAt: null,
@@ -480,11 +557,13 @@ function actionOnlyRequests(
         source_row: first.row,
         opened_from_action_log: true,
       },
+      receiverFormData: {},
       parentKey: null,
       prefix,
       periodKey,
       fromActionLog: true,
-    });
+    };
+    out.push(withCompletion(request, null, rows));
   }
   return out;
 }
@@ -562,8 +641,9 @@ END $$;
   const stage = `DROP TABLE IF EXISTS _legacy_requests, _legacy_events, _legacy_skipped, _legacy_ids;
 CREATE TEMP TABLE _legacy_requests (
   ord int, key text, file text, "row" int, type_code text, requester_emp text, receiver_emp text,
+  receiver_name text, receiver_from text,
   status text, submitted_at timestamptz, due_at timestamptz, completed_at timestamptz,
-  form_data jsonb, parent_key text, number_prefix text, period_key text
+  form_data jsonb, receiver_form_data jsonb, parent_key text, number_prefix text, period_key text
 );
 CREATE TEMP TABLE _legacy_events (ord int, key text, source_ref text, type text, actor_emp text, actor_label text, at timestamptz, data jsonb);
 CREATE TEMP TABLE _legacy_skipped (key text, file text, "row" int, reason text);
@@ -580,11 +660,14 @@ ${values(
       lit(q.typeCode),
       lit(q.requesterEmp),
       lit(q.receiverEmp || null),
+      lit(q.receiverName),
+      lit(q.receiverFrom),
       lit(q.status),
       lit(q.submittedAt),
       lit(q.dueAt),
       lit(q.completedAt),
       lit(q.formData),
+      lit(q.receiverFormData),
       lit(q.parentKey),
       lit(q.prefix),
       lit(q.periodKey),
@@ -613,6 +696,7 @@ DECLARE
   v_requester text;
   v_unit text;
   v_receiver text;
+  v_receiver_from text;
   v_fallback boolean;
   v_seq int;
   v_id text;
@@ -634,11 +718,21 @@ BEGIN
       CONTINUE;
     END IF;
 
-    v_receiver := NULL; v_fallback := false;
+    v_receiver := NULL; v_receiver_from := r.receiver_from; v_fallback := false;
     IF r.receiver_emp IS NOT NULL THEN
       SELECT u."id" INTO v_receiver
         FROM "users" u JOIN "user_companies" uc ON uc."userId" = u."id" AND uc."companyId" = ${company}
        WHERE upper(u."employeeId") = r.receiver_emp LIMIT 1;
+    END IF;
+    -- X typed as a name: exactly one OSD user by that name, or nobody.
+    IF v_receiver IS NULL AND r.receiver_name IS NOT NULL THEN
+      SELECT min(u."id") INTO v_receiver
+        FROM "users" u JOIN "user_companies" uc ON uc."userId" = u."id" AND uc."companyId" = ${company}
+       WHERE ${nameKeySql('u."displayName"')} = ${nameKeySql('r.receiver_name')}
+          OR ${nameKeySql(`coalesce(u."firstName", '') || coalesce(u."lastName", '')`)} = ${nameKeySql('r.receiver_name')}
+      HAVING count(DISTINCT u."id") = 1;
+      IF v_receiver = v_requester THEN v_receiver := NULL; END IF;
+      v_receiver_from := CASE WHEN v_receiver IS NOT NULL THEN 'column_x_name' END;
     END IF;
     IF v_receiver IS NULL AND r.status IN (${open}) THEN
       SELECT ou."managerUserId" INTO v_receiver FROM "org_units" ou WHERE ou."id" = t."receiverOrgUnitId";
@@ -659,7 +753,7 @@ BEGIN
     v_id := gen_random_uuid()::text;
     INSERT INTO "requests" (
       "id", "requestNo", "requestTypeId", "typeCode", "companyId", "requesterId", "requesterOrgUnitId",
-      "receiverUserId", "assigneeUserId", "receiverOrgUnitId", "status", "formData", "refType", "refId",
+      "receiverUserId", "assigneeUserId", "receiverOrgUnitId", "status", "formData", "receiverFormData", "refType", "refId",
       "typeSnapshot", "submittedAt", "dueAt", "completedAt", "closedAt", "cancelledAt", "cancelReason",
       "createdAt", "createdBy", "updatedAt", "updatedBy"
     ) VALUES (
@@ -667,7 +761,10 @@ BEGIN
       v_receiver,
       CASE WHEN r.status IN ('submitted', 'returned') THEN NULL ELSE v_receiver END,
       t."receiverOrgUnitId", r.status::"RequestStatus",
-      r.form_data || CASE WHEN v_fallback THEN '{"receiver_from_unit_head": true}'::jsonb ELSE '{}'::jsonb END,
+      r.form_data || CASE WHEN v_fallback THEN '{"receiver_from_unit_head": true}'::jsonb ELSE '{}'::jsonb END
+                  || CASE WHEN v_receiver IS NOT NULL AND v_receiver_from IS NOT NULL
+                          THEN jsonb_build_object('receiver_from', v_receiver_from) ELSE '{}'::jsonb END,
+      r.receiver_form_data,
       'request_log', r.key,
       jsonb_build_object(
         'code', t."code", 'name', t."name", 'formSchema', t."formSchema", 'receiverFormSchema', t."receiverFormSchema",

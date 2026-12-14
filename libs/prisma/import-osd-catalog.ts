@@ -33,6 +33,7 @@ import {
 } from './keycloak-admin';
 import {
   interimFormSchema,
+  interimReceiverFormSchema,
   loadSheets,
   type Sheets,
   type Row,
@@ -576,6 +577,7 @@ async function importRequestTypes(
   unitByCode: Map<string, string>,
 ): Promise<{ total: number; active: number }> {
   const schema = interimFormSchema();
+  const receiverSchema = interimReceiverFormSchema();
   let total = 0;
   let active = 0;
 
@@ -605,6 +607,7 @@ async function importRequestTypes(
       name,
       receiverOrgUnitId: unitByCode.get(ownerDept) ?? null,
       formSchema: schema,
+      receiverFormSchema: receiverSchema,
       requiredDocs: [] as Prisma.InputJsonValue,
       returnReasonCodes: [] as Prisma.InputJsonValue,
       /*

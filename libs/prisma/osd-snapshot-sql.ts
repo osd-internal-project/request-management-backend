@@ -89,7 +89,11 @@ function files(s: OsdSnapshot): [string, string][] {
     ['06-org-closure.sql', insert('org_closure', raw.orgClosure)],
     ['07-user-companies.sql', insert('user_companies', [...withCompany(s.memberships), admin.membership])],
     ['08-roles.sql', insert('roles', raw.roles)],
-    ['09-role-permissions.sql', insert('role_permissions', raw.rolePermissions)],
+    // `receiver` without `request.sensitive.read`: no OSD type has an `x-sensitive` field, and the pair
+    // blocks an admin from holding receiver (separation-of-duties) — what 22b removed on prod, 14 Dec 2026.
+    ['09-role-permissions.sql', insert('role_permissions', raw.rolePermissions.filter(
+      (p) => !(String(p.roleId) === roleId('receiver', companyId) && p.permissionCode === 'request.sensitive.read'),
+    ))],
     ['10-user-roles.sql', insert('user_roles', [...raw.userRoles, admin.userRole])],
     ['11-system-user-roles.sql', insert('system_user_roles', [...raw.systemUserRoles, admin.systemUserRole])],
     ['12-org-unit-scopes.sql', insert('org_unit_scopes', withCompany(s.orgUnitScopes))],
