@@ -31,6 +31,7 @@ import {
 import { CompanyMemberRepository } from '../access/company-member.repository';
 import { HandoversController } from './handovers.controller';
 import { KeeperController } from './keeper.controller';
+import { LeadSalesDashboardController } from './lead-sales-dashboard.controller';
 import { CustomerIntakeAdminController } from './customer-intake-admin.controller';
 import {
   OpportunityActivityPhotoRepository,
@@ -91,6 +92,8 @@ import {
     HandoversController,
     // CD-86 — screens only; see the controller for why it is not generated.
     KeeperController,
+    // แดชบอร์ดงานขายบน Lead — screens only; see the controller.
+    LeadSalesDashboardController,
     // CD-66 — screens only; the channels are served by external-service.
     CustomerIntakeAdminController,
     // CD-203 — screens only; see the controller.

@@ -84,6 +84,9 @@ const ROBOT_ONLY = [
  * `lead-files` (6 Nov 2026) — files on a Lead for the screens; the machine
  * that puts a proposal there (Vuvagent) has its own robot-only routes,
  * `crm/ai/leads/:id/files` in `lead-ai.controller.ts`.
+ *
+ * `lead-sales-dashboard` (14 Dec 2026) — four management views over the leads
+ * a person can already read; a machine that wants the rows has `crm/leads`.
  */
 const SCREEN_ONLY = [
   'activity-photos.controller.ts',
@@ -99,6 +102,7 @@ const SCREEN_ONLY = [
   'quotation-discount.controller.ts',
   'pricing-exceptions.controller.ts',
   'vendor-cost.controller.ts',
+  'lead-sales-dashboard.controller.ts',
 ];
 
 interface Route {

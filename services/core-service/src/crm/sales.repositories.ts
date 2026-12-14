@@ -100,6 +100,132 @@ export class LeadActivityRepository extends BaseRepository<
   protected delegate(client: TQueryClient) {
     return client.leadActivity;
   }
+
+  /**
+   * แดชบอร์ดงานขายบน Lead — สรุปกิจกรรมที่ทำแล้วต่อ Lead: จำนวนรวม, 30 วันล่าสุด,
+   * 30 วันก่อนหน้า, การเข้าพบ, ครั้งล่าสุด (หัวข้อ + รายละเอียด) และนัดถัดไป.
+   * เวลาใช้นาฬิกาของแอป (ดู `LeadRepository.mergeIntakeData`). ไม่ตัดข้อความใน
+   * SQL — ตัดใน service เพราะฐานที่เป็น SQL_ASCII ตัดกลางตัวอักษรไทยได้.
+   */
+  async rollupByLead(
+    leadIds: string[],
+    now: Date,
+  ): Promise<LeadActivityRollup[]> {
+    if (!leadIds.length) return [];
+
+    const at = (daysAgo: number) =>
+      new Date(now.getTime() - daysAgo * 86_400_000).toISOString();
+    const [counts, last, next] = await Promise.all([
+      this.prisma.$queryRaw<
+        {
+          leadId: string;
+          total: number;
+          last30: number;
+          prev30: number;
+          meetings: number;
+          meetings30: number;
+          lastAt: Date | null;
+        }[]
+      >`
+        SELECT a."leadId",
+               COUNT(*)::int AS "total",
+               COUNT(*) FILTER (WHERE a."completedAt" >= (${at(30)}::timestamptz AT TIME ZONE 'UTC'))::int AS "last30",
+               COUNT(*) FILTER (WHERE a."completedAt" <  (${at(30)}::timestamptz AT TIME ZONE 'UTC')
+                                  AND a."completedAt" >= (${at(60)}::timestamptz AT TIME ZONE 'UTC'))::int AS "prev30",
+               COUNT(*) FILTER (WHERE a."type" IN ('meeting', 'visit'))::int AS "meetings",
+               COUNT(*) FILTER (WHERE a."type" IN ('meeting', 'visit')
+                                  AND a."completedAt" >= (${at(30)}::timestamptz AT TIME ZONE 'UTC'))::int AS "meetings30",
+               MAX(a."completedAt") AS "lastAt"
+          FROM "lead_activities" a
+         WHERE a."leadId" = ANY(${leadIds}::text[]) AND a."completedAt" IS NOT NULL
+         GROUP BY a."leadId"`,
+      this.prisma.$queryRaw<
+        { leadId: string; subject: string; detail: string | null }[]
+      >`
+        SELECT DISTINCT ON (a."leadId") a."leadId", a."subject", a."detail"
+          FROM "lead_activities" a
+         WHERE a."leadId" = ANY(${leadIds}::text[]) AND a."completedAt" IS NOT NULL
+         ORDER BY a."leadId", a."completedAt" DESC`,
+      this.prisma.$queryRaw<{ leadId: string; subject: string; dueAt: Date }[]>`
+        SELECT DISTINCT ON (a."leadId") a."leadId", a."subject", a."dueAt"
+          FROM "lead_activities" a
+         WHERE a."leadId" = ANY(${leadIds}::text[]) AND a."completedAt" IS NULL
+           AND a."dueAt" >= (${now.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+         ORDER BY a."leadId", a."dueAt" ASC`,
+    ]);
+
+    const byLead = new Map<string, LeadActivityRollup>();
+    const entry = (leadId: string) => {
+      let found = byLead.get(leadId);
+      if (!found) {
+        found = {
+          leadId,
+          total: 0,
+          last30: 0,
+          prev30: 0,
+          meetings: 0,
+          meetings30: 0,
+          lastAt: null,
+          lastSubject: null,
+          lastDetail: null,
+          nextSubject: null,
+          nextDueAt: null,
+        };
+        byLead.set(leadId, found);
+      }
+      return found;
+    };
+    for (const row of counts) Object.assign(entry(row.leadId), row);
+    for (const row of last) {
+      Object.assign(entry(row.leadId), {
+        lastSubject: row.subject,
+        lastDetail: row.detail,
+      });
+    }
+    for (const row of next) {
+      Object.assign(entry(row.leadId), {
+        nextSubject: row.subject,
+        nextDueAt: row.dueAt,
+      });
+    }
+    return [...byLead.values()];
+  }
+
+  /**
+   * กิจกรรมที่ทำแล้วตั้งแต่ `since` นับต่อสัปดาห์ (เริ่มวันจันทร์ ตามเวลาไทย) ชนิด
+   * และ Lead. `completedAt` เก็บเป็น UTC จึงบวก 7 ชั่วโมงก่อนตัดสัปดาห์.
+   */
+  async weeklyDone(
+    leadIds: string[],
+    since: Date,
+  ): Promise<{ week: string; type: string; leadId: string; count: number }[]> {
+    if (!leadIds.length) return [];
+
+    return this.prisma.$queryRaw`
+      SELECT to_char(date_trunc('week', a."completedAt" + INTERVAL '7 hours'), 'YYYY-MM-DD') AS "week",
+             a."type"::text AS "type",
+             a."leadId",
+             COUNT(*)::int AS "count"
+        FROM "lead_activities" a
+       WHERE a."leadId" = ANY(${leadIds}::text[])
+         AND a."completedAt" >= (${since.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+       GROUP BY 1, 2, 3`;
+  }
+}
+
+/** สรุปกิจกรรมของ Lead หนึ่งใบ — `LeadActivityRepository.rollupByLead`. */
+export interface LeadActivityRollup {
+  leadId: string;
+  total: number;
+  last30: number;
+  prev30: number;
+  meetings: number;
+  meetings30: number;
+  lastAt: Date | null;
+  lastSubject: string | null;
+  lastDetail: string | null;
+  nextSubject: string | null;
+  nextDueAt: Date | null;
 }
 
 /** CD-65 กิจกรรมบนโอกาสการขาย — append-mostly เหมือนของ Lead. */
