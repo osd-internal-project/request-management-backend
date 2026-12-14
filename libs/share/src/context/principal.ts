@@ -113,7 +113,7 @@ export interface Principal {
    *
    * Always intersected with {@link Principal.permissions} at the point of use —
    * a grant never hands out a permission the caller's roles do not already
-   * hold, which is what keeps `assertSeparationOfDuties` meaningful.
+   * hold, so what a person may do is always decided by their roles.
    */
   readonly scopedByPermission: Readonly<
     Record<string, { unitIds: readonly string[]; userIds: readonly string[] }>

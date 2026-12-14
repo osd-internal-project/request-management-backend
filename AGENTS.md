@@ -139,23 +139,25 @@ say so explicitly in the PR rather than doing it quietly.
 8. **Keycloak is a backend concern.** Only the backend holds realm and client
    configuration. There is no code path anywhere that accepts a password.
 
-### The one declared exception: `uat_superadmin`
+### The one declared exception: §5.4 separation of duties is dropped (user decision 14 ธ.ค. 2569)
 
-§5.4's separation-of-duties guardrail forbids a role holding both `admin.*` and
-`request.sensitive.read` (`approval.decide` allowed since 30 พ.ย. 2569, user decision,
-so an admin can also hold `employee`). The `uat_superadmin` role breaks
-that rule deliberately, so that one UAT account can walk every screen. Stated
-here rather than done quietly, as the rules above require.
+§5.4 forbade anyone holding `admin.*` from also holding `request.sensitive.read`
+(`approval.decide` left the list on 30 พ.ย. 2569). The user decided "admin ดูได้": an
+admin is also an employee and works under their own roles. The rule is gone from
+role create/update, role grants, per-person overrides and shared roles, and the
+`admin` role itself now carries `request.sensitive.read` (`admin-role.ts`). The two
+customer-unmasking reads (`crm.customer.sensitive.read`, `crm.customer.financial.read`)
+are still per role, never an admin default.
 
-It is contained rather than excused:
+Why it went: the `admin` role holds no `request.create` by design, so an admin who
+works needs a work role beside it — and head, executive, CFO, CEO and receiver all
+carry `request.sensitive.read`. Each collision was fixed one role at a time (22b
+stripped it from OSD's receiver) until an admin on prod still could not open
+`/requests/new`. Fix the rule, not the next role that hits it.
 
-- created **only** by `yarn uat:seed`, which writes Prisma directly and refuses
-  to run under `NODE_ENV=production` or without `UAT_SEED_ALLOW=1`
-- `assertSeparationOfDuties` is **untouched**. Every API path still enforces
-  §5.4, so this role can never be created — or re-saved — from the admin screen.
-  Saving it from the Roles page answers 422, which is the intended outcome.
-- it must not exist in production. If you find it there, delete the role row;
-  nothing else depends on it.
+`uat_superadmin` (every permission, `yarn uat:seed`, refuses `NODE_ENV=production` and
+needs `UAT_SEED_ALLOW=1`) is no longer a breach of anything, but it still must not exist
+in production. If you find it there, delete the role row; nothing else depends on it.
 
 ### The second declared exception: system tenant access (P6, user decision 12 พ.ย. 2569)
 

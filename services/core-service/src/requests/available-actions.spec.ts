@@ -232,8 +232,7 @@ describe('authority matches the handler, role by role', () => {
 
   /**
    * A grant is an intersection with the holder's own roles, never a gift —
-   * otherwise it would be a way around `assertSeparationOfDuties`, which only
-   * ever sees a role's permission set.
+   * otherwise it would be a second way to give someone a right their roles lack.
    */
   it('refuses a grant naming a permission the actor role does not hold', () => {
     const granted = actor(STRANGER, {

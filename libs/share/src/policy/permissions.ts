@@ -537,8 +537,8 @@ export const PERMISSIONS = {
  * interceptor holds no row to test a grant against.
  *
  * A grant never *widens* what a role holds: every check is an intersection
- * with the caller's own permissions, which is what keeps
- * `assertSeparationOfDuties` meaningful. It never *narrows* either — being the
+ * with the caller's own permissions, so roles stay the one place a right is
+ * given. It never *narrows* either — being the
  * requester, receiver, assignee, a named candidate, a delegate or the head of
  * the group works exactly as it did before any of this existed.
  */

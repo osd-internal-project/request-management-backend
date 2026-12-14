@@ -259,7 +259,7 @@ describe('company bootstrap + overview (14 พ.ย. 2569)', () => {
     ];
     expect(permissions).toContain('admin.integration.manage');
     expect(permissions).not.toContain('approval.decide');
-    expect(permissions).not.toContain('request.sensitive.read');
+    expect(permissions).toContain('request.sensitive.read');
     expect(system.addCompanyAdmin).not.toHaveBeenCalled();
   });
 
