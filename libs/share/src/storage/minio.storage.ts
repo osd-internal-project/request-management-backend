@@ -15,6 +15,8 @@ export class MinioStorage implements ObjectStorage, OnModuleInit {
       useSSL: options.useSSL,
       accessKey: options.accessKey,
       secretKey: options.secretKey,
+      region: options.region,
+      pathStyle: options.pathStyle,
     });
   }
 

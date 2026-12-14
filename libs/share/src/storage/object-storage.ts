@@ -26,6 +26,10 @@ export interface MinioOptions {
   readonly accessKey: string;
   readonly secretKey: string;
   readonly bucket: string;
+  /** Set → no GetBucketLocation call. Huawei OBS needs it together with `pathStyle: false`. */
+  readonly region?: string;
+  /** false → bucket in the host name (`<bucket>.obs…`); OBS rejects path-style. Default true (MinIO). */
+  readonly pathStyle?: boolean;
 }
 
 export interface StorageOptions {

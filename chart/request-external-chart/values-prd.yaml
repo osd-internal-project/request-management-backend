@@ -10,6 +10,8 @@ configmap:
   MINIO_PORT: "443"
   MINIO_USE_SSL: "true"
   MINIO_BUCKET: "osd-dcrm"
+  MINIO_REGION: "ap-southeast-2"
+  MINIO_PATH_STYLE: "false"   # OBS answers only <bucket>.obs.<region>… (VirtualHostDomainRequired otherwise)
   NODE_ENV: "production"
   EXTERNAL_SERVICE_PORT: "3003"
   USER_SERVICE_URL: "http://request-user-service.request-management.svc.cluster.local:8884/api/v1"

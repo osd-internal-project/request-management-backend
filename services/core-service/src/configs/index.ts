@@ -462,6 +462,8 @@ export default () => ({
       accessKey: process.env.MINIO_ACCESSKEY ?? '',
       secretKey: process.env.MINIO_SECRETKEY ?? '',
       bucket: process.env.MINIO_BUCKET ?? '',
+      region: process.env.MINIO_REGION || undefined,
+      pathStyle: process.env.MINIO_PATH_STYLE !== 'false',
     },
   },
 });
