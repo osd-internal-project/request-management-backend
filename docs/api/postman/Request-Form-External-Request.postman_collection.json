@@ -1,0 +1,1022 @@
+{
+  "info": {
+    "name": "Request Form — External Request",
+    "description": "คำขอ (Platform Request) ตั้งแต่เปิดจนปิด สำหรับระบบภายนอก เช่น chatbot\n\n**ทุก route มีสองประตู** และ Swagger ของแต่ละ route บอกไว้ทั้งคู่: bearer ต้องถือสิทธิ์ `integration.*` ของ route นั้น (ประตูของเครื่อง) และคนที่ระบุใน header `X-Acting-User` ต้องถือสิทธิ์ของงานนั้นเอง (ประตูของคน) — ระบบทำงานในนามคนนั้น timeline จึงบันทึกชื่อคนจริง ไม่ใช่ชื่อบัญชีบริการ\n\n**bearer รับได้สองแบบ**\n\n1. access token ของ service account จาก Keycloak (client_credentials) อายุสั้น ต้องขอใหม่เมื่อหมดอายุ\n2. **API key** ที่ขึ้นต้นด้วย `rfk_` — ไม่มีวันหมดอายุ ไม่ต้องต่ออายุ ระบบแลกเป็น token ให้เองตอนใช้ ออกด้วย `yarn apikey:issue` และเพิกถอนด้วย `yarn apikey:revoke` (มีผลทันที)\n\nทั้งสองแบบส่งเหมือนกัน: `Authorization: Bearer <ค่า>` และได้สิทธิ์ชุดเดียวกัน — key ตัดสินว่า *เข้าได้ไหม* token บอกว่า *ทำอะไรได้*\n\n**ลำดับการเรียกที่ใช้ได้จริง** — `request-types` หาประเภท · `request-types/{code}/form` เอาฟอร์มและผู้รับที่เลือกได้ · `users` แปลงชื่อคน เป็น uuid · `requests` เปิดคำขอ · จากนั้นทุกอย่างวิ่งผ่าน `requests/{ref}/actions` (ถามว่าทำอะไรได้) แล้ว `requests/{ref}/actions/{action}` (สั่งทำ)\n\n**ห้ามจำว่าประเภทไหนมีฟิลด์อะไร** — ฟอร์ม เอกสารบังคับ เหตุผลตีกลับ SLA และ บันไดอนุมัติ เป็น configuration ที่แก้ได้จากหน้า admin โดยไม่ต้อง deploy ดึง `request-types/{code}/form` ใหม่ทุกครั้ง\n\n**ห้ามเดา action** — enum ใน `{action}` คือรายการที่ระบบ*มี* ไม่ใช่ที่ทำได้ *ตอนนี้* คำตอบต่อใบต่อคนอยู่ที่ `requests/{ref}/actions` เท่านั้น\n\n**สถานะหลังสร้างไม่แน่นอน** — ประเภทที่มีตารางอำนาจอนุมัติแบบก่อนทำงาน (`request:<CODE>:pre`) จะได้ `pending_approval` ประเภทที่ไม่มีจะได้ `submitted` อ่านจาก `status` ที่ตอบกลับมา อย่าสมมติ\n\nข้อยกเว้นหนึ่งเดียวที่ **ไม่มี** `X-Acting-User`: `POST /request/intake` — ระบบยื่นคำขอในนามตัวเอง `source: \"system\"` ไม่มีคนเป็นผู้ยื่น (REQ-10) ถ้าต้องการให้ timeline เป็นชื่อคน ใช้ `POST /request/requests` พร้อม `X-Acting-User` แทน\n\n---\n\n## ไฟล์นี้ generate มา\n\nสร้างจาก `docs/openapi/external-request.json` ด้วย `yarn postman` — **แก้ในนี้แล้วจะหายตอน generate รอบหน้า** ถ้าต้องแก้ ให้แก้ที่ decorator ใน controller แล้วรัน `yarn openapi && yarn postman`\n\n## ก่อนเริ่ม\n\n1. import ไฟล์ environment ที่อยู่ข้างกันแล้วเลือกใช้\n2. ขอ token ของบัญชีบริการ แล้วใส่ใน collection variable `access_token` (ทุก request ใช้เป็น bearer)\n3. กรอกอีเมลใน `x-acting-user` — ต้องเป็นคนที่เคย login เว็บแล้วและถูกจัดเข้าผังองค์กร ไม่งั้นได้ 404 ที่ไม่บอกเหตุผล\n4. กรอกตัวแปร id ของ folder ที่จะยิง\n\nแต่ละ request รันเดี่ยว ไม่ได้ส่งค่าต่อกันเป็นฉาก — ฉากที่เขียนมือไว้อยู่ที่ `docs/api/postman/backup/2026-09-16/`\n\ntest ของทุก request ยืนยันแค่ 2xx เท่านั้น",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "1. intake",
+      "description": "`/api/v1/request/intake` — 5 operations. Fill in this folder’s id variables before running its requests.",
+      "item": [
+        {
+          "name": "ระบบภายนอกยื่นคำขอในนามตัวเอง — ไม่มีคนเป็นผู้ยื่น (REQ-10) — POST /intake",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"company_id\": \"\",\n  \"requester_user_id\": \"\",\n  \"type_code\": \"DSC\",\n  \"form_data\": {},\n  \"severity\": \"critical\",\n  \"ref_type\": \"opportunity\",\n  \"ref_id\": \"D-501\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/request/intake",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "request",
+                "intake"
+              ]
+            },
+            "description": "ไม่ต้องส่ง `X-Acting-User` — คำขอนี้มี `source: \"system\"` และ timeline บันทึกบัญชีบริการ ถ้าต้องการให้ timeline เป็นชื่อคน ใช้ `POST /api/v1/request/requests` พร้อม `X-Acting-User` แทน"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "แบบฟอร์มสาธารณะ: ข้อความและประเภทคำขอที่เปิดรับ (CD-66) — GET /intake/web-forms/{slug}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/request/intake/web-forms/{{intake_slug}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "request",
+                "intake",
+                "web-forms",
+                "{{intake_slug}}"
+              ]
+            },
+            "description": "key ที่ผูกบริษัทไว้เปิดได้เฉพาะฟอร์มของบริษัทนั้น · ฟอร์มที่ปิดอยู่ตอบ 404"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ลูกค้ายื่นคำขอผ่านแบบฟอร์มสาธารณะ (CD-66) — POST /intake/web-forms/{slug}",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"contact\": {\n    \"name\": \"คุณสมชาย ใจดี\",\n    \"email\": \"somchai@example.com\",\n    \"phone\": \"0812345678\",\n    \"company\": \"บริษัท ตัวอย่าง จำกัด\",\n    \"tax_id\": \"0105551234567\",\n    \"line_user_id\": \"U4af4980629...\"\n  },\n  \"type_code\": \"IT-SUPPORT\",\n  \"form_data\": {}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/request/intake/web-forms/{{intake_slug}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "request",
+                "intake",
+                "web-forms",
+                "{{intake_slug}}"
+              ]
+            },
+            "description": "ยื่นทันที — ตอบเลขคำขอกับ status_token (แสดงครั้งเดียว ใช้เปิดลิงก์ติดตามสถานะ)"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ช่องทางอื่น (เช่น AI CARE) ยื่นคำขอแทนลูกค้า (CD-66) — POST /intake/channels/{channel}",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"contact\": {\n    \"name\": \"คุณสมชาย ใจดี\",\n    \"email\": \"somchai@example.com\",\n    \"phone\": \"0812345678\",\n    \"company\": \"บริษัท ตัวอย่าง จำกัด\",\n    \"tax_id\": \"0105551234567\",\n    \"line_user_id\": \"U4af4980629...\"\n  },\n  \"type_code\": \"IT-SUPPORT\",\n  \"form_data\": {}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/request/intake/channels/{{intake_channel}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "request",
+                "intake",
+                "channels",
+                "{{intake_channel}}"
+              ]
+            },
+            "description": "บริษัท = บริษัทของ key (หรือ X-Company-Id สำหรับ key ที่ไม่ผูกบริษัท) · ช่องทางต้องเปิดอยู่"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "สถานะคำขอตามลิงก์ติดตามของลูกค้า (CD-66) — GET /intake/status/{token}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/request/intake/status/{{intake_token}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "request",
+                "intake",
+                "status",
+                "{{intake_token}}"
+              ]
+            },
+            "description": "เลข ประเภท สถานะ และกำหนดเสร็จ — ไม่มีบันทึกภายในหรือชื่อพนักงาน"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. request-types",
+      "description": "`/api/v1/request/request-types` — 2 operations. Fill in this folder’s id variables before running its requests.",
+      "item": [
+        {
+          "name": "ประเภทคำขอที่ผู้ใช้รายนี้เปิดได้ ณ ตอนนี้ — GET /request-types",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/request/request-types?q=pre-sales&department=",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "request",
+                "request-types"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "pre-sales",
+                  "disabled": true
+                },
+                {
+                  "key": "department",
+                  "value": "",
+                  "disabled": true,
+                  "description": "รหัสหน่วยงานผู้รับ"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ฟอร์ม ตัวเลือก ผู้รับที่เลือกได้ และกติกาของประเภทคำขอนี้ — GET /request-types/{code}/form",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/request/request-types/{{request_types_code}}/form",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "request",
+                "request-types",
+                "{{request_types_code}}",
+                "form"
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. requests",
+      "description": "`/api/v1/request/requests` — 7 operations. Fill in this folder’s id variables before running its requests.",
+      "item": [
+        {
+          "name": "คิวงานของผู้ใช้รายนี้ แบ่งตามมุมมองที่เลือก — GET /requests",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/request/requests?page=&page_size=&sort=-createdAt&view=&status=&type_code=&ref_type=opportunity&ref_id=D-501&q=&overdue=",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "request",
+                "requests"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true,
+                  "description": "เลขหน้าที่ต้องการ เริ่มที่ 1"
+                },
+                {
+                  "key": "page_size",
+                  "value": "",
+                  "disabled": true,
+                  "description": "จำนวนรายการต่อหน้า"
+                },
+                {
+                  "key": "sort",
+                  "value": "-createdAt",
+                  "disabled": true,
+                  "description": "`sort=field` เรียงขึ้น, `sort=-field` เรียงลง"
+                },
+                {
+                  "key": "view",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true,
+                  "description": "กรองตามสถานะคำขอ"
+                },
+                {
+                  "key": "type_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "ref_type",
+                  "value": "opportunity",
+                  "disabled": true,
+                  "description": "คำขอที่ผูกกับเอกสารชนิดนี้ — ใช้คู่กับ ref_id"
+                },
+                {
+                  "key": "ref_id",
+                  "value": "D-501",
+                  "disabled": true,
+                  "description": "เลขที่เอกสารที่คำขอผูกอยู่ เช่นเลขดีล"
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true,
+                  "description": "ค้นหาเลขที่ / อ้างอิง"
+                },
+                {
+                  "key": "overdue",
+                  "value": "",
+                  "disabled": true,
+                  "description": "เฉพาะที่เกินกำหนดตาม SLA — นับทั้งใบที่ถูกทำเครื่องหมายแล้ว และใบที่เลยกำหนดจริงแต่ระบบยังไม่ได้กวาด"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "สร้างคำขอและยื่นในครั้งเดียว — POST /requests",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"form_data\": {\n    \"subject\": \"ออกแบบ solution ระบบ CCTV สาขาใหม่\",\n    \"requester_department\": \"ฝ่ายขาย\",\n    \"objective\": \"ทำ solution design เพื่อเสนอราคาลูกค้า\",\n    \"customer_project\": \"บมจ. ตัวอย่าง / โครงการสาขาระยอง\",\n    \"urgency\": \"เร่งด่วน\",\n    \"needed_by\": \"2026-09-15\"\n  },\n  \"receiver_user_id\": \"e0e90f78-98d3-4b74-b2bd-94e05700f989\",\n  \"type_code\": \"PS01\",\n  \"receiver_org_unit_id\": \"\",\n  \"parent_request_id\": \"f7f7609e-9317-454e-875d-ec543bc4caf0\",\n  \"ref_type\": \"opportunity\",\n  \"ref_id\": \"D-501\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/request/requests",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "request",
+                "requests"
+              ]
+            },
+            "description": "`receiver_user_id` รับ **uuid เท่านั้น** ส่งอีเมลหรือชื่อไปถูกปฏิเสธ — หา id ด้วย `GET request/users` ก่อน\n\n**ถ้าประเภทคำขอตอบ `ref_required: true`** ต้องส่ง `ref_type` และ `ref_id` คู่กันด้วย สองตัวนี้ไม่ได้อยู่ใน `form_data` แต่เป็นคอลัมน์ของตัวคำขอ กรอกฟอร์มครบแต่ไม่ส่งจะได้ `422 REQ_FIELD_MISSING` ที่ field `ref_id`\n\nส่ง `parent_request_id` (uuid ของใบแม่ ไม่ใช่เลขที่) เพื่อสร้างเป็นคำขอลูก — เป็น endpoint เดียวกัน เพราะคำขอลูกคือคำขอธรรมดาที่มีต้นเรื่อง\n\nควรส่ง header `Idempotency-Key` ทุกครั้ง: ถ้า response หายกลางทาง การยิงซ้ำโดยไม่มี key จะกลายเป็นคำขอสองใบคนละเลข"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "จำนวนคำขอแยกตามสถานะ — ตอบคำถาม \"งานค้างกี่ใบ\" ในครั้งเดียว — GET /requests/summary",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/request/requests/summary?view=&status=&type_code=&ref_type=opportunity&ref_id=D-501&q=&overdue=",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "request",
+                "requests",
+                "summary"
+              ],
+              "query": [
+                {
+                  "key": "view",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true,
+                  "description": "กรองตามสถานะคำขอ"
+                },
+                {
+                  "key": "type_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "ref_type",
+                  "value": "opportunity",
+                  "disabled": true,
+                  "description": "คำขอที่ผูกกับเอกสารชนิดนี้ — ใช้คู่กับ ref_id"
+                },
+                {
+                  "key": "ref_id",
+                  "value": "D-501",
+                  "disabled": true,
+                  "description": "เลขที่เอกสารที่คำขอผูกอยู่ เช่นเลขดีล"
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true,
+                  "description": "ค้นหาเลขที่ / อ้างอิง"
+                },
+                {
+                  "key": "overdue",
+                  "value": "",
+                  "disabled": true,
+                  "description": "เฉพาะที่เกินกำหนดตาม SLA — นับทั้งใบที่ถูกทำเครื่องหมายแล้ว และใบที่เลยกำหนดจริงแต่ระบบยังไม่ได้กวาด"
+                }
+              ]
+            },
+            "description": "รับ filter ชุดเดียวกับ `GET request/requests` และนับจากเงื่อนไขเดียวกัน ตัวเลขกับรายการเบื้องหลังจึงตรงกันเสมอ"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "อ่านคำขอหนึ่งใบ ด้วยเลขที่เอกสารหรือ uuid — GET /requests/{ref}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/request/requests/{{requests_ref}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "request",
+                "requests",
+                "{{requests_ref}}"
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ตอนนี้ผู้ใช้รายนี้ทำอะไรกับคำขอใบนี้ได้บ้าง — GET /requests/{ref}/actions",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/request/requests/{{requests_ref}}/actions",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "request",
+                "requests",
+                "{{requests_ref}}",
+                "actions"
+              ]
+            },
+            "description": "ถามก่อนเสนอตัวเลือกเสมอ คำตอบเปลี่ยนตามสถานะของคำขอ และบทบาทของผู้ใช้ในคำขอนั้น"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "สั่งทำหนึ่ง action กับคำขอใบนี้ — POST /requests/{ref}/actions/{action}",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"receiver_form_data\": {\n    \"note\": \"ส่ง solution design และ BOM แล้ว\"\n  },\n  \"form_data\": {\n    \"subject\": \"ออกแบบ solution ระบบ CCTV (แก้ไข)\"\n  },\n  \"to_step\": \"INSTALL\",\n  \"assignee_user_id\": \"e0e90f78-98d3-4b74-b2bd-94e05700f989\",\n  \"reason_code\": \"INFO_INCOMPLETE\",\n  \"reason\": \"รอใบเสนอราคาจาก vendor\",\n  \"body\": \"รับเรื่องแล้ว จะส่ง draft ภายในวันศุกร์\",\n  \"note\": \"ตรวจแล้ว ถูกต้อง\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/request/requests/{{requests_ref}}/actions/{{requests_action}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "request",
+                "requests",
+                "{{requests_ref}}",
+                "actions",
+                "{{requests_action}}"
+              ]
+            },
+            "description": "`:action` ต้องเป็นค่าที่ `GET request/requests/{ref}/actions` คืนมาสำหรับคนนี้ **ณ ตอนนั้น** — รายการใน enum คือ action ทั้งหมดที่ระบบมี ไม่ใช่ที่ทำได้ตอนนี้\n\n**แต่ละ action ใช้คีย์ไม่เหมือนกัน และสลับกันไม่ได้**\n\n| action | คีย์ที่ต้องส่ง |\n|---|---|\n| `receive` | — |\n| `assign` | `assignee_user_id` (uuid) |\n| `hold`, `cancel` | `reason` |\n| `resume`, `close` | `note` (ไม่บังคับ) |\n| `complete` | `receiver_form_data` — **คนละฟอร์มกับตอนเปิดคำขอ** |\n| `return` | `reason_code` จาก `return_reason_codes` ของประเภทนั้น + `note` |\n| `resubmit` | `form_data` **ทั้งใบ** ระบบแทนที่ทั้งก้อนแล้วตรวจ required ใหม่ |\n| `approve` | `note` |\n| `reject`, `send_back` | `note` **บังคับ** ว่างแล้วได้ `400 VALIDATION_FAILED` |\n| `comment` | `body` |\n\nความยาวสูงสุด `reason`/`note` 2,000 ตัวอักษร · `body` 4,000\n\n`comment` คืนตัว comment ที่เพิ่งเขียน (ExternalCommentDto) ส่วน action อื่นคืนคำขอหลังเปลี่ยนสถานะ (ExternalRequestDto)"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ใบนี้ ใบพ่อ และทุกใบลูกที่แตกออกไป — GET /requests/{ref}/tree",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/request/requests/{{requests_ref}}/tree",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "request",
+                "requests",
+                "{{requests_ref}}",
+                "tree"
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. users",
+      "description": "`/api/v1/request/users` — 1 operations. Fill in this folder’s id variables before running its requests.",
+      "item": [
+        {
+          "name": "ค้นหาคนในบริษัท — แปลงชื่อหรืออีเมลเป็น id ที่ API รับ — GET /users",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/request/users?page=&page_size=&sort=-createdAt&q=ชนะกุล&scope=&org_unit_id=",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "request",
+                "users"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true,
+                  "description": "เลขหน้าที่ต้องการ เริ่มที่ 1"
+                },
+                {
+                  "key": "page_size",
+                  "value": "",
+                  "disabled": true,
+                  "description": "จำนวนรายการต่อหน้า"
+                },
+                {
+                  "key": "sort",
+                  "value": "-createdAt",
+                  "disabled": true,
+                  "description": "`sort=field` เรียงขึ้น, `sort=-field` เรียงลง"
+                },
+                {
+                  "key": "q",
+                  "value": "ชนะกุล",
+                  "disabled": true,
+                  "description": "ค้นจากชื่อ ชื่อผู้ใช้ หรืออีเมล"
+                },
+                {
+                  "key": "scope",
+                  "value": "",
+                  "disabled": true,
+                  "description": "`company` (ค่าตั้งต้น) ทั้งบริษัท · `team` เฉพาะหน่วยงานของผู้ใช้รายนี้และหน่วยงานที่อยู่ใต้ลงไป"
+                },
+                {
+                  "key": "org_unit_id",
+                  "value": "",
+                  "disabled": true,
+                  "description": "จำกัดเฉพาะหน่วยงานเดียว"
+                }
+              ]
+            },
+            "description": "ใช้ `id` ที่ได้เป็น `receiver_user_id` ตอนเปิดคำขอ หรือ `assignee_user_id` ตอนมอบหมายงาน"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "access_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "intake_channel",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "intake_slug",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "intake_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "request_types_code",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "requests_action",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "requests_ref",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "x_acting_user",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "x_company_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "x_user_token",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}

@@ -3,7 +3,7 @@ export const MAX_TAKEN_SKIPS = 1000;
 
 /**
  * ดึงเลขจาก `next` จนได้รหัสที่ `isTaken` บอกว่ายังว่าง.
- * ช่องว่างยอมรับได้ รหัสซ้ำไม่ได้ — docs/run-number.md.
+ * ช่องว่างยอมรับได้ รหัสซ้ำไม่ได้ — docs/architecture/run-number.md.
  */
 export async function firstFreeCode(
   counter: string,

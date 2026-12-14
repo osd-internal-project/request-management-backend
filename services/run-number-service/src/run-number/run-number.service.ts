@@ -85,7 +85,7 @@ export interface IssueResult {
 
 /**
  * REQ-02 / CM-02 — ออกเลขรัน และเป็นที่เดียวที่ `run_number_counters` ถูกบวก.
- * ลำดับบวกด้วย statement เดียวเพื่อกันเลขซ้ำ (NFR-03) — docs/run-number.md.
+ * ลำดับบวกด้วย statement เดียวเพื่อกันเลขซ้ำ (NFR-03) — docs/architecture/run-number.md.
  */
 @Injectable()
 export class RunNumberService {

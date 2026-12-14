@@ -2208,7 +2208,7 @@ export class RequestsService {
 
   /** REQ-02: issued once, at the first submit; a resubmit keeps its number. */
   private async requestNoFor(before: RequestWithType): Promise<string> {
-    // Outside the transaction and after every assert — docs/run-number.md.
+    // Outside the transaction and after every assert — docs/architecture/run-number.md.
     return (
       before.requestNo ??
       (await this.runNumbers.issueUnused(

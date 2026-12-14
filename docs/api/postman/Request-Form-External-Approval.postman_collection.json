@@ -1,0 +1,93 @@
+{
+  "info": {
+    "name": "Request Form — External Approval",
+    "description": "เปิดเคสอนุมัติจากโมดูลอื่นที่ไม่มีคำขอในระบบรองรับ (APV-07)\n\n**ทุก route มีสองประตู** และ Swagger ของแต่ละ route บอกไว้ทั้งคู่: bearer ต้องถือสิทธิ์ `integration.*` ของ route นั้น (ประตูของเครื่อง) และคนที่ระบุใน header `X-Acting-User` ต้องถือสิทธิ์ของงานนั้นเอง (ประตูของคน) — ระบบทำงานในนามคนนั้น timeline จึงบันทึกชื่อคนจริง ไม่ใช่ชื่อบัญชีบริการ\n\n**bearer รับได้สองแบบ**\n\n1. access token ของ service account จาก Keycloak (client_credentials) อายุสั้น ต้องขอใหม่เมื่อหมดอายุ\n2. **API key** ที่ขึ้นต้นด้วย `rfk_` — ไม่มีวันหมดอายุ ไม่ต้องต่ออายุ ระบบแลกเป็น token ให้เองตอนใช้ ออกด้วย `yarn apikey:issue` และเพิกถอนด้วย `yarn apikey:revoke` (มีผลทันที)\n\nทั้งสองแบบส่งเหมือนกัน: `Authorization: Bearer <ค่า>` และได้สิทธิ์ชุดเดียวกัน — key ตัดสินว่า *เข้าได้ไหม* token บอกว่า *ทำอะไรได้*\n\n**endpoint นี้ไม่มีคนทั้งเส้น** ผู้เรียกคือโมดูล ไม่ใช่คน จึงไม่ต้องส่ง `X-Acting-User` และส่งมาก็ไม่มีผล ชื่อที่บันทึกใน audit เป็นบัญชีบริการ ซึ่งถูกต้องแล้ว — การใส่ชื่อคนให้มันคือการบันทึกว่ามีคนทำสิ่งที่ไม่มีใครทำ\n\n---\n\n## ไฟล์นี้ generate มา\n\nสร้างจาก `docs/openapi/external-approval.json` ด้วย `yarn postman` — **แก้ในนี้แล้วจะหายตอน generate รอบหน้า** ถ้าต้องแก้ ให้แก้ที่ decorator ใน controller แล้วรัน `yarn openapi && yarn postman`\n\n## ก่อนเริ่ม\n\n1. import ไฟล์ environment ที่อยู่ข้างกันแล้วเลือกใช้\n2. ขอ token ของบัญชีบริการ แล้วใส่ใน collection variable `access_token` (ทุก request ใช้เป็น bearer)\n3. กรอกอีเมลใน `x-acting-user` — ต้องเป็นคนที่เคย login เว็บแล้วและถูกจัดเข้าผังองค์กร ไม่งั้นได้ 404 ที่ไม่บอกเหตุผล\n4. กรอกตัวแปร id ของ folder ที่จะยิง\n\nแต่ละ request รันเดี่ยว ไม่ได้ส่งค่าต่อกันเป็นฉาก — ฉากที่เขียนมือไว้อยู่ที่ `docs/api/postman/backup/2026-09-16/`\n\ntest ของทุก request ยืนยันแค่ 2xx เท่านั้น",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "1. cases",
+      "description": "`/api/v1/approval/cases` — 1 operations. Fill in this folder’s id variables before running its requests.",
+      "item": [
+        {
+          "name": "เปิดเคสอนุมัติจากโมดูลอื่น — ไม่ผูกกับคำขอในระบบ (APV-07) — POST /cases",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subject_id\": \"\",\n  \"subject_type\": \"request:DSC\",\n  \"amount\": {},\n  \"currency\": \"THB\",\n  \"requester_user_id\": \"\",\n  \"chart_owner_user_id\": {},\n  \"callback_event\": \"\",\n  \"payload\": {}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/approval/cases",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "approval",
+                "cases"
+              ]
+            },
+            "description": "ไม่ต้องส่ง `X-Acting-User` และส่งมาก็ไม่มีผล — เคสนี้เปิดโดยระบบ ไม่ใช่โดยคน ชื่อที่บันทึกใน audit จึงเป็นบัญชีบริการ"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "access_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "x_company_id",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}

@@ -312,7 +312,7 @@ export class OpportunitiesService {
       })),
     );
 
-    // ออกเลขนอก transaction และหลังตรวจทุกอย่างผ่าน — docs/run-number.md
+    // ออกเลขนอก transaction และหลังตรวจทุกอย่างผ่าน — docs/architecture/run-number.md
     const opportunityCode = await this.runNumbers.issueUnused(
       { companyId: actor.activeCompanyId, docType: 'OPPORTUNITY' },
       (code) => this.opportunities.codeTaken(code),

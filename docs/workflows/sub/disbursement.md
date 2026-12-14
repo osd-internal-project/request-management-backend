@@ -8,7 +8,7 @@
 
 | เรื่อง | ไฟล์ |
 |---|---|
-| กติกาครบทุกข้อ (สถานะ, เงิน, สิทธิ์, error) | [`docs/disbursement.md`](../../../request-management-backend/docs/disbursement.md) §3–8 |
+| กติกาครบทุกข้อ (สถานะ, เงิน, สิทธิ์, error) | [`docs/features/disbursement.md`](../../features/disbursement.md) §3–8 |
 | รอยต่อกับคำขอ | `services/core-service/src/disbursement/disbursement-request-sync.service.ts` (`onStep`, `createIfDue`, `addGuard`) |
 | action | `services/core-service/src/disbursement/disbursements.service.ts` · กฎ `disbursement-rules.ts` |
 | Open API | `services/external-service/src/disbursement/disbursement.controller.ts` (prefix `disbursement/disbursements`) |
@@ -90,7 +90,7 @@ flowchart LR
 | จ่าย | `POST …/:docNo/pay` | `amount`, `method` (`transfer` / `cash` / `cheque`), `paid_at?` (`YYYY-MM-DD`), `reference?` | ใบเบิก + movement `PAYOUT` | `amount` ต้องมากกว่า 0 และไม่เกินยอดที่เหลือ · 403 ผู้ขอ | ตามยอดสะสม `PARTIALLY_PAID` / `PAID` (FI06 ไม่ปิดเองเมื่อจ่ายครบ) |
 | ยกเลิกงวด | `POST …/:docNo/payments/:movementId/void` | `reason` | movement `PAYOUT_VOID` | ต้องเป็นเจ้าหน้าที่**คนอื่น** ที่ไม่ใช่ผู้จ่ายงวดนั้น · ใช้กับ legacy ไม่ได้ · ยกเลิกซ้ำได้ 409 | ตามยอดที่เหลือ |
 
-- `pay` ไม่ตรวจว่าผู้กดถือคำขออยู่หรือไม่ ซึ่งต่างจาก `verify` ([disbursement.md §8](../../../request-management-backend/docs/disbursement.md))
+- `pay` ไม่ตรวจว่าผู้กดถือคำขออยู่หรือไม่ ซึ่งต่างจาก `verify` ([disbursement.md §8](../../features/disbursement.md))
 - แนบ `PAYMENT_SLIP` ได้ผ่าน [DISB-FILE](#disb-file)
 
 ## DISB-CLEAR

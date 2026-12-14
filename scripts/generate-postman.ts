@@ -8,7 +8,7 @@
  * the document-number format, and `pm.collectionVariables.set` chaining that
  * let a whole scenario run end to end without copying a value. None of that
  * can be generated, and all of it is kept at
- * `docs/postman/backup/2026-09-16/` with a README naming what was lost.
+ * `docs/api/postman/backup/2026-09-16/` with a README naming what was lost.
  *
  * What ended them was drift. They still called `/api/v1/external/...` months
  * after that prefix was replaced by `/api/v1/request/...`, and their
@@ -36,14 +36,14 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** Where the parent folder keeps its Postman artefacts. */
-const OUT_DIR = join('..', 'docs', 'postman');
+const OUT_DIR = join('docs', 'api', 'postman');
 
 /**
  * One collection per module — except `mcp`, deliberately.
  *
  * MCP is a single JSON-RPC endpoint whose tool name lives in `params.name` of
  * the body, so a collection converted from its REST description would be one
- * request that teaches an integrator the wrong shape. `docs/EXTERNAL_API.md`
+ * request that teaches an integrator the wrong shape. `docs/api/EXTERNAL_API.md`
  * §4.4 has the `curl` that teaches the right one, and
  * `docs/openapi/external-tools.json` is the real list of what it can do.
  */
@@ -381,7 +381,7 @@ for (const { module, name } of MODULES) {
         'ถูกจัดเข้าผังองค์กร ไม่งั้นได้ 404 ที่ไม่บอกเหตุผล\n' +
         '4. กรอกตัวแปร id ของ folder ที่จะยิง\n\n' +
         'แต่ละ request รันเดี่ยว ไม่ได้ส่งค่าต่อกันเป็นฉาก — ' +
-        'ฉากที่เขียนมือไว้อยู่ที่ `docs/postman/backup/2026-09-16/`\n\n' +
+        'ฉากที่เขียนมือไว้อยู่ที่ `docs/api/postman/backup/2026-09-16/`\n\n' +
         'test ของทุก request ยืนยันแค่ 2xx เท่านั้น',
       schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json',
     },

@@ -8,7 +8,7 @@
  *   RESERVE_PHONE_MODE=mock (default) — an in-memory stand-in, so every
  *   environment runs end-to-end. There is no other driver yet: Reserve-phone's
  *   API has not been handed over, and a guessed contract would fail quietly
- *   in production. Any other mode refuses to boot (docs/reserve-phone.md
+ *   in production. Any other mode refuses to boot (docs/features/reserve-phone.md
  *   lists what the real driver must provide).
  */
 

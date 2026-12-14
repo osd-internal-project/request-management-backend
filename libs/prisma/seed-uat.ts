@@ -17,7 +17,7 @@
  *   - this script writes Prisma directly and refuses to run in production
  *   - the role must not exist in a production database
  *
- * See open question L in docs/open-questions.md.
+ * See open question L in docs/spec/open-questions.md.
  *
  * Idempotent — safe to re-run.
  */

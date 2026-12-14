@@ -62,7 +62,7 @@ export const PERMISSIONS = {
 
     /**
      * Lead, บริษัทเป้าหมาย และงาน AI agent ของ Lead — แยกจาก `crm.sales.*` เพื่อให้
-     * role ที่ทำได้แค่ Lead มีได้ (`docs/permission-taxonomy.md`).
+     * role ที่ทำได้แค่ Lead มีได้ (`docs/access/permission-taxonomy.md`).
      */
     'crm.lead.read',
     /** Lead ทั้งบริษัท — หัวหน้าขาย/ผู้บริหาร. */
@@ -204,7 +204,7 @@ export const PERMISSIONS = {
    */
   esign: ['esign.manage'],
   /**
-   * การเบิก (docs/disbursement.md) — advances and petty cash. The requester
+   * การเบิก (docs/features/disbursement.md) — advances and petty cash. The requester
    * reads and clears their own without any of these; accounting verifies,
    * pays and closes; `fund.manage` keeps the petty-cash funds.
    */
@@ -454,7 +454,7 @@ export const PERMISSIONS = {
      * workflow engine อ่านข้อเท็จจริงของ Lead ทุกใบในบริษัทของ key
      * (`readsAllLeads`) — รวม `GET crm/ai/leads/{id}` ที่ไม่มีข้อมูลติดต่อ.
      * ชื่อเดิม `integration.crm.lead.read` จนถึง 3 พ.ย. 2569 ซึ่งตอนนี้เป็น twin
-     * ของ `crm.lead.read` (คน) — `.read.all` = ทั้งบริษัท ตาม `docs/permission-taxonomy.md`.
+     * ของ `crm.lead.read` (คน) — `.read.all` = ทั้งบริษัท ตาม `docs/access/permission-taxonomy.md`.
      */
     'integration.crm.lead.read.all',
     /** workflow engine ส่งผลการเลื่อนขั้นที่ตัดสินแล้วกลับมา (`lwf-0001`). */

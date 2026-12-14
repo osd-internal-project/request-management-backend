@@ -3,16 +3,16 @@ import { join } from 'node:path';
 
 const ROOT = join(__dirname, '..');
 const WORKSPACE = join(ROOT, '..');
-const SPEC_TXT = join(ROOT, 'docs', 'source', 'spec.txt');
-const OUR_DOC = join(ROOT, 'docs', 'ctd-foundation-spec.md');
-const CHECKLIST = join(ROOT, 'docs', 'screen-checklist.json');
+const SPEC_TXT = join(ROOT, 'docs', 'spec', 'source', 'spec.txt');
+const OUR_DOC = join(ROOT, 'docs', 'spec', 'ctd-foundation-spec.md');
+const CHECKLIST = join(ROOT, 'docs', 'spec', 'screen-checklist.json');
 const SCHEMA = join(ROOT, 'libs', 'prisma', 'schema.prisma');
 const SEED = join(ROOT, 'libs', 'prisma', 'seed.ts');
 const CATALOG = join(ROOT, 'libs', 'share', 'src', 'errors', 'app-error.ts');
 const SERVICES = join(ROOT, 'services');
 const LIBS = join(ROOT, 'libs');
 const FRONTEND_SRC = join(WORKSPACE, 'request-management-frontend', 'src');
-const REPORT = join(ROOT, 'docs', 'spec-coverage.md');
+const REPORT = join(ROOT, 'docs', 'spec', 'spec-coverage.md');
 
 /**
  * Reports where the source specification and this repository disagree.
@@ -26,7 +26,7 @@ const REPORT = join(ROOT, 'docs', 'spec-coverage.md');
  * So every check that was once done by hand lives here instead. Ask for this
  * output rather than for a description of it — a description is not evidence.
  *
- * Writes `docs/spec-coverage.md` as well, so the state is visible without
+ * Writes `docs/spec/spec-coverage.md` as well, so the state is visible without
  * running anything. Exits non-zero on any gap.
  */
 interface Report {

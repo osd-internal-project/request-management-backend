@@ -34,7 +34,7 @@ interface IssueResponse {
 
 /**
  * ขอเลขรันจาก run-number-service โดยยืนยันตัวในฐานะ core-service.
- * ออกเลขนอก transaction ของผู้เรียก — docs/run-number.md.
+ * ออกเลขนอก transaction ของผู้เรียก — docs/architecture/run-number.md.
  */
 @Injectable()
 export class RunNumberClient {

@@ -1,7 +1,7 @@
 # request-management backend — working rules
 
 This service implements the **CTD Foundation Sprint** specification. Start at
-[`docs/ctd-foundation-spec.md`](./docs/ctd-foundation-spec.md); the requirement
+[`docs/spec/ctd-foundation-spec.md`](./docs/spec/ctd-foundation-spec.md); the requirement
 codes it defines (`AUTH-01`, `SCOPE-03`, `REQ-02`, …) are referenced throughout
 the code and in test names.
 
@@ -11,7 +11,7 @@ the code and in test names.
 
 There is deliberately **no progress file**. What was built is established by running
 `yarn spec:check`, which reports every difference between the source specification and
-this repository and writes [`docs/spec-coverage.md`](./docs/spec-coverage.md). A
+this repository and writes [`docs/spec/spec-coverage.md`](./docs/spec/spec-coverage.md). A
 hand-maintained checklist is a claim; generated output is evidence.
 
 How to work a plan and report a checklist is in `~/.claude/AGENTS.md` and is not
@@ -178,14 +178,14 @@ that hands one account a company list it has no roles in.
 |---|---|
 | Shared guards, error catalog, pagination, scope maths | `libs/share/src/` |
 | The permission catalog (declared in code) | `libs/share/src/policy/permissions.ts` |
-| How a new permission is named and split out | `docs/permission-taxonomy.md` |
+| How a new permission is named and split out | `docs/access/permission-taxonomy.md` |
 | One Prisma schema for every service | `libs/prisma/schema.prisma` |
 | Identity, org, roles, policy, audit | `services/user-service/src/` |
 | Request, approval, SLA, notification, CRM | `services/core-service/src/` |
 | The outward-facing API (machines, MCP) | `services/external-service/src/` |
 | เลขรันทุกชนิดเอกสาร (`run_number_*` เป็นของที่นี่เท่านั้น) | `services/run-number-service/src/` |
 | What external-service may import from core | `services/core-service/src/index.ts` |
-| Design reasoning too long for a comment | `docs/<topic>.md`, one file per topic |
+| Design reasoning too long for a comment | `docs/<category>/<topic>.md`, one file per topic — categories in `docs/README.md` |
 
 Data access goes through repositories extending `BaseRepository`, provided by
 the feature module that owns them — never `PrismaService` directly from a
@@ -238,12 +238,12 @@ in `20261117100000_user_company_org_unit` copy it across until they move).
 
 ## หน้าจอ: อ่าน §16 ก่อนเขียนเสมอ
 
-**ทุกหน้าจอต้องอ้าง `docs/ctd-foundation-spec.md` §16** ซึ่งระบุเมนู คอลัมน์
+**ทุกหน้าจอต้องอ้าง `docs/spec/ctd-foundation-spec.md` §16** ซึ่งระบุเมนู คอลัมน์
 ตาราง ป้ายสถานะ และข้อความจริงของทั้ง 8 หน้า อย่าออกแบบหน้าจอจาก requirement
 text — §16 มีของจริงอยู่แล้ว
 
 **ตรวจความครบของเอกสารด้วยการนับหัวข้อ ไม่ใช่ไล่รหัส** — สารบัญต้นฉบับมี 16
-หัวข้อ `grep -c '^## ' docs/ctd-foundation-spec.md` ต้องได้ 16 การ audit ที่ไล่
+หัวข้อ `grep -c '^## ' docs/spec/ctd-foundation-spec.md` ต้องได้ 16 การ audit ที่ไล่
 เฉพาะรหัส requirement มองไม่เห็น §16 เพราะ mockup ไม่มีรหัส และนั่นคือเหตุผลที่
 มันหายไปโดยไม่มีใครจับได้หลายรอบ
 
@@ -393,7 +393,7 @@ the Prisma failure went unnoticed.
    in `integration-presets.ts` that ticks existing scopes, not a new right.
 2. Filter every read through the module's rule in `libs/share/src/access/` —
    a new module states its owner columns once in `visibleOwnedWhere` (see
-   `docs/system-plane.md`).
+   `docs/architecture/system-plane.md`).
 3. If it changes state, make it transactional and accept `Idempotency-Key`.
 4. Write the audit entry inside the same transaction as the change.
 5. Add a test named for the requirement code, plus a negative case for a user
@@ -450,7 +450,7 @@ a company's intake channel, under their own scope `integration.request.intake`,
 which cannot reach an `X-Acting-User` route). The LINE webhook
 `request/intake/line/:companyCode` is the one `@Public()` business route on
 this service: LINE cannot carry our key, so LINE's signature over the raw body
-is checked instead (docs/customer-intake.md). There is nobody at the other
+is checked instead (docs/features/customer-intake.md). There is nobody at the other
 end of those — a customer's web form, a workflow engine, another module. Adding
 a fifth is a decision to state out loud here, not a default and not a paragraph
 in the controller.
@@ -532,7 +532,7 @@ another company's id answers 404, a finished one 409. The leads it finds arrive
 through `crm/leads/intake` with `intake_data.agent_record_id`, not through this route.
 Closing a `lead.write_proposal` record makes CTD fetch its `proposal_url` — only from the
 connection's own host, after commit — into a `kind=proposal` Lead file (9 Nov 2026,
-`docs/lead-proposal.md`).
+`docs/features/lead-proposal.md`).
 An eleventh is again a decision to state here.
 
 **The eleventh: `crm/ai` sales — `leads/:id/emails`, `emails/:id`,
@@ -559,7 +559,7 @@ for the product, the quantity and the answers to that product's own questions
 asks for what is missing in the same thread — to whoever wrote that message, never an address the
 caller names. A product with no bundle or no standard price is not quoted and not asked about: the
 Lead's owner is told to go to Pricing or Pre-Sales.
-`docs/sales-email-flow.md`. A twelfth is again a decision to state here.
+`docs/features/sales-email-flow.md`. A twelfth is again a decision to state here.
 
 **The twelfth: every GET in the company's name (12 Nov 2026, user decision).** A key
 bound to a company, whose integration has `app` mode on (or has no integration), may call
@@ -673,7 +673,7 @@ methods with Prisma writes, audit rows, timeline events and unit tests.
 `grep -rn NotImplementedException services/ libs/` returns nothing;
 `services/core-service/src/common/not-implemented.ts` is declared and imported
 nowhere. The lifecycle and what is genuinely still absent are in
-[`docs/crm-flow.md`](./docs/crm-flow.md).
+[`docs/features/crm-flow.md`](./docs/features/crm-flow.md).
 
 The domain rules most at risk of drifting are written and unit-tested:
 
