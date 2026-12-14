@@ -4,16 +4,11 @@ import { Permission } from './permissions';
 /**
  * Permissions a configuration role must never also hold (§5.4, guardrail 1).
  *
- * Approving is deciding on the business; reading margin is seeing the
- * commercial position. Someone who can rewrite the approval matrix and the
- * role table must not also be able to approve under it — otherwise a single
- * account can grant itself authority and then exercise it, and the audit trail
- * records both steps as legitimate.
+ * `approval.decide` left this list on 30 พ.ย. 2569 (user decision): every
+ * `employee` holds it, so an admin could not also be an employee. Approvals an
+ * admin makes still land in the audit log.
  */
-const FORBIDDEN_WITH_ADMIN: readonly Permission[] = [
-  'approval.decide',
-  'request.sensitive.read',
-];
+const FORBIDDEN_WITH_ADMIN: readonly Permission[] = ['request.sensitive.read'];
 
 function isAdminPermission(permission: string): boolean {
   return permission.startsWith('admin.');

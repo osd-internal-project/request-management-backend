@@ -12,7 +12,14 @@ import { join } from 'node:path';
  * written, whether or not anyone remembers to test it.
  *
  * It reads source rather than Nest metadata deliberately — no database, no
- * module wiring, and it covers both services from one place.
+ * module wiring, and it covers every service from one place.
+ *
+ * `@ActingPermissions` is **not** in `GUARD` below, and must not be added.
+ * It declares what the person an integration acts for may do — a second gate
+ * *behind* the first, never a substitute for it. Counting it as a guard would
+ * let a route on the external port declare only the human's permission and
+ * pass this check while the machine's gate was missing, which is the one
+ * mistake on that surface that matters most.
  */
 const SERVICES = join(__dirname, '..', '..', '..', '..', 'services');
 
@@ -20,7 +27,7 @@ const ROUTE = /@(Get|Post|Patch|Put|Delete)\(/g;
 // `AnyPermission` counts: it declares access just as explicitly as the rest.
 // Leaving it out silently reclassified two guarded routes as open the day it
 // was introduced — which is precisely what this file exists to catch.
-const GUARD = /@(Permissions|AnyPermission|Public|Authenticated)\(/g;
+const GUARD = /@(Permissions|AnyPermission|SystemPermissions|AnySystemPermission|Public|Authenticated)\(/g;
 
 /**
  * Source with comments removed.
@@ -64,7 +71,7 @@ function hasClassLevelGuard(source: string): boolean {
   const firstRoute = source.search(/@(Get|Post|Patch|Put|Delete)\(/);
   if (firstRoute === -1) return false;
 
-  return /@(Permissions|AnyPermission|Public|Authenticated)\(/.test(
+  return /@(Permissions|AnyPermission|SystemPermissions|AnySystemPermission|Public|Authenticated)\(/.test(
     source.slice(0, firstRoute),
   );
 }
@@ -121,7 +128,7 @@ describe('ROLE-01 — no endpoint is open by default', () => {
     },
   );
 
-  it('leaves nothing unguarded across either service', () => {
+  it('leaves nothing unguarded across any service', () => {
     const unguarded = controllers.filter(
       (c) => !c.guardedAtClassLevel && c.guards < c.routes,
     );
@@ -133,11 +140,24 @@ describe('ROLE-01 — no endpoint is open by default', () => {
     The class-level shortcut is only safe while it is rare and deliberate.
     Named here so that a controller acquiring one is a visible edit rather
     than a quiet way past the check above.
+
+    Only `mcp.controller.ts` (one route; its `@AnyPermission` sits on the
+    class because the tool name is in the body rather than the path).
+    `request.controller.ts` left this list on 22 Oct 2026: its key scope now
+    follows each route's acting permission (`integration.request.read` …).
+
+    The generated CRM controllers are deliberately *not* here: their routes
+    differ in whether they read or write, so each declares its own gate.
   */
   it('names every controller relying on a class-level guard', () => {
     expect(
-      controllers.filter((c) => c.guardedAtClassLevel).map((c) => c.file),
-    ).toEqual(['core-service/src/external/external.controller.ts']);
+      controllers
+        .filter((c) => c.guardedAtClassLevel)
+        .map((c) => c.file)
+        .sort(),
+    ).toEqual([
+      'external-service/src/mcp/mcp.controller.ts',
+    ]);
   });
 });
 

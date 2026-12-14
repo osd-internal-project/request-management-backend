@@ -13,17 +13,45 @@ import {
 } from '@request-management/share';
 import { CoreServiceController } from './core-service.controller';
 import { CoreServiceService } from './core-service.service';
-import { ApprovalsModule } from './approvals/approvals.module';
+import { ApprovalsHttpModule } from './approvals/approvals-http.module';
 import { BiModule } from './bi/bi.module';
+import { LakeModule } from './lake/lake.module';
 import { HealthModule } from './health/health.module';
-import { NotificationsModule } from './notifications/notifications.module';
-import { PrincipalModule } from './principal/principal.module';
-import { ExternalModule } from './external/external.module';
+import { NotificationsHttpModule } from './notifications/notifications-http.module';
+import { PrincipalHttpModule } from './principal/principal-http.module';
 import { RemotePrincipalGuard } from './principal/remote-principal.guard';
 import { EventsModule } from './events/events.module';
-import { CrmModule } from './crm/crm.module';
-import { RequestsModule } from './requests/requests.module';
-import { SlaModule } from './sla/sla.module';
+import { EsignHttpModule } from './esign/esign-http.module';
+import { CrmHttpModule } from './crm/crm-http.module';
+import { AgentRecordsHttpModule } from './agent-records/agent-records-http.module';
+import { IntegrationHttpModule } from './integration/integration-http.module';
+import { ProductsHttpModule } from './products/products-http.module';
+import { RequestsHttpModule } from './requests/requests-http.module';
+import { SlaHttpModule } from './sla/sla-http.module';
+import { PresalesHttpModule } from './presales/presales-http.module';
+import { PmHttpModule } from './pm/pm-http.module';
+import { PricingHttpModule } from './pricing/pricing-http.module';
+import { HrHttpModule } from './hr/hr-http.module';
+import { SupportHttpModule } from './support/support-http.module';
+import { WebhookHttpModule } from './webhook/webhook-http.module';
+import { WorkflowTriggerHttpModule } from './workflow-trigger/workflow-trigger-http.module';
+import { ProcessLogHttpModule } from './process-log/process-log-http.module';
+import { MailHttpModule } from './mail/mail-http.module';
+import { LineHttpModule } from './line/line-http.module';
+import { LeadFilesHttpModule } from './crm/lead-files-http.module';
+import { AssignmentHttpModule } from './assignment/assignment-http.module';
+import { CareHttpModule } from './care/care-http.module';
+import { DeliveryHttpModule } from './delivery/delivery-http.module';
+import { DisbursementHttpModule } from './disbursement/disbursement-http.module';
+import { CostCentersHttpModule } from './cost-centers/cost-centers-http.module';
+import { KbModule } from './kb/kb.module';
+import { MacomHttpModule } from './macom/macom-http.module';
+import { SmartHttpModule } from './smart/smart-http.module';
+import { ContactPreferencesHttpModule } from './contact-preferences/contact-preferences-http.module';
+import { LlmHttpModule } from './llm/llm-http.module';
+import { ChatWidgetHttpModule } from './chat-widget/chat-widget-http.module';
+import { SoftphoneHttpModule } from './softphone/softphone-http.module';
+import { DocumentsHttpModule } from './documents/documents-http.module';
 import { SensitiveReadAuditRecorder } from './policy/sensitive-read.recorder';
 import configs from './configs';
 
@@ -38,6 +66,15 @@ import configs from './configs';
 @Module({
   imports: [
     EventsModule,
+    WebhookHttpModule,
+    // เหตุการณ์ใน CTD → เริ่ม workflow บน OSD Workflow (หน้า admin/workflow-triggers)
+    WorkflowTriggerHttpModule,
+    ProcessLogHttpModule,
+    MailHttpModule,
+    LineHttpModule,
+    LeadFilesHttpModule,
+    // ตารางทีม — ใครได้งานของแต่ละบทบาท (เส้นทาง Lead ถึงบริการ Phase 0)
+    AssignmentHttpModule,
     ConfigModule.forRoot({
       isGlobal: true,
       envFilePath: ['.env'],
@@ -46,15 +83,58 @@ import configs from './configs';
     PrismaModule,
     AuditModule,
     DirectoryModule,
-    PrincipalModule,
+    /*
+      The `*HttpModule`s below carry the controllers; each imports the domain
+      module that carries the providers. That is the whole difference from
+      before, and `src/index.ts` explains why it matters.
+    */
+    PrincipalHttpModule,
     HealthModule,
-    RequestsModule,
-    CrmModule,
-    ApprovalsModule,
-    ExternalModule,
-    SlaModule,
-    NotificationsModule,
+    RequestsHttpModule,
+    CrmHttpModule,
+    // งานของ AI agent ภายนอก (Find leads → Vuvagent)
+    AgentRecordsHttpModule,
+    PresalesHttpModule,
+    // CD-12 Pricing — standard prices, cost and margin
+    PricingHttpModule,
+    // CD-207 — HR's cost rates (part of CD-17).
+    HrHttpModule,
+    // CD-21 Service & Support
+    SupportHttpModule,
+    // CD-23 AI CARE
+    CareHttpModule,
+    // CD-20 Delivery
+    DeliveryHttpModule,
+    // การเบิก — advances and petty cash (docs/features/disbursement.md)
+    DisbursementHttpModule,
+    CostCentersHttpModule,
+    // CD-22 KBMS
+    KbModule,
+    // CD-15 MACOM
+    MacomHttpModule,
+    // CD-16 AI SMART
+    SmartHttpModule,
+    // CD-291 — the do-not-contact register (AI SMART + AI CARE)
+    ContactPreferencesHttpModule,
+    // CD-24 — the LLM Gateway
+    LlmHttpModule,
+    // the ผู้ช่วย AI panel's LibreChat widget host, per company
+    ChatWidgetHttpModule,
+    // D-Callcenter softphone: per-user SIP lines + call log after hang-up
+    SoftphoneHttpModule,
+    // Company documents in settings (7 Oct 2026)
+    DocumentsHttpModule,
+    // CD-18 PM — projects opened from signed contracts
+    PmHttpModule,
+    // CD-14 — the central signing service (screens + the public signing link)
+    EsignHttpModule,
+    IntegrationHttpModule,
+    ProductsHttpModule,
+    ApprovalsHttpModule,
+    SlaHttpModule,
+    NotificationsHttpModule,
     BiModule,
+    LakeModule,
   ],
   controllers: [CoreServiceController],
   providers: [

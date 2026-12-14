@@ -58,6 +58,9 @@ function decidingCase(overrides: Record<string, unknown> = {}) {
       assigneeUserId: null,
       requesterOrgUnitId: RND,
       receiverOrgUnitId: null,
+      typeCode: 'DSC',
+      requestNo: 'OSD-DSC-202609-0001',
+      status: 'pending_approval',
     },
     ...overrides,
   };
@@ -66,13 +69,19 @@ function decidingCase(overrides: Record<string, unknown> = {}) {
 /** The service with only the collaborators a decision reaches. */
 function serviceWith(found: Record<string, unknown> | null = decidingCase()) {
   const stepUpdates: Record<string, unknown>[] = [];
+  const emitted: { name: string; payload: Record<string, unknown> }[] = [];
 
   const prisma = {
     approvalCase: {
       findUnique: jest.fn(() => Promise.resolve(found)),
-      update: jest.fn(() =>
-        Promise.resolve({ id: 'case-1', status: 'approved' }),
+      updateMany: jest.fn(() => Promise.resolve({ count: 1 })),
+      findUniqueOrThrow: jest.fn(() =>
+        Promise.resolve({ id: 'case-1', status: 'approved', steps: [] }),
       ),
+    },
+    approvalVote: {
+      create: jest.fn(() => Promise.resolve({})),
+      count: jest.fn(() => Promise.resolve(0)),
     },
     approvalStep: {
       update: jest.fn(({ data }: { data: Record<string, unknown> }) => {
@@ -80,7 +89,14 @@ function serviceWith(found: Record<string, unknown> | null = decidingCase()) {
         return Promise.resolve({ id: 'step-1', ...data });
       }),
     },
-    request: { update: jest.fn(() => Promise.resolve({})) },
+    request: {
+      update: jest.fn(() => Promise.resolve({})),
+      // `settleWorkClock` reads where the decision left the request.
+      findUniqueOrThrow: jest.fn(() =>
+        Promise.resolve({ status: 'in_progress' }),
+      ),
+    },
+    $queryRaw: jest.fn(() => Promise.resolve([])),
     requestEvent: {
       create: jest.fn(() => Promise.resolve({})),
       findFirst: jest.fn(() => Promise.resolve(null)),
@@ -94,17 +110,87 @@ function serviceWith(found: Record<string, unknown> | null = decidingCase()) {
     {} as never, // access
     {} as never, // context
     { decisionMade: jest.fn(() => Promise.resolve()) } as never,
-    { publish: jest.fn(() => Promise.resolve()) } as never,
+    {
+      emit: jest.fn((event: (typeof emitted)[number]) => {
+        emitted.push(event);
+        return Promise.resolve();
+      }),
+    } as never,
     { record: jest.fn(() => Promise.resolve()) } as never,
     {
       execute: jest.fn((work: (client: unknown) => Promise<unknown>) =>
         work(prisma),
       ),
     } as never,
+    {} as never, // flows,
+    {
+      stop: jest.fn(() => Promise.resolve()),
+      resume: jest.fn(() => Promise.resolve()),
+      pause: jest.fn(() => Promise.resolve()),
+      dueAfter: jest.fn(() => Promise.resolve(null)),
+    } as never, // sla
   );
 
-  return { service, stepUpdates };
+  return { service, stepUpdates, emitted };
 }
+
+/**
+ * The outcome leaves the approval engine as a domain event once the decision
+ * has committed — CD-76 ใบเสนอราคา waits on it instead of reading cases.
+ */
+describe('the outcome of a finished case is announced', () => {
+  const named = principal(NAMED);
+
+  it('emits request.approved when the last step approves', async () => {
+    const { service, emitted } = serviceWith();
+
+    await service.decide('case-1', { decision: 'approve', note: 'ok' }, named);
+
+    expect(emitted).toEqual([
+      {
+        name: 'request.approved',
+        payload: {
+          company_id: OSD,
+          request_id: 'req-1',
+          request_no: 'OSD-DSC-202609-0001',
+          type_code: 'DSC',
+          requester_id: 'user-requester',
+        },
+      },
+    ]);
+  });
+
+  it('emits request.rejected on a rejection', async () => {
+    const { service, emitted } = serviceWith();
+
+    await service.decide('case-1', { decision: 'reject', note: 'no' }, named);
+
+    expect(emitted.map((event) => event.name)).toEqual(['request.rejected']);
+  });
+
+  it('emits nothing for a send-back — the work goes back, nothing is decided', async () => {
+    const { service, emitted } = serviceWith();
+
+    await service.decide('case-1', { decision: 'return', note: 'fix' }, named);
+
+    expect(emitted).toEqual([]);
+  });
+
+  it('CD-80: a pre-work approval is announced as pre_approved — never as request.approved', async () => {
+    const { service, emitted } = serviceWith(
+      decidingCase({ subjectType: 'request:DSC:pre' }),
+    );
+
+    await service.decide('case-1', { decision: 'approve', note: 'ok' }, named);
+
+    // It only hands the ticket on — the work is not done, so not
+    // `request.approved` — but a quotation waiting on the discount decision
+    // must hear it.
+    expect(emitted.map((event) => event.name)).toEqual([
+      'request.pre_approved',
+    ]);
+  });
+});
 
 async function refused(work: Promise<unknown>): Promise<AppError> {
   try {
@@ -144,6 +230,7 @@ describe('a scope grant carrying approval.decide', () => {
           assigneeUserId: null,
           requesterOrgUnitId: SALE,
           receiverOrgUnitId: null,
+          status: 'pending_approval',
         },
       }),
     );

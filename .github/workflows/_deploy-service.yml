@@ -56,8 +56,9 @@ concurrency:
 
 jobs:
   deploy:
-    runs-on: [self-hosted, k8s]
-    environment: ${{ inputs.deploy_env == 'sit' && 'SIT' || inputs.deploy_env == 'uat' && 'UAT' || inputs.deploy_env == 'prod' && 'PROD' || 'SIT' }}
+    # uat runs on the runner of the UAT cluster (kube-osd-uat); other envs keep the existing runner
+    runs-on: ${{ inputs.deploy_env == 'uat' && fromJSON('["self-hosted", "Linux", "X64", "kube-osd-uat"]') || fromJSON('["self-hosted", "k8s"]') }}
+    environment: ${{ inputs.deploy_env == 'uat' && 'uat-osd' || inputs.deploy_env == 'sit' && 'SIT' || inputs.deploy_env == 'prod' && 'PROD' || 'SIT' }}
 
     steps:
       - name: Checkout Repository
@@ -70,7 +71,8 @@ jobs:
           CHART="${{ inputs.chart_dir }}"
           REL=$(grep '^name:' ${CHART}/Chart.yaml | awk '{print $2}')
           APP=$(grep '^appName:' ${CHART}/values.yaml | awk '{print $2}')
-          NS="${{ inputs.namespace_prefix }}-${{ inputs.deploy_env }}"
+          # uat lives in its own cluster under the bare prefix (no -uat suffix)
+          if [ "${{ inputs.deploy_env }}" = "uat" ]; then NS="${{ inputs.namespace_prefix }}"; else NS="${{ inputs.namespace_prefix }}-${{ inputs.deploy_env }}"; fi
           [ -n "${REL}" ] || { echo "::error::no name: in ${CHART}/Chart.yaml"; exit 1; }
           [ -n "${APP}" ] || { echo "::error::no appName: in ${CHART}/values.yaml"; exit 1; }
           echo "release=${REL}" >> "$GITHUB_OUTPUT"

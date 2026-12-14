@@ -155,17 +155,28 @@ describe('authority matches the handler, role by role', () => {
     );
   });
 
+  it('lets the requester close a completed result that needed no approval', () => {
+    const completed = request({ status: 'completed' });
+
+    expect(names(availableActions(completed, actor(REQUESTER)))).toContain(
+      'close',
+    );
+    expect(names(availableActions(completed, actor(RECEIVER)))).not.toContain(
+      'close',
+    );
+  });
+
   /*
-    An approved request is finished being worked on but is not closed, so it
-    is still cancellable per the transition table — while `complete`, `hold`
-    and the rest are gone. The list is the flow's answer, not a fixed menu.
+    An approved request is finished being worked on but is not closed: the
+    requester may still close it, and nothing else moves it — not even cancel
+    (user decision 14 ธ.ค. 2569). The list is the flow's answer, not a fixed menu.
   */
   it('offers only what is still reachable once the result is accepted', () => {
     expect(
       names(
         availableActions(request({ status: 'approved' }), actor(REQUESTER)),
       ),
-    ).toEqual(['cancel', 'close', 'comment', 'create_child']);
+    ).toEqual(['close', 'comment', 'create_child']);
   });
 
   /*

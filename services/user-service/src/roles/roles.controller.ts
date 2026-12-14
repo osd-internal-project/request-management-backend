@@ -21,6 +21,7 @@ import type { Principal } from '@request-management/share';
 import { RolesService } from './roles.service';
 import { KeycloakAdminService } from '../keycloak-admin/keycloak-admin.service';
 import {
+  CreatePermissionOverrideDto,
   CreateRoleDto,
   GrantRoleDto,
   ReplaceKeycloakMappingsDto,
@@ -35,7 +36,7 @@ export class RolesController {
   constructor(
     private readonly rolesService: RolesService,
     /*
-      Read-only use: `listRealmRoles`. The transport stays in the one class
+      Read-only use: `listClientRoles`. The transport stays in the one class
       that owns a Keycloak admin token, and nothing here calls a write.
     */
     private readonly keycloakAdmin: KeycloakAdminService,
@@ -108,9 +109,40 @@ export class RolesController {
     return this.rolesService.grantRole(
       userId,
       dto.role_id,
-      dto.company_id,
+      resolveTargetCompany(principal, dto.company_id),
       principal,
     );
+  }
+
+  /** P7 — per-person GRANT/REVOKE in the active company. */
+  @Get('users/:id/permission-overrides')
+  @Permissions('admin.role.manage')
+  listOverrides(
+    @Param('id') userId: string,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.rolesService.listOverrides(userId, principal);
+  }
+
+  @Post('users/:id/permission-overrides')
+  @Permissions('admin.role.manage')
+  createOverride(
+    @Param('id') userId: string,
+    @Body() dto: CreatePermissionOverrideDto,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.rolesService.createOverride(userId, dto, principal);
+  }
+
+  @Delete('users/:id/permission-overrides/:overrideId')
+  @Permissions('admin.role.manage')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  revokeOverride(
+    @Param('id') userId: string,
+    @Param('overrideId') overrideId: string,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.rolesService.revokeOverride(userId, overrideId, principal);
   }
 
   @Delete('users/:id/roles/:roleId')
@@ -151,9 +183,9 @@ export class RolesController {
   }
 
   /**
-   * Re-reads the realm and corrects any mapping whose role has been renamed.
+   * Re-reads the client roles and corrects any mapping whose role has been renamed.
    *
-   * One way. This reads `GET /roles` from the realm and writes only here —
+   * One way. This reads the `request-form` client roles and writes only here —
    * `admin.role.manage` administers this system's roles and must never become
    * a way to administer Keycloak (`AGENTS.md`).
    *
@@ -167,11 +199,11 @@ export class RolesController {
     @CurrentPrincipal() principal: Principal,
     @Query('company_id') companyId?: string,
   ) {
-    const realmRoles = await this.keycloakAdmin.listRealmRoles();
+    const clientRoles = await this.keycloakAdmin.listClientRoles();
 
     return this.rolesService.syncNamesFromKeycloak(
       resolveTargetCompany(principal, companyId),
-      realmRoles,
+      clientRoles,
       principal.userId,
     );
   }

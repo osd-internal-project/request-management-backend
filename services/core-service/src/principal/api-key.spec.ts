@@ -49,6 +49,10 @@ describe('ApiKeyService (AUTH-06)', () => {
   const usable = {
     id: 'k1',
     prefix: KEY.slice(0, 12),
+    name: 'Aiyara chatbot (prod)',
+    companyId: null,
+    sourceCode: null,
+    scopes: [],
     active: true,
     expiresAt: null,
     revokedAt: null,
@@ -67,14 +71,43 @@ describe('ApiKeyService (AUTH-06)', () => {
   it('exchanges a key that never expires', async () => {
     const { service, findByHash } = serviceWith(usable);
 
-    await expect(service.resolve(`Bearer ${KEY}`)).resolves.toBe(TOKEN);
+    await expect(service.resolve(`Bearer ${KEY}`)).resolves.toMatchObject({
+      accessToken: TOKEN,
+    });
     expect(findByHash).toHaveBeenCalledWith(HASH);
+  });
+
+  it('carries the integration policy, and refuses a key whose integration is switched off', async () => {
+    const integration = {
+      id: 'int-1',
+      modes: ['delegated'],
+      allowActingUser: false,
+      keycloakClientIds: ['aiyara-web'],
+    };
+
+    const on = serviceWith({
+      ...usable,
+      integration: { ...integration, active: true },
+    });
+    await expect(on.service.resolve(`Bearer ${KEY}`)).resolves.toMatchObject({
+      key: { integration },
+    });
+
+    const off = serviceWith({
+      ...usable,
+      integration: { ...integration, active: false },
+    });
+    await expect(off.service.resolve(`Bearer ${KEY}`)).rejects.toMatchObject({
+      code: 'UNAUTHORIZED',
+    });
   });
 
   it('accepts the key with no Bearer scheme, as Postman sends it', async () => {
     const { service } = serviceWith(usable);
 
-    await expect(service.resolve(KEY)).resolves.toBe(TOKEN);
+    await expect(service.resolve(KEY)).resolves.toMatchObject({
+      accessToken: TOKEN,
+    });
   });
 
   it.each([
@@ -94,13 +127,36 @@ describe('ApiKeyService (AUTH-06)', () => {
     const ahead = new Date(Date.now() + 86_400_000);
     const { service } = serviceWith({ ...usable, expiresAt: ahead });
 
-    await expect(service.resolve(`Bearer ${KEY}`)).resolves.toBe(TOKEN);
+    await expect(service.resolve(`Bearer ${KEY}`)).resolves.toMatchObject({
+      accessToken: TOKEN,
+    });
   });
 
   it('does not fail the call when the last-used stamp cannot be written', async () => {
     const { service, touch } = serviceWith(usable);
     touch.mockRejectedValue(new Error('write contended'));
 
-    await expect(service.resolve(`Bearer ${KEY}`)).resolves.toBe(TOKEN);
+    await expect(service.resolve(`Bearer ${KEY}`)).resolves.toMatchObject({
+      accessToken: TOKEN,
+    });
+  });
+
+  it('hands back what the key says about itself — company, channel, scopes', async () => {
+    const { service } = serviceWith({
+      ...usable,
+      name: 'เว็บไซต์ osd.co.th',
+      companyId: 'osd',
+      sourceCode: 'website',
+      scopes: ['integration.crm.lead.create'],
+    });
+
+    await expect(service.resolve(`Bearer ${KEY}`)).resolves.toMatchObject({
+      accessToken: TOKEN,
+      key: {
+        companyId: 'osd',
+        sourceCode: 'website',
+        scopes: ['integration.crm.lead.create'],
+      },
+    });
   });
 });

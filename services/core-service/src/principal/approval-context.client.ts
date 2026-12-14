@@ -32,11 +32,9 @@ export class ApprovalContextClient {
     userId: string,
     companyId: string,
   ): Promise<ApprovalContext> {
-    // `userServiceUrl`, not `services.userServiceUrl`: configs/index.ts
-    // declares it at the top level, and the nested key resolved to undefined —
-    // so every deployed environment silently fell back to localhost and the
-    // approval chain could not be resolved while the pod still reported
-    // healthy. One place holds the default; there is no second literal here.
+    // `userServiceUrl`, not `services.userServiceUrl`: the key is flat in
+    // configs/index.ts. Reading the nested name always missed and fell back to
+    // localhost, which resolves to this container rather than user-service.
     const base = this.config.get<string>('userServiceUrl')!;
 
     const url =

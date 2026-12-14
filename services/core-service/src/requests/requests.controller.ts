@@ -10,18 +10,32 @@ import {
   Patch,
   Post,
   Query,
+  StreamableFile,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiConsumes,
+  ApiQuery,
+  ApiTags,
+} from '@nestjs/swagger';
 import {
   CurrentPrincipal,
   Permissions,
   SensitiveResource,
-  ServiceAccountOnly,
 } from '@request-management/share';
 import type { Principal } from '@request-management/share';
 import { RequestsService } from './requests.service';
+import { AttachmentsService } from './attachments.service';
 import { BottleneckService } from '../reports/bottleneck.service';
-import { BottleneckQueryDto } from '../reports/dto/report.dto';
+import {
+  BottleneckQueryDto,
+  SlaComplianceQueryDto,
+} from '../reports/dto/report.dto';
+import { SlaComplianceService } from '../reports/sla-compliance.service';
 import {
   CancelRequestDto,
   CreateRequestDto,
@@ -31,14 +45,21 @@ import {
   ResumeRequestDto,
   ReturnRequestDto,
   UpdateRequestDto,
-  AddAttachmentDto,
-  CreateIntegrationRequestDto,
+  UploadAttachmentDto,
   AddCommentDto,
   CloseRequestDto,
   CompleteRequestDto,
   CreateRequestTypeDto,
   UpdateRequestTypeDto,
+  AdvanceRequestDto,
+  StepFormDto,
+  ReceiverFormDto,
+  PublishFlowDto,
 } from './dto/request.dto';
+import { RequestFlowAdminService } from './request-flow-admin.service';
+
+/** REQ-03 — per-file cap, enforced by multer before the bytes reach memory. */
+const MAX_ATTACHMENT_BYTES = 104_857_600;
 
 /**
  * §11.4 group C — Platform Request (S3).
@@ -54,13 +75,23 @@ export class RequestsController {
   constructor(
     private readonly requests: RequestsService,
     private readonly bottleneck: BottleneckService,
+    private readonly slaCompliance: SlaComplianceService,
+    private readonly attachments: AttachmentsService,
   ) {}
 
   /** REQ-01: types are configuration — the form comes from `formSchema`. */
   @Get('request-types')
   @Permissions('request.create')
-  listTypes(@CurrentPrincipal() principal: Principal) {
-    return this.requests.listTypes(principal);
+  @ApiQuery({
+    name: 'parent',
+    required: false,
+    description: 'Parent request id',
+  })
+  listTypes(
+    @CurrentPrincipal() principal: Principal,
+    @Query('parent') parentRequestId?: string,
+  ) {
+    return this.requests.listTypes(principal, parentRequestId);
   }
 
   @Post('requests')
@@ -82,22 +113,65 @@ export class RequestsController {
     return this.requests.update(id, dto, principal);
   }
 
-  /**
-   * REQ-03 — records a document against the request.
-   *
-   * Metadata only: open question G has not named an object store, so no bytes
-   * are accepted and there is deliberately **no download route**. The row is
-   * still what lets `assertSubmittable` count required documents, without
-   * which a type that demands one could never be submitted.
-   */
-  @Post('requests/:id/attachments')
-  @Permissions('request.create')
-  addAttachment(
+  /** The other side has seen the edits made after the request was sent. */
+  @Post('requests/:id/edits/ack')
+  @Permissions('request.read')
+  acknowledgeEdits(
     @Param('id') id: string,
-    @Body() dto: AddAttachmentDto,
     @CurrentPrincipal() principal: Principal,
   ) {
-    return this.requests.addAttachment(id, dto, principal);
+    return this.requests.acknowledgeEdits(id, principal);
+  }
+
+  /** REQ-03 — uploads one document (multipart `file` + optional `doc_code`). */
+  @Post('requests/:id/attachments')
+  @Permissions('request.create')
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: {
+        file: { type: 'string', format: 'binary' },
+        doc_code: { type: 'string' },
+      },
+    },
+  })
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: MAX_ATTACHMENT_BYTES },
+      // Browsers send the filename as raw UTF-8; multer's latin1 default garbles Thai.
+      defParamCharset: 'utf8',
+    }),
+  )
+  addAttachment(
+    @Param('id') id: string,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Body() dto: UploadAttachmentDto,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.attachments.upload(id, file, dto.doc_code, principal);
+  }
+
+  /** REQ-03 — the stored file; visible to whoever may open the request. */
+  @Get('requests/:id/attachments/:attachmentId/file')
+  @Permissions('request.read')
+  async downloadAttachment(
+    @Param('id') id: string,
+    @Param('attachmentId') attachmentId: string,
+    @CurrentPrincipal() principal: Principal,
+  ): Promise<StreamableFile> {
+    const { attachment, stream } = await this.attachments.download(
+      id,
+      attachmentId,
+      principal,
+    );
+
+    return new StreamableFile(stream, {
+      type: attachment.mimeType,
+      length: attachment.sizeBytes,
+      disposition: `attachment; filename*=UTF-8''${encodeURIComponent(attachment.fileName)}`,
+    });
   }
 
   /** REQ-03 — withdraws a document. Soft delete; the row stays for the trail. */
@@ -110,6 +184,54 @@ export class RequestsController {
     @CurrentPrincipal() principal: Principal,
   ) {
     await this.requests.removeAttachment(id, attachmentId, principal);
+  }
+
+  /** A file of the work, by whoever carries it (multipart `file`). */
+  @Post('requests/:id/work-attachments')
+  @Permissions('request.complete')
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: { file: { type: 'string', format: 'binary' } },
+    },
+  })
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: MAX_ATTACHMENT_BYTES },
+      defParamCharset: 'utf8',
+    }),
+  )
+  addWorkAttachment(
+    @Param('id') id: string,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.attachments.uploadWork(id, file, principal);
+  }
+
+  /** Withdraws a work file the caller attached. Soft delete. */
+  @Delete('requests/:id/work-attachments/:attachmentId')
+  @Permissions('request.complete')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async removeWorkAttachment(
+    @Param('id') id: string,
+    @Param('attachmentId') attachmentId: string,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    await this.requests.removeWorkAttachment(id, attachmentId, principal);
+  }
+
+  /** Saves the receiver form without finishing: a draft, or a correction once completed. */
+  @Patch('requests/:id/receiver-form')
+  @Permissions('request.complete')
+  saveReceiverForm(
+    @Param('id') id: string,
+    @Body() dto: ReceiverFormDto,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.requests.saveReceiverForm(id, dto, principal);
   }
 
   /**
@@ -127,9 +249,13 @@ export class RequestsController {
     return this.requests.submit(id, principal, authorization);
   }
 
-  /** REQ-08 — งานค้างของฉัน (§16 หน้าที่ 2). */
+  /**
+   * REQ-08 — งานค้างของฉัน (§16 หน้าที่ 2). Each row is masked by its own
+   * type's rules (CD-127): one list holds many request types.
+   */
   @Get('requests')
   @Permissions('request.read')
+  @SensitiveResource('request:{typeCode}')
   list(
     @CurrentPrincipal() principal: Principal,
     @Query() query: ListRequestsQueryDto,
@@ -137,12 +263,16 @@ export class RequestsController {
     return this.requests.list(principal, query);
   }
 
-  /** Margin is stripped for callers without `request.sensitive.read`. */
+  /**
+   * Fields a masking rule declares for this request's type are stripped for
+   * callers without its permission — the type read off the row, not fixed to
+   * DSC, so a rule an admin adds for another type takes effect here too.
+   */
   @Get('requests/:id')
   @Permissions('request.read')
-  @SensitiveResource('request:DSC')
+  @SensitiveResource('request:{typeCode}')
   findOne(@Param('id') id: string, @CurrentPrincipal() principal: Principal) {
-    return this.requests.findOne(id, principal);
+    return this.requests.detailFor(id, principal);
   }
 
   /** REQ-07 — the append-only timeline behind §16 หน้าที่ 4. */
@@ -242,6 +372,29 @@ export class RequestsController {
     return this.requests.complete(id, principal, authorization, dto);
   }
 
+  /** Moves the work to another step of the type's flow (forward or back). */
+  @Post('requests/:id/advance')
+  @Permissions('request.complete')
+  advance(
+    @Param('id') id: string,
+    @Body() dto: AdvanceRequestDto,
+    @CurrentPrincipal() principal: Principal,
+    @Headers('authorization') authorization: string,
+  ) {
+    return this.requests.advance(id, dto, principal, authorization);
+  }
+
+  /** Saves draft answers to the current step's form. */
+  @Patch('requests/:id/step-form')
+  @Permissions('request.complete')
+  saveStepForm(
+    @Param('id') id: string,
+    @Body() dto: StepFormDto,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.requests.saveStepForm(id, dto, principal);
+  }
+
   /** The requester accepts the result and the ticket ends. */
   @Post('requests/:id/close')
   @Permissions('request.create')
@@ -287,16 +440,14 @@ export class RequestsController {
     return this.bottleneck.report(query, principal);
   }
 
-  /** REQ-10 / AUTH-06: raised by a system, via a service account. */
-  @Post('integrations/requests')
-  @Permissions('integration.request.create')
-  @ServiceAccountOnly()
-  createFromIntegration(
-    @Body() dto: CreateIntegrationRequestDto,
+  /** CD-50 — on-time share by receiving team, type or month; open overdue now. */
+  @Get('reports/sla-compliance')
+  @Permissions('report.request.read')
+  slaComplianceReport(
+    @Query() query: SlaComplianceQueryDto,
     @CurrentPrincipal() principal: Principal,
-    @Headers('authorization') authorization: string,
   ) {
-    return this.requests.createFromIntegration(dto, principal, authorization);
+    return this.slaCompliance.report(query, principal);
   }
 }
 
@@ -305,7 +456,43 @@ export class RequestsController {
 @ApiBearerAuth()
 @Controller('admin/request-types')
 export class RequestTypeAdminController {
-  constructor(private readonly requests: RequestsService) {}
+  constructor(
+    private readonly requests: RequestsService,
+    private readonly flows: RequestFlowAdminService,
+  ) {}
+
+  /** Every published version of the type's step flow, newest first. */
+  @Get(':code/flows')
+  @Permissions('admin.request-type.manage')
+  listFlows(
+    @Param('code') code: string,
+    @CurrentPrincipal() principal: Principal,
+    @Query('company_id') companyId?: string,
+  ) {
+    return this.flows.list(code, principal, companyId);
+  }
+
+  /** A v2 flow drafted from the type's current settings; nothing is written. */
+  @Get(':code/flows/suggested')
+  @Permissions('admin.request-type.manage')
+  suggestedFlow(
+    @Param('code') code: string,
+    @CurrentPrincipal() principal: Principal,
+    @Query('company_id') companyId?: string,
+  ) {
+    return this.flows.suggested(code, principal, companyId);
+  }
+
+  /** Publishes the next flow version; requests already submitted keep theirs. */
+  @Post(':code/flows')
+  @Permissions('admin.request-type.manage')
+  publishFlow(
+    @Param('code') code: string,
+    @Body() dto: PublishFlowDto,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.flows.publish(code, dto, principal);
+  }
 
   /** A1 passes `company_id`; A2 leaves it out and gets the active company. */
   @Get()

@@ -1,6 +1,6 @@
 /**
  * Provision the UAT test accounts — one per role in the §5.2 table — so that
- * `docs/uat-scenarios.md` can actually be run end to end.
+ * `docs/ops/uat-scenarios.md` can actually be run end to end.
  *
  *   UAT_SEED_ALLOW=1 UAT_DEFAULT_PASSWORD=… yarn uat:users
  *
@@ -21,7 +21,7 @@ import { PrismaClient, Prisma } from '@prisma/client';
 import {
   connect,
   ensureKeycloakUser,
-  grantRealmRole,
+  grantClientRole,
   grantSystemRole,
   readKeycloakEnv,
   upsertProfile,
@@ -284,7 +284,7 @@ async function main(): Promise<void> {
       firstName: user.firstName,
       lastName: user.lastName,
     });
-    await grantRealmRole(keycloak, account.id, user.role);
+    await grantClientRole(keycloak, account.id, user.role);
 
     const profileId = await upsertProfile(
       prisma,
@@ -301,6 +301,10 @@ async function main(): Promise<void> {
       company.id,
     );
     await grantSystemRole(prisma, profileId, company.id, user.role);
+    // CRM left `employee` for `crm_general` (30 พ.ย. 2569); UAT people keep what they had.
+    if (user.role === 'employee') {
+      await grantSystemRole(prisma, profileId, company.id, 'crm_general');
+    }
 
     profileIds.set(user.username, profileId);
     if (account.created) created += 1;

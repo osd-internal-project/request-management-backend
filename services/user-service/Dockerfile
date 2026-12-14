@@ -10,6 +10,8 @@ COPY libs/prisma/package.json ./libs/prisma/
 COPY libs/share/package.json ./libs/share/
 COPY services/user-service/package.json ./services/user-service/
 COPY services/core-service/package.json ./services/core-service/
+COPY services/run-number-service/package.json ./services/run-number-service/
+COPY services/external-service/package.json ./services/external-service/
 COPY libs/prisma/schema.prisma ./libs/prisma/
 RUN yarn install --frozen-lockfile
 
@@ -30,6 +32,8 @@ COPY package.json yarn.lock ./
 COPY libs/share/package.json ./libs/share/
 COPY services/user-service/package.json ./services/user-service/
 COPY services/core-service/package.json ./services/core-service/
+COPY services/run-number-service/package.json ./services/run-number-service/
+COPY services/external-service/package.json ./services/external-service/
 # The whole prisma dir, not just the schema: the chart's pre-upgrade hook runs
 # `npx prisma migrate deploy` from this image and needs libs/prisma/migrations.
 COPY libs/prisma ./libs/prisma

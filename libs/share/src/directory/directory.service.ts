@@ -17,6 +17,14 @@ export interface DirectoryEntry {
   readonly email: string | null;
   /** The HR job title, free text. Empty for anyone imported without one. */
   readonly position: string | null;
+  /** HR's staff number, e.g. `EMP-094`. Format varies; see the schema. */
+  readonly employeeId: string | null;
+  /** Desk extension. Shared by several people in 14 known cases. */
+  readonly extension: string | null;
+  /** Start date. Only the date part means anything. */
+  readonly startWork: Date | null;
+  /** Contact number exactly as the previous system recorded it. */
+  readonly phone: string | null;
   /** Null while the person sits in the `รอจัดสังกัด` queue (AUTH-04). */
   readonly orgUnitId: string | null;
   readonly orgUnitName: string | null;
@@ -67,7 +75,11 @@ export class DirectoryService {
       this.directory.countWhere(where),
     ]);
 
-    return paginated(rows.map(toEntry), query, total);
+    return paginated(
+      rows.map((row) => toEntry(row, subject.activeCompanyId)),
+      query,
+      total,
+    );
   }
 
   /**
@@ -85,12 +97,15 @@ export class DirectoryService {
     const scoped = visibleUsersWhere(subject) as Prisma.UserWhereInput;
     const narrowing: Prisma.UserWhereInput[] = [{ status: 'ACTIVE' }];
 
+    const companyId = subject.activeCompanyId;
     if (query.org_unit_id) {
-      narrowing.push({ orgUnitId: query.org_unit_id });
+      narrowing.push({ companies: { some: { companyId, orgUnitId: query.org_unit_id } } });
     }
 
     if (query.orgUnitIds) {
-      narrowing.push({ orgUnitId: { in: [...query.orgUnitIds] } });
+      narrowing.push({
+        companies: { some: { companyId, orgUnitId: { in: [...query.orgUnitIds] } } },
+      });
     }
 
     const term = query.q?.trim();
@@ -109,14 +124,19 @@ export class DirectoryService {
   }
 }
 
-function toEntry(row: DirectoryRow): DirectoryEntry {
+function toEntry(row: DirectoryRow, companyId: string): DirectoryEntry {
+  const placement = row.companies.find((m) => m.companyId === companyId);
   return {
     id: row.id,
     displayName: row.displayName,
     username: row.username,
     email: row.email,
     position: row.position,
-    orgUnitId: row.orgUnitId,
-    orgUnitName: row.orgUnit?.name ?? null,
+    employeeId: row.employeeId,
+    extension: row.extension,
+    startWork: row.startWork,
+    phone: row.phone,
+    orgUnitId: placement?.orgUnitId ?? null,
+    orgUnitName: placement?.orgUnit?.name ?? null,
   };
 }

@@ -1,0 +1,2731 @@
+{
+  "info": {
+    "name": "Request Form — Petty Cash (FI05)",
+    "description": "เดินคำขอ **เงินทดรองจ่าย (`FI05`)** ตั้งแต่เปิดจนปิด ผ่าน External API ชุดเดิม 8 ตัว — ไม่มี endpoint ใหม่.\n\nทำไมต้องมี collection แยกจาก `Request-Form-External-API`: คนละเส้นทาง. `PS01` ไม่มีชั้นอนุมัติเลย ส่วน `FI05` มี ladder **ก่อนเริ่มงาน** (`request:FI05:pre`) หัวหน้าผู้ขออนุมัติหนึ่งชั้น สองใบนี้จึงคืนสถานะต่างกันในทุกจุดที่สำคัญ และ assertion ในนี้คือสิ่งที่พิสูจน์ว่า config ถูกเผยแพร่จริง.\n\n## ก่อนเริ่ม\n\n1. รัน `yarn petty:seed` ในโปรเจกต์ backend เพื่อสร้าง type `FI05` และเผยแพร่ matrix\n2. import `Request-Form-PettyCash-Local.postman_environment.json` ที่อยู่ข้างไฟล์นี้ แล้วเลือกใช้\n3. เติม `client_secret`, `requester_email`, `head_email`, `ap_email`\n   - `head_email` ต้องเป็นหัวหน้าของ `requester_email` ในผังองค์กร มิฉะนั้นคิว `view=approver` จะว่าง\n   - `ap_email` ต้องอยู่ในแผนก `FAC` มิฉะนั้นจะไม่ถูกเสนอเป็น `receiver_candidates`\n   - ทั้งสามคนต้องเคย login ผ่านหน้าเว็บอย่างน้อยหนึ่งครั้ง — role อ่านจาก cache ตอน login ล่าสุด\n4. รันโฟลเดอร์ 0 → 1 → 2 → 3 → 4 ตามลำดับ ตัวแปรส่งต่อกันเอง\n\n## ลำดับตาม use case\n\n| โฟลเดอร์ | หน้าจอใน `source/petty cash flow ui /` | สถานะปลายทาง |\n|---|---|---|\n| 1. ผู้ขอเปิดคำขอ | `1_สร้างรายการ.png` | `pending_approval` |\n| 2. หัวหน้าผู้ขออนุมัติ | `2_รออนุมัติหัวหน้างาน.png`, `3_อนุมัติแล้ว.png` | `submitted` |\n| 3. บัญชี AP รับเรื่องและตรวจสอบ | `4_บัญชีตรวจสอบ_รออนุมัติผ่านLINE.png` | `in_progress` → `approved` |\n| 4. ผู้ขอปิดเรื่อง | `5`–`7` (อยู่ในระบบบัญชี) | `closed` |\n| 5. เส้นทางอื่น | — | ไม่เรียง ใช้เป็นตัวอย่าง |\n\n## สิ่งที่ยังไม่ได้ทำในนี้\n\nหน้าจอที่ 4 มีอนุมัติจ่ายโดยผู้บริหารผ่าน LINE ซึ่งเป็น ladder **หลังทำงาน** — ยังไม่ถูกเผยแพร่ ผลคือ `complete` ลงที่ `approved` ตรง ๆ. วันที่มีคนเผยแพร่ matrix `request:FI05` ผลลัพธ์ของ 3.5 จะกลายเป็น `pending_approval` และ action `approve`/`reject` จะโผล่มาเองโดยไม่ต้องแก้ทั้ง API และ collection นี้ — แก้แค่ assertion ของ 3.5.\n\nการแนบไฟล์ไม่มีใน External API — `เอกสารประกอบ` บนหน้าจอที่ 1 จึงไม่บังคับใน `FI05` (`required_docs` ว่าง) มิฉะนั้นคำขอที่เปิดผ่าน API นี้จะยื่นไม่ผ่านตลอดกาล.\n\n## ขั้นที่ระบบนี้ยังไม่มี\n\nหน้าจอใน `source/petty cash flow ui /` มี 7 ขั้น แต่ระบบคำขอครอบคลุมแค่ 1–4 และ 7\n\n| ขั้น | สถานะในระบบ |\n|---|---|\n| 4b ผู้บริหารอนุมัติผ่าน LINE | **ยังไม่มี** — เป็น ladder *หลังทำงาน* (`request:FI05`) ที่ตั้งใจยังไม่ publish จึงทำให้ `complete` ลงที่ `approved` ตรง ๆ วันที่มีคน publish ผลของ 3.5 จะกลายเป็น `pending_approval` เอง แก้แค่ assertion ข้อนั้น |\n| 5 รับเงินทดรอง | **ยังไม่มี** — การจ่าย/โอนเงินอยู่ในระบบบัญชี ไม่มี action รองรับที่นี่ |\n| 6 เคลียร์ค่าใช้จ่าย | **ยังไม่มี** — ฟอร์มเก็บ `clear_by` (กำหนดส่งเคลียร์) ไว้แล้ว แต่ตัวการเคลียร์ยังไม่มี action, ไม่มีฟอร์มผู้รับ และไม่มีข้อตกลงเรื่องคำขอลูก |\n\nทั้งสามขั้นถูกยุบรวมเป็น `close` ที่ 4.2 — เขียนไว้ตรงนี้เพราะการเงียบไว้จะอ่านเหมือนว่าครอบคลุมแล้ว",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "access_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "type_code",
+      "value": "FI05",
+      "type": "string"
+    },
+    {
+      "key": "request_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "request_no",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "child_request_no",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "receiver_user_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "alt_a",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "alt_a_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "alt_b",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "alt_b_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "alt_c",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "alt_c_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "alt_d",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "alt_d_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "alt_e",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "alt_e_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "alt_f",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "alt_f_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "alt_f_child",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "alt_f_child_id",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Setup",
+      "description": "Get the integration's own token. Everything after this runs as a **person** via `X-Acting-User`; this token only proves the calling *system*.",
+      "item": [
+        {
+          "name": "0.1 Get service-account token",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "client_credentials"
+                },
+                {
+                  "key": "client_id",
+                  "value": "{{client_id}}"
+                },
+                {
+                  "key": "client_secret",
+                  "value": "{{client_secret}}"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{keycloak_url}}/realms/{{realm}}/protocol/openid-connect/token",
+              "host": [
+                "{{keycloak_url}}"
+              ],
+              "path": [
+                "realms",
+                "{{realm}}",
+                "protocol",
+                "openid-connect",
+                "token"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "description": "The service account needs `integration.request.create` and nothing else — never `admin.*`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 200\", function () { pm.response.to.have.status(200); });",
+                  "",
+                  "pm.test(\"returns an access token\", function () {",
+                  "    pm.expect(pm.response.json().access_token).to.be.a(\"string\");",
+                  "});",
+                  "",
+                  "pm.collectionVariables.set('access_token', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "1. ผู้ขอเปิดคำขอเงินทดรอง",
+      "description": "หน้าจอที่ 1 ของ flow — `1_สร้างรายการ.png`.\n\nใครก็เปิดได้: `FI05` ไม่มีแถวใน `RequestTypeOrgUnit` ซึ่งแปลว่าทุกหน่วยงาน ไม่ใช่ไม่มีหน่วยงานไหนเลย.",
+      "item": [
+        {
+          "name": "1.1 ค้นประเภทคำขอที่เปิดได้",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Acting-User",
+                "value": "{{requester_email}}",
+                "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{company_id}}",
+                "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/external/request-types?q=เงินทดรอง",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "external",
+                "request-types"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "เงินทดรอง",
+                  "description": "matches code or name"
+                },
+                {
+                  "key": "department",
+                  "value": "",
+                  "description": "org unit id of the receiving team",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Step 1 — ผู้ขอบอกว่าอยากเบิกเงินทดรอง แล้ว bot ค้นประเภทให้.\n\nรายการนี้ถูกกรองมาแล้วตามสิทธิ์ของคนที่ระบุใน `X-Acting-User` ไม่ต้องกรองซ้ำ."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});",
+                  "",
+                  "pm.test(\"FI05 is offered to this person\", function () {",
+                  "    const codes = pm.response.json().map((type) => type.code);",
+                  "    pm.expect(codes).to.include(pm.variables.get('type_code'));",
+                  "});",
+                  "",
+                  "// ว่างเปล่ามักแปลว่าคนนี้ยังไม่ถูกจัดเข้าผังองค์กร ไม่ใช่ว่าไม่มีประเภทนี้"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.2 ดึงฟอร์มของ FI05",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Acting-User",
+                "value": "{{requester_email}}",
+                "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{company_id}}",
+                "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/external/request-types/{{type_code}}/form",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "external",
+                "request-types",
+                "{{type_code}}",
+                "form"
+              ]
+            },
+            "description": "Step 2 — ฟิลด์ที่ต้องถามมาจากที่นี่ ไม่ใช่จากที่ client จำไว้.\n\n`expense_items` เป็นตาราง (`type: array`) — `items` คือคอลัมน์ และ `maxItems` คือจำนวนแถวสูงสุด.\n\n**ผู้รับปลายทางไม่อยู่ใน `form_schema`** — เป็น `receiver_user_id` เลือกจาก `receiver_candidates`.\n\n**เลือกผู้รับ** ตั้ง `receiver_email` (ตรงเป๊ะ ไม่สนตัวพิมพ์) หรือ `receiver_name` (จับคู่แบบมีคำนั้นอยู่) ใน environment ไม่ตั้งเลยจะใช้คนแรกในรายการ\n\n`receiver_candidates` คืน `{id, displayName, email}` — `email` มีไว้จับคู่กับสิ่งที่คนพิมพ์ แต่ค่าที่ส่งเป็น `receiver_user_id` ต้องเป็น `id` เสมอ"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});",
+                  "",
+                  "pm.test(\"required fields match the screen\", function () {",
+                  "    const required = pm.response.json().form_schema.required;",
+                  "    pm.expect(required).to.include.members([",
+                  "        'requester_department', 'cost_center', 'payee',",
+                  "        'needed_by', 'clear_by', 'purpose', 'expense_items',",
+                  "    ]);",
+                  "});",
+                  "",
+                  "pm.test(\"expense_items is a table with its own required columns\", function () {",
+                  "    const table = pm.response.json().form_schema.properties.expense_items;",
+                  "    pm.expect(table.type).to.eql('array');",
+                  "    pm.expect(table.items.required).to.include.members(['description', 'cost_center', 'amount']);",
+                  "});",
+                  "",
+                  "pm.test(\"the accountant form is published too\", function () {",
+                  "    const receiver = pm.response.json().receiver_form_schema;",
+                  "    pm.expect(receiver.required).to.include('note');",
+                  "});",
+                  "",
+                  "pm.test(\"return reasons are configured\", function () {",
+                  "    const codes = pm.response.json().return_reason_codes.map((r) => r.code);",
+                  "    pm.expect(codes).to.include('INFO_INCOMPLETE');",
+                  "});",
+                  "",
+                  "",
+                  "// เลือกผู้รับ: ตั้ง receiver_email หรือ receiver_name ใน environment ได้",
+                  "// ไม่ตั้งทั้งคู่ = ใช้คนแรกในรายการ (พฤติกรรมเดิม)",
+                  "//",
+                  "// ค่าที่ส่งเป็น receiver_user_id ต้องเป็น `id` เสมอ — ส่งอีเมลไปจะได้",
+                  "// NOT_FOUND ตอนยื่น เพราะหลังบ้านค้นด้วย primary key เท่านั้น",
+                  "const candidates = pm.response.json().receiver_candidates;",
+                  "const wantEmail = (pm.variables.get('receiver_email') || '').trim().toLowerCase();",
+                  "const wantName = (pm.variables.get('receiver_name') || '').trim().toLowerCase();",
+                  "",
+                  "pm.test('receiver_candidates carries id, displayName and email', function () {",
+                  "    // ว่างได้จริง: ประเภทที่ยังไม่ได้กำหนดทีมผู้รับจะไม่มี candidate เลย",
+                  "    // กรณีนั้นยังยื่นได้ถ้าตั้ง receiver_user_id ไว้เอง จึงเตือน ไม่ใช่ล้ม",
+                  "    if (!candidates.length) {",
+                  "        console.warn('receiver_candidates ว่าง — ตั้ง receiver_user_id เอง หรือรัน `yarn org:adopt` ให้ FAC มีสมาชิก');",
+                  "        return;",
+                  "    }",
+                  "    pm.expect(candidates[0]).to.have.property('id');",
+                  "    pm.expect(candidates[0]).to.have.property('displayName');",
+                  "    pm.expect(candidates[0]).to.have.property('email');",
+                  "});",
+                  "",
+                  "let matches = candidates;",
+                  "let how = 'คนแรกในรายการ';",
+                  "",
+                  "if (wantEmail) {",
+                  "    matches = candidates.filter((c) => (c.email || '').toLowerCase() === wantEmail);",
+                  "    how = `receiver_email = ${wantEmail}`;",
+                  "} else if (wantName) {",
+                  "    matches = candidates.filter((c) => c.displayName.toLowerCase().includes(wantName));",
+                  "    how = `receiver_name = ${wantName}`;",
+                  "}",
+                  "",
+                  "pm.test(`เลือกผู้รับได้หนึ่งคน (${how})`, function () {",
+                  "    if (!candidates.length) return;   // ไม่มีอะไรให้เลือก — ใช้ค่าที่ตั้งไว้เอง",
+                  "    pm.expect(matches.length, `ไม่มีใครตรงกับ ${how}`).to.be.above(0);",
+                  "    // displayName ไม่ unique — ชื่อที่ชนกันต้องให้คนเลือก ไม่ใช่หยิบคนแรกเงียบ ๆ",
+                  "    if (wantName && matches.length > 1) {",
+                  "        pm.expect.fail(`ชื่อนี้ตรงหลายคน: ${matches.map((c) => `${c.displayName} <${c.email}>`).join(', ')}`);",
+                  "    }",
+                  "});",
+                  "",
+                  "if (matches.length) {",
+                  "    pm.collectionVariables.set('receiver_user_id', matches[0].id);",
+                  "    console.log(`ผู้รับ: ${matches[0].displayName} <${matches[0].email}> (${how})`);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.3 เปิดคำขอ (สร้าง + ยื่นในครั้งเดียว)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{requester_email}}",
+                "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{company_id}}",
+                "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/external/requests",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "external",
+                "requests"
+              ]
+            },
+            "description": "Step 3 — สร้างและยื่นในคำสั่งเดียว ไม่มี endpoint `submit` แยก.\n\n**ผลลัพธ์ต่างจาก PS01**: `FI05` มี matrix `request:FI05:pre` เผยแพร่ไว้ คำขอจึงเข้า `pending_approval` ทันทีที่ยื่น ไม่ใช่ `submitted` — บัญชียังไม่เห็นจนกว่าหัวหน้าจะอนุมัติ.\n\n`Idempotency-Key` ถูกเติมโดย pre-request script ของ collection.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type_code\": \"{{type_code}}\",\n  \"receiver_user_id\": \"{{receiver_user_id}}\",\n  \"form_data\": {\n    \"requester_department\": \"Marketing\",\n    \"cost_center\": \"2002 - การตลาด\",\n    \"payee\": \"วรัญญา สิงหนาท (เมย์)\",\n    \"needed_by\": \"2026-09-05\",\n    \"clear_by\": \"2026-09-15\",\n    \"purpose\": \"ค่าใช้จ่ายออกบูธงาน Thailand Retail Expo 2026 จังหวัดเชียงใหม่\",\n    \"remark\": \"เบิกล่วงหน้าเป็นค่าเดินทาง ที่พัก และค่าใช้จ่ายเบ็ดเตล็ดหน้างาน\",\n    \"so_no\": \"SO-2026-00089\",\n    \"so_subject\": \"ออกบูธ Thailand Retail Expo 2026\",\n    \"ticket_no\": \"TKT-2026-00071\",\n    \"project_code\": \"PRJ-2026-0032\",\n    \"expense_items\": [\n      {\n        \"description\": \"ค่าเดินทาง (รถตู้เช่าเหมา ไป-กลับ)\",\n        \"cost_center\": \"2002 - การตลาด\",\n        \"amount\": 6000,\n        \"note\": \"-\"\n      },\n      {\n        \"description\": \"ค่าที่พัก 2 คืน\",\n        \"cost_center\": \"2002 - การตลาด\",\n        \"amount\": 5000,\n        \"note\": \"-\"\n      },\n      {\n        \"description\": \"ค่าใช้จ่ายเบ็ดเตล็ดหน้างาน\",\n        \"cost_center\": \"2002 - การตลาด\",\n        \"amount\": 4000,\n        \"note\": \"-\"\n      }\n    ]\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});",
+                  "",
+                  "pm.test(\"a document number was issued\", function () {",
+                  "    pm.expect(pm.response.json().requestNo).to.match(/^REQ-[A-Z]+-[A-Z0-9]+-\\d{8}$/);",
+                  "});",
+                  "",
+                  "pm.test(\"status is pending_approval\", function () {",
+                  "    pm.expect(pm.response.json().status).to.eql(\"pending_approval\");",
+                  "});",
+                  "",
+                  "// นี่คือหัวใจของ type นี้ — ยื่นแล้วเข้าชั้นอนุมัติหัวหน้าก่อน ถ้าได้ `submitted` แปลว่ายังไม่ได้ publish matrix `request:FI05:pre` (รัน `yarn petty:seed`)",
+                  "",
+                  "pm.collectionVariables.set('request_id', pm.response.json().id);",
+                  "pm.collectionVariables.set('request_no', pm.response.json().requestNo);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. หัวหน้าผู้ขออนุมัติ",
+      "description": "หน้าจอที่ 2–3 — `2_รออนุมัติหัวหน้างาน.png`, `3_อนุมัติแล้ว.png`.\n\nชั้นเดียว: `{type:'supervisor', up:1}` = หัวหน้าที่ใกล้ที่สุดเหนือผู้ขอ. **ผู้ขออนุมัติของตัวเองไม่ได้** — `approverCandidatesOf` ตัดผู้ขอออกทุกชั้น.",
+      "item": [
+        {
+          "name": "2.1 คิวงานรออนุมัติของฉัน",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Acting-User",
+                "value": "{{head_email}}",
+                "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{company_id}}",
+                "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/external/requests?view=approver&page_size=20",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "external",
+                "requests"
+              ],
+              "query": [
+                {
+                  "key": "view",
+                  "value": "approver",
+                  "description": "เฉพาะใบที่ฉันเป็นผู้อนุมัติของชั้นที่กำลังรอ"
+                },
+                {
+                  "key": "page_size",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Step 4 — `view=approver` ไม่ใช่ `incoming`: สองคิวนี้คนละคน คนละความหมาย."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});",
+                  "",
+                  "pm.test(\"the request from 1.3 is waiting for me\", function () {",
+                  "    const numbers = pm.response.json().data.map((r) => r.requestNo);",
+                  "    pm.expect(numbers).to.include(pm.variables.get('request_no'));",
+                  "});",
+                  "",
+                  "// ว่างเปล่ามักแปลว่า `head_email` ไม่ใช่หัวหน้าของ `requester_email` ในผังองค์กร"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.2 เปิดดูรายละเอียดก่อนตัดสิน",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Acting-User",
+                "value": "{{head_email}}",
+                "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{company_id}}",
+                "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/external/requests/{{request_no}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "external",
+                "requests",
+                "{{request_no}}"
+              ]
+            },
+            "description": "`{ref}` รับได้ทั้ง uuid และเลขที่คำขอ — คนอ่านเลขที่จากอีเมลแล้วพิมพ์ ไม่ใช่ uuid.\n\nยอดที่ขอเบิกคือผลรวมของ `formData.expense_items[].amount` — ระบบไม่เก็บยอดรวมซ้ำไว้ที่ไหน."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});",
+                  "",
+                  "pm.test(\"the expense table came back whole\", function () {",
+                  "    const items = pm.response.json().formData.expense_items;",
+                  "    pm.expect(items).to.have.lengthOf(3);",
+                  "    const total = items.reduce((sum, row) => sum + row.amount, 0);",
+                  "    pm.expect(total).to.eql(15000);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.3 ตอนนี้ฉันทำอะไรได้บ้าง",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Acting-User",
+                "value": "{{head_email}}",
+                "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{company_id}}",
+                "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/external/requests/{{request_no}}/actions",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "external",
+                "requests",
+                "{{request_no}}",
+                "actions"
+              ]
+            },
+            "description": "ถามก่อนเสนอตัวเลือกเสมอ. รายการมาจาก state machine + บทบาทของคนนี้ ไม่ใช่รายการตายตัวต่อ type."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});",
+                  "",
+                  "pm.test(\"approve, reject and send_back are offered\", function () {",
+                  "    const actions = pm.response.json().actions.map((a) => a.action);",
+                  "    pm.expect(actions).to.include.members(['approve', 'reject', 'send_back']);",
+                  "});",
+                  "",
+                  "// ถ้าไม่เห็นสามตัวนี้: acting user ไม่ใช่ candidate ของชั้นที่กำลังรอ"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.4 อนุมัติ",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{head_email}}",
+                "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{company_id}}",
+                "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/external/requests/{{request_no}}/actions/approve",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "external",
+                "requests",
+                "{{request_no}}",
+                "actions",
+                "approve"
+              ]
+            },
+            "description": "Step 5 — อนุมัติชั้นสุดท้ายของ ladder ก่อนเริ่มงาน.\n\nอนุมัติแล้ว **ไม่ใช่** `approved`: ladder นี้เป็นแบบก่อนเริ่มงาน คำขอจึงกลับไปที่ `submitted` เพื่อให้บัญชีรับเรื่อง. `approved` ของ type นี้แปลว่างานเสร็จแล้ว ซึ่งยังอีกไกล.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"อนุมัติให้เบิกล่วงหน้าตามแผนงานออกบูธ\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});",
+                  "",
+                  "pm.test(\"the approval case closed as approved\", function () {",
+                  "    // ตัว response ของ approve คือ ApprovalCase ไม่ใช่ตัวคำขอ",
+                  "    // status ของมันเป็นหนึ่งใน pending|approved|rejected|returned|voided|cancelled",
+                  "    // จึงไม่มีทางเป็น \"submitted\" — สถานะคำขอต้องดูจาก GET แยก",
+                  "    pm.expect(pm.response.json().status).to.eql(\"approved\");",
+                  "});",
+                  "",
+                  "pm.test(\"the decision recorded the note\", function () {",
+                  "    pm.expect(pm.response.json().steps[0].note).to.be.a(\"string\").and.not.empty;",
+                  "});",
+                  "",
+                  "// ladder แบบ pre-work: อนุมัติแล้วส่งต่อให้ผู้รับเรื่อง ไม่ใช่จบงาน"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.5 ยืนยันสถานะคำขอหลังอนุมัติ",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Acting-User",
+                "value": "{{head_email}}",
+                "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{company_id}}",
+                "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/external/requests/{{request_no}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "external",
+                "requests",
+                "{{request_no}}"
+              ]
+            },
+            "description": "ladder แบบ pre-work: อนุมัติแล้วคำขอไปที่ `submitted` เพื่อส่งต่อผู้รับเรื่อง\n\nต้องเช็คจาก endpoint นี้ ไม่ใช่จาก response ของ 2.4 ซึ่งคืน ApprovalCase"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});",
+                  "",
+                  "pm.test(\"the request moved to submitted\", function () {",
+                  "    pm.expect(pm.response.json().status).to.eql(\"submitted\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. บัญชี AP รับเรื่องและตรวจสอบ",
+      "description": "หน้าจอที่ 4 — `4_บัญชีตรวจสอบ_รออนุมัติผ่านLINE.png`.\n\nผู้รับเรื่องคือคนที่ถูกระบุชื่อไว้ตอนเปิดคำขอเท่านั้น — `receive` มอบให้คนอื่นทำแทนไม่ได้ ต่างจาก `complete` ที่ผู้ถือเรื่องคนไหนก็ได้.",
+      "item": [
+        {
+          "name": "3.1 คิวงานเข้าของฉัน",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Acting-User",
+                "value": "{{ap_email}}",
+                "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{company_id}}",
+                "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/external/requests?view=incoming&page_size=20",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "external",
+                "requests"
+              ],
+              "query": [
+                {
+                  "key": "view",
+                  "value": "incoming"
+                },
+                {
+                  "key": "page_size",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "ใบนี้เพิ่งโผล่มาในคิว — ก่อนหัวหน้าอนุมัติ บัญชีมองไม่เห็นเลย."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});",
+                  "",
+                  "pm.test(\"the approved request reached my queue\", function () {",
+                  "    const numbers = pm.response.json().data.map((r) => r.requestNo);",
+                  "    pm.expect(numbers).to.include(pm.variables.get('request_no'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.2 ตอนนี้ฉันทำอะไรได้บ้าง",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Acting-User",
+                "value": "{{ap_email}}",
+                "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{company_id}}",
+                "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/external/requests/{{request_no}}/actions",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "external",
+                "requests",
+                "{{request_no}}",
+                "actions"
+              ]
+            },
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});",
+                  "",
+                  "pm.test(\"receive is offered\", function () {",
+                  "    const actions = pm.response.json().actions.map((a) => a.action);",
+                  "    pm.expect(actions).to.include('receive');",
+                  "});",
+                  "",
+                  "// ไม่เห็น `receive` = acting user ไม่ใช่คนที่ถูกระบุเป็นผู้รับเรื่องของใบนี้"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.3 รับเรื่อง",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{ap_email}}",
+                "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{company_id}}",
+                "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/external/requests/{{request_no}}/actions/receive",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "external",
+                "requests",
+                "{{request_no}}",
+                "actions",
+                "receive"
+              ]
+            },
+            "description": "นาฬิกา SLA เริ่มเดินตรงนี้ (H8X5, 3 วันทำการ) — ก่อนหน้านี้หยุดอยู่.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});",
+                  "",
+                  "pm.test(\"status is in_progress\", function () {",
+                  "    pm.expect(pm.response.json().status).to.eql(\"in_progress\");",
+                  "});",
+                  "",
+                  "// "
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.4 แจ้งความคืบหน้า",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{ap_email}}",
+                "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{company_id}}",
+                "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/external/requests/{{request_no}}/actions/comment",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "external",
+                "requests",
+                "{{request_no}}",
+                "actions",
+                "comment"
+              ]
+            },
+            "description": "`comment` ไม่เปลี่ยนสถานะ และใครก็ตามที่เห็นใบนี้ทำได้.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"body\": \"ตรวจสอบ Cost Center และงบประมาณคงเหลือแล้ว กำลังรวบรวมเอกสารเสนออนุมัติจ่าย\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});",
+                  "",
+                  "pm.test(\"the comment was stored against this request\", function () {",
+                  "    pm.expect(pm.response.json().body).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.5 ตรวจสอบเสร็จ ส่งงาน",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{ap_email}}",
+                "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{company_id}}",
+                "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/external/requests/{{request_no}}/actions/complete",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "external",
+                "requests",
+                "{{request_no}}",
+                "actions",
+                "complete"
+              ]
+            },
+            "description": "Step 6 — `receiver_form_data` ตรวจตาม `receiver_form_schema` ของ type ไม่ใช่ `form_schema`.\n\n**ข้อควรระวัง** สามช่องติ๊กเป็น `boolean` ที่ `required` แต่ `false` ผ่านการตรวจ — `isBlank` ถือว่า `false` คือคำตอบ ไม่ใช่ค่าว่าง. ความจริงของแต่ละติ๊กเป็นคำยืนยันของผู้ตรวจ ไม่มี schema ไหนตรวจแทนได้.\n\nได้ `approved` เพราะ `FI05` **ไม่มี** matrix หลังทำงาน (`request:FI05`). วันที่มีคนเผยแพร่ ladder ผู้บริหารตามหน้าจอที่ 4 ผลลัพธ์ตรงนี้จะกลายเป็น `pending_approval` เอง โดยไม่ต้องแก้โค้ด.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"receiver_form_data\": {\n    \"checked_cost_center\": true,\n    \"checked_documents\": true,\n    \"checked_authority\": true,\n    \"note\": \"ยอดเบิกอยู่ในงบประมาณที่ได้รับอนุมัติ เอกสารครบถ้วน เห็นควรเสนอผู้บริหารอนุมัติเบิกเงิน\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});",
+                  "",
+                  "pm.test(\"status is approved\", function () {",
+                  "    pm.expect(pm.response.json().status).to.eql(\"approved\");",
+                  "});",
+                  "",
+                  "// ไม่มี ladder หลังทำงาน → ส่งงานแล้วถือว่าผลงานได้รับการยอมรับ รอผู้ยื่นปิดเรื่อง"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. ผู้ขอปิดเรื่อง",
+      "description": "หน้าจอที่ 5–7 ของ flow เป็นการรับเงิน / เคลียร์ / ปิดรายการ ซึ่งอยู่ในระบบบัญชี. ในระบบคำขอ ปลายทางคือผู้ยื่นตรวจรับแล้วปิด.",
+      "item": [
+        {
+          "name": "4.0 คำขอที่ฉันเกี่ยวข้อง (ผู้ยื่นติดตามเอง)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Acting-User",
+                "value": "{{requester_email}}",
+                "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{company_id}}",
+                "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/external/requests?view=involved&page_size=20",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "external",
+                "requests"
+              ],
+              "query": [
+                {
+                  "key": "view",
+                  "value": "involved",
+                  "description": "ทุกใบที่คนนี้เกี่ยวข้อง"
+                },
+                {
+                  "key": "page_size",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "`view=involved` คือทุกใบที่เกี่ยวข้อง ต่างจาก `created` (ใบที่ตัวเองเปิด) และ `incoming` (คิวของผู้รับเรื่อง) — สามอันคนละคำถาม"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});",
+                  "",
+                  "pm.test(\"คำขอของ flow หลักอยู่ในรายการ\", function () {",
+                  "    const numbers = pm.response.json().data.map((r) => r.requestNo);",
+                  "    pm.expect(numbers).to.include(pm.variables.get(\"request_no\"));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.1 ตอนนี้ฉันทำอะไรได้บ้าง",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Acting-User",
+                "value": "{{requester_email}}",
+                "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{company_id}}",
+                "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/external/requests/{{request_no}}/actions",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "external",
+                "requests",
+                "{{request_no}}",
+                "actions"
+              ]
+            },
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});",
+                  "",
+                  "pm.test(\"close is offered to the requester\", function () {",
+                  "    const actions = pm.response.json().actions.map((a) => a.action);",
+                  "    pm.expect(actions).to.include('close');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.2 ปิดเรื่อง",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{requester_email}}",
+                "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{company_id}}",
+                "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/external/requests/{{request_no}}/actions/close",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "external",
+                "requests",
+                "{{request_no}}",
+                "actions",
+                "close"
+              ]
+            },
+            "description": "`closed` เป็นสถานะสุดท้าย ทำอะไรต่อไม่ได้อีก.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"ได้รับเงินทดรองแล้ว จะส่งเคลียร์ภายใน 15/09/2569\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});",
+                  "",
+                  "pm.test(\"status is closed\", function () {",
+                  "    pm.expect(pm.response.json().status).to.eql(\"closed\");",
+                  "});",
+                  "",
+                  "// "
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. เส้นทางอื่นที่ flow มี",
+      "description": "แต่ละสาขาเปิดคำขอของตัวเอง จึงกด Run ทั้ง collection ได้รวดเดียว",
+      "item": [
+        {
+          "name": "5A หัวหน้าส่งกลับ แล้วยื่นใหม่",
+          "description": "ใบของสาขานี้เอง — ไม่ต่อจากโฟลเดอร์ก่อนหน้า จึงกด Run ทั้ง collection ได้\n\nFI05 มี ladder **ก่อนเริ่มงาน** (`request:FI05:pre`) คำขอจึงเข้า `pending_approval` ทันทีที่ยื่น ไม่ใช่ `submitted`",
+          "item": [
+            {
+              "name": "5A.1 เปิดคำขอสำหรับสาขานี้",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Acting-User",
+                    "value": "{{requester_email}}",
+                    "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+                  },
+                  {
+                    "key": "X-Company-Id",
+                    "value": "{{company_id}}",
+                    "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}",
+                    "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"type_code\": \"{{type_code}}\",\n  \"receiver_user_id\": \"{{receiver_user_id}}\",\n  \"form_data\": {\n    \"requester_department\": \"Marketing\",\n    \"cost_center\": \"2002 - การตลาด\",\n    \"payee\": \"วรัญญา สิงหนาท (เมย์)\",\n    \"needed_by\": \"2026-09-05\",\n    \"clear_by\": \"2026-09-15\",\n    \"purpose\": \"ค่าใช้จ่ายออกบูธงาน Thailand Retail Expo 2026 จังหวัดเชียงใหม่\",\n    \"remark\": \"เบิกล่วงหน้าเป็นค่าเดินทาง ที่พัก และค่าใช้จ่ายเบ็ดเตล็ดหน้างาน\",\n    \"so_no\": \"SO-2026-00089\",\n    \"so_subject\": \"ออกบูธ Thailand Retail Expo 2026\",\n    \"ticket_no\": \"TKT-2026-00071\",\n    \"project_code\": \"PRJ-2026-0032\",\n    \"expense_items\": [\n      {\n        \"description\": \"ค่าเดินทาง (รถตู้เช่าเหมา ไป-กลับ)\",\n        \"cost_center\": \"2002 - การตลาด\",\n        \"amount\": 6000,\n        \"note\": \"-\"\n      },\n      {\n        \"description\": \"ค่าที่พัก 2 คืน\",\n        \"cost_center\": \"2002 - การตลาด\",\n        \"amount\": 5000,\n        \"note\": \"-\"\n      },\n      {\n        \"description\": \"ค่าใช้จ่ายเบ็ดเตล็ดหน้างาน\",\n        \"cost_center\": \"2002 - การตลาด\",\n        \"amount\": 4000,\n        \"note\": \"-\"\n      }\n    ]\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/external/requests",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "external",
+                    "requests"
+                  ]
+                },
+                "description": "ใบของสาขานี้เอง — ไม่ต่อจากโฟลเดอร์ก่อนหน้า จึงกด Run ทั้ง collection ได้"
+              },
+              "response": [],
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"answers 2xx\", function () {",
+                      "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                      "});",
+                      "",
+                      "pm.test(\"status is pending_approval\", function () {",
+                      "    pm.expect(pm.response.json().status).to.eql(\"pending_approval\");",
+                      "});",
+                      "",
+                      "pm.collectionVariables.set('alt_a', pm.response.json().requestNo);",
+                      "pm.collectionVariables.set('alt_a_id', pm.response.json().id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "5A.2 หัวหน้าส่งกลับให้แก้",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Acting-User",
+                    "value": "{{head_email}}",
+                    "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+                  },
+                  {
+                    "key": "X-Company-Id",
+                    "value": "{{company_id}}",
+                    "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}",
+                    "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"note\": \"ยอดค่าที่พักสูงกว่าเกณฑ์ ขอให้แนบใบเสนอราคาโรงแรมประกอบ\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/external/requests/{{alt_a}}/actions/send_back",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "external",
+                    "requests",
+                    "{{alt_a}}",
+                    "actions",
+                    "send_back"
+                  ]
+                },
+                "description": "ladder ก่อนเริ่มงาน: `send_back` ลงที่ `returned` กลับถึงผู้ยื่น"
+              },
+              "response": [],
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"answers 2xx\", function () {",
+                      "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                      "});",
+                      "",
+                      "pm.test(\"status is returned\", function () {",
+                      "    pm.expect(pm.response.json().status).to.eql(\"returned\");",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "5A.3 ผู้ยื่นแก้แล้วยื่นใหม่",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Acting-User",
+                    "value": "{{requester_email}}",
+                    "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+                  },
+                  {
+                    "key": "X-Company-Id",
+                    "value": "{{company_id}}",
+                    "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}",
+                    "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"form_data\": {\n    \"requester_department\": \"Marketing\",\n    \"cost_center\": \"2002 - การตลาด\",\n    \"payee\": \"วรัญญา สิงหนาท (เมย์)\",\n    \"needed_by\": \"2026-09-05\",\n    \"clear_by\": \"2026-09-15\",\n    \"purpose\": \"ค่าใช้จ่ายออกบูธงาน Thailand Retail Expo 2026 จังหวัดเชียงใหม่\",\n    \"remark\": \"เบิกล่วงหน้าเป็นค่าเดินทาง ที่พัก และค่าใช้จ่ายเบ็ดเตล็ดหน้างาน\",\n    \"so_no\": \"SO-2026-00089\",\n    \"so_subject\": \"ออกบูธ Thailand Retail Expo 2026\",\n    \"ticket_no\": \"TKT-2026-00071\",\n    \"project_code\": \"PRJ-2026-0032\",\n    \"expense_items\": [\n      {\n        \"description\": \"ค่าเดินทาง (รถตู้เช่าเหมา ไป-กลับ)\",\n        \"cost_center\": \"2002 - การตลาด\",\n        \"amount\": 6000,\n        \"note\": \"-\"\n      },\n      {\n        \"description\": \"ค่าที่พัก 2 คืน (ปรับตามใบเสนอราคาโรงแรม)\",\n        \"cost_center\": \"2002 - การตลาด\",\n        \"amount\": 3800,\n        \"note\": \"แนบใบเสนอราคาแล้ว\"\n      },\n      {\n        \"description\": \"ค่าใช้จ่ายเบ็ดเตล็ดหน้างาน\",\n        \"cost_center\": \"2002 - การตลาด\",\n        \"amount\": 4000,\n        \"note\": \"-\"\n      }\n    ]\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/external/requests/{{alt_a}}/actions/resubmit",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "external",
+                    "requests",
+                    "{{alt_a}}",
+                    "actions",
+                    "resubmit"
+                  ]
+                },
+                "description": "**ส่งฟอร์มทั้งใบ** ระบบแทนที่ทั้งก้อน · ยื่นใหม่แล้วเข้าชั้นอนุมัติหัวหน้าอีกรอบ"
+              },
+              "response": [],
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"answers 2xx\", function () {",
+                      "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                      "});",
+                      "",
+                      "pm.test(\"status is pending_approval\", function () {",
+                      "    pm.expect(pm.response.json().status).to.eql(\"pending_approval\");",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "5B หัวหน้าไม่อนุมัติ",
+          "description": "ใบของสาขานี้เอง — ไม่ต่อจากโฟลเดอร์ก่อนหน้า จึงกด Run ทั้ง collection ได้\n\n`rejected` เป็นสถานะสุดท้าย แก้ไม่ได้อีก ต้องเปิดใบใหม่",
+          "item": [
+            {
+              "name": "5B.1 เปิดคำขอสำหรับสาขานี้",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Acting-User",
+                    "value": "{{requester_email}}",
+                    "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+                  },
+                  {
+                    "key": "X-Company-Id",
+                    "value": "{{company_id}}",
+                    "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}",
+                    "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"type_code\": \"{{type_code}}\",\n  \"receiver_user_id\": \"{{receiver_user_id}}\",\n  \"form_data\": {\n    \"requester_department\": \"Marketing\",\n    \"cost_center\": \"2002 - การตลาด\",\n    \"payee\": \"วรัญญา สิงหนาท (เมย์)\",\n    \"needed_by\": \"2026-09-05\",\n    \"clear_by\": \"2026-09-15\",\n    \"purpose\": \"ค่าใช้จ่ายออกบูธงาน Thailand Retail Expo 2026 จังหวัดเชียงใหม่\",\n    \"remark\": \"เบิกล่วงหน้าเป็นค่าเดินทาง ที่พัก และค่าใช้จ่ายเบ็ดเตล็ดหน้างาน\",\n    \"so_no\": \"SO-2026-00089\",\n    \"so_subject\": \"ออกบูธ Thailand Retail Expo 2026\",\n    \"ticket_no\": \"TKT-2026-00071\",\n    \"project_code\": \"PRJ-2026-0032\",\n    \"expense_items\": [\n      {\n        \"description\": \"ค่าเดินทาง (รถตู้เช่าเหมา ไป-กลับ)\",\n        \"cost_center\": \"2002 - การตลาด\",\n        \"amount\": 6000,\n        \"note\": \"-\"\n      },\n      {\n        \"description\": \"ค่าที่พัก 2 คืน\",\n        \"cost_center\": \"2002 - การตลาด\",\n        \"amount\": 5000,\n        \"note\": \"-\"\n      },\n      {\n        \"description\": \"ค่าใช้จ่ายเบ็ดเตล็ดหน้างาน\",\n        \"cost_center\": \"2002 - การตลาด\",\n        \"amount\": 4000,\n        \"note\": \"-\"\n      }\n    ]\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/external/requests",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "external",
+                    "requests"
+                  ]
+                },
+                "description": "ใบของสาขานี้เอง — ไม่ต่อจากโฟลเดอร์ก่อนหน้า จึงกด Run ทั้ง collection ได้"
+              },
+              "response": [],
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"answers 2xx\", function () {",
+                      "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                      "});",
+                      "",
+                      "pm.test(\"status is pending_approval\", function () {",
+                      "    pm.expect(pm.response.json().status).to.eql(\"pending_approval\");",
+                      "});",
+                      "",
+                      "pm.collectionVariables.set('alt_b', pm.response.json().requestNo);",
+                      "pm.collectionVariables.set('alt_b_id', pm.response.json().id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "5B.2 ไม่อนุมัติ",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Acting-User",
+                    "value": "{{head_email}}",
+                    "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+                  },
+                  {
+                    "key": "X-Company-Id",
+                    "value": "{{company_id}}",
+                    "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}",
+                    "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"note\": \"ยังไม่อนุมัติงบออกบูธงานนี้ ให้รอผลพิจารณาแผนการตลาดไตรมาสหน้า\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/external/requests/{{alt_b}}/actions/reject",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "external",
+                    "requests",
+                    "{{alt_b}}",
+                    "actions",
+                    "reject"
+                  ]
+                },
+                "description": "`note` จำเป็นในทางปฏิบัติ — ผู้ยื่นต้องรู้เหตุผล"
+              },
+              "response": [],
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"answers 2xx\", function () {",
+                      "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                      "});",
+                      "",
+                      "pm.test(\"status is rejected\", function () {",
+                      "    pm.expect(pm.response.json().status).to.eql(\"rejected\");",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "5C บัญชีส่งกลับให้แก้",
+          "description": "ใบของสาขานี้เอง — ไม่ต่อจากโฟลเดอร์ก่อนหน้า จึงกด Run ทั้ง collection ได้\n\nคนละจุดกับ 5A: หัวหน้าอนุมัติผ่านแล้ว บัญชีเป็นคนตีกลับ",
+          "item": [
+            {
+              "name": "5C.1 เปิดคำขอสำหรับสาขานี้",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Acting-User",
+                    "value": "{{requester_email}}",
+                    "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+                  },
+                  {
+                    "key": "X-Company-Id",
+                    "value": "{{company_id}}",
+                    "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}",
+                    "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"type_code\": \"{{type_code}}\",\n  \"receiver_user_id\": \"{{receiver_user_id}}\",\n  \"form_data\": {\n    \"requester_department\": \"Marketing\",\n    \"cost_center\": \"2002 - การตลาด\",\n    \"payee\": \"วรัญญา สิงหนาท (เมย์)\",\n    \"needed_by\": \"2026-09-05\",\n    \"clear_by\": \"2026-09-15\",\n    \"purpose\": \"ค่าใช้จ่ายออกบูธงาน Thailand Retail Expo 2026 จังหวัดเชียงใหม่\",\n    \"remark\": \"เบิกล่วงหน้าเป็นค่าเดินทาง ที่พัก และค่าใช้จ่ายเบ็ดเตล็ดหน้างาน\",\n    \"so_no\": \"SO-2026-00089\",\n    \"so_subject\": \"ออกบูธ Thailand Retail Expo 2026\",\n    \"ticket_no\": \"TKT-2026-00071\",\n    \"project_code\": \"PRJ-2026-0032\",\n    \"expense_items\": [\n      {\n        \"description\": \"ค่าเดินทาง (รถตู้เช่าเหมา ไป-กลับ)\",\n        \"cost_center\": \"2002 - การตลาด\",\n        \"amount\": 6000,\n        \"note\": \"-\"\n      },\n      {\n        \"description\": \"ค่าที่พัก 2 คืน\",\n        \"cost_center\": \"2002 - การตลาด\",\n        \"amount\": 5000,\n        \"note\": \"-\"\n      },\n      {\n        \"description\": \"ค่าใช้จ่ายเบ็ดเตล็ดหน้างาน\",\n        \"cost_center\": \"2002 - การตลาด\",\n        \"amount\": 4000,\n        \"note\": \"-\"\n      }\n    ]\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/external/requests",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "external",
+                    "requests"
+                  ]
+                },
+                "description": "ใบของสาขานี้เอง — ไม่ต่อจากโฟลเดอร์ก่อนหน้า จึงกด Run ทั้ง collection ได้"
+              },
+              "response": [],
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"answers 2xx\", function () {",
+                      "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                      "});",
+                      "",
+                      "pm.test(\"status is pending_approval\", function () {",
+                      "    pm.expect(pm.response.json().status).to.eql(\"pending_approval\");",
+                      "});",
+                      "",
+                      "pm.collectionVariables.set('alt_c', pm.response.json().requestNo);",
+                      "pm.collectionVariables.set('alt_c_id', pm.response.json().id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "5C.2 หัวหน้าอนุมัติ",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Acting-User",
+                    "value": "{{head_email}}",
+                    "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+                  },
+                  {
+                    "key": "X-Company-Id",
+                    "value": "{{company_id}}",
+                    "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}",
+                    "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"note\": \"อนุมัติให้เบิกตามแผนงาน\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/external/requests/{{alt_c}}/actions/approve",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "external",
+                    "requests",
+                    "{{alt_c}}",
+                    "actions",
+                    "approve"
+                  ]
+                },
+                "description": "ladder ก่อนเริ่มงาน: อนุมัติแล้วกลับไป `submitted` ให้บัญชีรับเรื่อง ไม่ใช่จบงาน"
+              },
+              "response": [],
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"answers 2xx\", function () {",
+                      "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                      "});",
+                      "",
+                      "pm.test(\"the approval case closed as approved\", function () {",
+                      "    // ตัว response ของ approve คือ ApprovalCase ไม่ใช่ตัวคำขอ",
+                      "    // status ของมันเป็นหนึ่งใน pending|approved|rejected|returned|voided|cancelled",
+                      "    // จึงไม่มีทางเป็น \"submitted\" — สถานะคำขอต้องดูจาก GET แยก",
+                      "    pm.expect(pm.response.json().status).to.eql(\"approved\");",
+                      "});",
+                      "",
+                      "pm.test(\"the decision recorded the note\", function () {",
+                      "    pm.expect(pm.response.json().steps[0].note).to.be.a(\"string\").and.not.empty;",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "5C.3 บัญชีส่งกลับ",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Acting-User",
+                    "value": "{{ap_email}}",
+                    "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+                  },
+                  {
+                    "key": "X-Company-Id",
+                    "value": "{{company_id}}",
+                    "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}",
+                    "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason_code\": \"DOC_MISSING\",\n  \"note\": \"ยังไม่แนบใบเสนอราคารถตู้\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/external/requests/{{alt_c}}/actions/return",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "external",
+                    "requests",
+                    "{{alt_c}}",
+                    "actions",
+                    "return"
+                  ]
+                },
+                "description": "`reason_code` ต้องเป็นค่าใน `return_reason_codes` ของ FI05: `INFO_INCOMPLETE`, `DOC_MISSING`, `COST_CENTER_INVALID`, `AMOUNT_EXCEEDS_LIMIT`, `CLEAR_DATE_UNREALISTIC`, `OTHER`"
+              },
+              "response": [],
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"answers 2xx\", function () {",
+                      "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                      "});",
+                      "",
+                      "pm.test(\"status is returned\", function () {",
+                      "    pm.expect(pm.response.json().status).to.eql(\"returned\");",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "5C.4 ผู้ยื่นยื่นใหม่",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Acting-User",
+                    "value": "{{requester_email}}",
+                    "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+                  },
+                  {
+                    "key": "X-Company-Id",
+                    "value": "{{company_id}}",
+                    "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}",
+                    "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"form_data\": {\n    \"requester_department\": \"Marketing\",\n    \"cost_center\": \"2002 - การตลาด\",\n    \"payee\": \"วรัญญา สิงหนาท (เมย์)\",\n    \"needed_by\": \"2026-09-05\",\n    \"clear_by\": \"2026-09-15\",\n    \"purpose\": \"ค่าใช้จ่ายออกบูธงาน Thailand Retail Expo 2026 จังหวัดเชียงใหม่\",\n    \"remark\": \"เบิกล่วงหน้าเป็นค่าเดินทาง ที่พัก และค่าใช้จ่ายเบ็ดเตล็ดหน้างาน\",\n    \"so_no\": \"SO-2026-00089\",\n    \"so_subject\": \"ออกบูธ Thailand Retail Expo 2026\",\n    \"ticket_no\": \"TKT-2026-00071\",\n    \"project_code\": \"PRJ-2026-0032\",\n    \"expense_items\": [\n      {\n        \"description\": \"ค่าเดินทาง (รถตู้เช่าเหมา ไป-กลับ)\",\n        \"cost_center\": \"2002 - การตลาด\",\n        \"amount\": 6000,\n        \"note\": \"-\"\n      },\n      {\n        \"description\": \"ค่าที่พัก 2 คืน\",\n        \"cost_center\": \"2002 - การตลาด\",\n        \"amount\": 5000,\n        \"note\": \"-\"\n      },\n      {\n        \"description\": \"ค่าใช้จ่ายเบ็ดเตล็ดหน้างาน\",\n        \"cost_center\": \"2002 - การตลาด\",\n        \"amount\": 4000,\n        \"note\": \"-\"\n      }\n    ]\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/external/requests/{{alt_c}}/actions/resubmit",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "external",
+                    "requests",
+                    "{{alt_c}}",
+                    "actions",
+                    "resubmit"
+                  ]
+                },
+                "description": ""
+              },
+              "response": [],
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"answers 2xx\", function () {",
+                      "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                      "});",
+                      "",
+                      "pm.test(\"status is pending_approval\", function () {",
+                      "    pm.expect(pm.response.json().status).to.eql(\"pending_approval\");",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "5D มอบหมาย พัก และทำต่อ",
+          "description": "ใบของสาขานี้เอง — ไม่ต่อจากโฟลเดอร์ก่อนหน้า จึงกด Run ทั้ง collection ได้\n\nทั้งสามทำได้หลังบัญชีรับเรื่องแล้วเท่านั้น",
+          "item": [
+            {
+              "name": "5D.1 เปิดคำขอสำหรับสาขานี้",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Acting-User",
+                    "value": "{{requester_email}}",
+                    "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+                  },
+                  {
+                    "key": "X-Company-Id",
+                    "value": "{{company_id}}",
+                    "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}",
+                    "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"type_code\": \"{{type_code}}\",\n  \"receiver_user_id\": \"{{receiver_user_id}}\",\n  \"form_data\": {\n    \"requester_department\": \"Marketing\",\n    \"cost_center\": \"2002 - การตลาด\",\n    \"payee\": \"วรัญญา สิงหนาท (เมย์)\",\n    \"needed_by\": \"2026-09-05\",\n    \"clear_by\": \"2026-09-15\",\n    \"purpose\": \"ค่าใช้จ่ายออกบูธงาน Thailand Retail Expo 2026 จังหวัดเชียงใหม่\",\n    \"remark\": \"เบิกล่วงหน้าเป็นค่าเดินทาง ที่พัก และค่าใช้จ่ายเบ็ดเตล็ดหน้างาน\",\n    \"so_no\": \"SO-2026-00089\",\n    \"so_subject\": \"ออกบูธ Thailand Retail Expo 2026\",\n    \"ticket_no\": \"TKT-2026-00071\",\n    \"project_code\": \"PRJ-2026-0032\",\n    \"expense_items\": [\n      {\n        \"description\": \"ค่าเดินทาง (รถตู้เช่าเหมา ไป-กลับ)\",\n        \"cost_center\": \"2002 - การตลาด\",\n        \"amount\": 6000,\n        \"note\": \"-\"\n      },\n      {\n        \"description\": \"ค่าที่พัก 2 คืน\",\n        \"cost_center\": \"2002 - การตลาด\",\n        \"amount\": 5000,\n        \"note\": \"-\"\n      },\n      {\n        \"description\": \"ค่าใช้จ่ายเบ็ดเตล็ดหน้างาน\",\n        \"cost_center\": \"2002 - การตลาด\",\n        \"amount\": 4000,\n        \"note\": \"-\"\n      }\n    ]\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/external/requests",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "external",
+                    "requests"
+                  ]
+                },
+                "description": "ใบของสาขานี้เอง — ไม่ต่อจากโฟลเดอร์ก่อนหน้า จึงกด Run ทั้ง collection ได้"
+              },
+              "response": [],
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"answers 2xx\", function () {",
+                      "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                      "});",
+                      "",
+                      "pm.test(\"status is pending_approval\", function () {",
+                      "    pm.expect(pm.response.json().status).to.eql(\"pending_approval\");",
+                      "});",
+                      "",
+                      "pm.collectionVariables.set('alt_d', pm.response.json().requestNo);",
+                      "pm.collectionVariables.set('alt_d_id', pm.response.json().id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "5D.2 หัวหน้าอนุมัติ",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Acting-User",
+                    "value": "{{head_email}}",
+                    "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+                  },
+                  {
+                    "key": "X-Company-Id",
+                    "value": "{{company_id}}",
+                    "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}",
+                    "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"note\": \"อนุมัติให้เบิกตามแผนงาน\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/external/requests/{{alt_d}}/actions/approve",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "external",
+                    "requests",
+                    "{{alt_d}}",
+                    "actions",
+                    "approve"
+                  ]
+                },
+                "description": "ladder ก่อนเริ่มงาน: อนุมัติแล้วกลับไป `submitted` ให้บัญชีรับเรื่อง ไม่ใช่จบงาน"
+              },
+              "response": [],
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"answers 2xx\", function () {",
+                      "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                      "});",
+                      "",
+                      "pm.test(\"the approval case closed as approved\", function () {",
+                      "    // ตัว response ของ approve คือ ApprovalCase ไม่ใช่ตัวคำขอ",
+                      "    // status ของมันเป็นหนึ่งใน pending|approved|rejected|returned|voided|cancelled",
+                      "    // จึงไม่มีทางเป็น \"submitted\" — สถานะคำขอต้องดูจาก GET แยก",
+                      "    pm.expect(pm.response.json().status).to.eql(\"approved\");",
+                      "});",
+                      "",
+                      "pm.test(\"the decision recorded the note\", function () {",
+                      "    pm.expect(pm.response.json().steps[0].note).to.be.a(\"string\").and.not.empty;",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "5D.3 บัญชีรับเรื่อง",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Acting-User",
+                    "value": "{{ap_email}}",
+                    "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+                  },
+                  {
+                    "key": "X-Company-Id",
+                    "value": "{{company_id}}",
+                    "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}",
+                    "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/external/requests/{{alt_d}}/actions/receive",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "external",
+                    "requests",
+                    "{{alt_d}}",
+                    "actions",
+                    "receive"
+                  ]
+                },
+                "description": ""
+              },
+              "response": [],
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"answers 2xx\", function () {",
+                      "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                      "});",
+                      "",
+                      "pm.test(\"status is in_progress\", function () {",
+                      "    pm.expect(pm.response.json().status).to.eql(\"in_progress\");",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "5D.4 มอบหมายต่อ",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Acting-User",
+                    "value": "{{ap_email}}",
+                    "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+                  },
+                  {
+                    "key": "X-Company-Id",
+                    "value": "{{company_id}}",
+                    "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}",
+                    "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"assignee_user_id\": \"{{assignee_user_id}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/external/requests/{{alt_d}}/actions/assign",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "external",
+                    "requests",
+                    "{{alt_d}}",
+                    "actions",
+                    "assign"
+                  ]
+                },
+                "description": "ตั้ง `assignee_user_id` ใน environment เป็นคนอื่นในแผนก FAC"
+              },
+              "response": [],
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"answers 2xx\", function () {",
+                      "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                      "});",
+                      "",
+                      "const wanted = pm.variables.get(\"assignee_user_id\");",
+                      "",
+                      "pm.test(\"ผู้ถือเรื่องเปลี่ยนเป็นคนที่มอบหมาย\", function () {",
+                      "    if (!wanted || wanted.startsWith(\"{{\")) {",
+                      "        pm.expect.fail(\"ตั้ง assignee_user_id ใน environment ก่อน (ต้องเป็นคนอื่น)\");",
+                      "    }",
+                      "    pm.expect(pm.response.json().assigneeUserId).to.eql(wanted);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "5D.5 พักงาน",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Acting-User",
+                    "value": "{{ap_email}}",
+                    "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+                  },
+                  {
+                    "key": "X-Company-Id",
+                    "value": "{{company_id}}",
+                    "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}",
+                    "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"รอยืนยันวันจัดงานจากผู้จัด\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/external/requests/{{alt_d}}/actions/hold",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "external",
+                    "requests",
+                    "{{alt_d}}",
+                    "actions",
+                    "hold"
+                  ]
+                },
+                "description": "นาฬิกา SLA หยุดเดินระหว่างพัก"
+              },
+              "response": [],
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"answers 2xx\", function () {",
+                      "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                      "});",
+                      "",
+                      "pm.test(\"status is on_hold\", function () {",
+                      "    pm.expect(pm.response.json().status).to.eql(\"on_hold\");",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "5D.6 ทำต่อ",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Acting-User",
+                    "value": "{{ap_email}}",
+                    "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+                  },
+                  {
+                    "key": "X-Company-Id",
+                    "value": "{{company_id}}",
+                    "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}",
+                    "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"note\": \"ผู้จัดยืนยันวันงานแล้ว\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/external/requests/{{alt_d}}/actions/resume",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "external",
+                    "requests",
+                    "{{alt_d}}",
+                    "actions",
+                    "resume"
+                  ]
+                },
+                "description": ""
+              },
+              "response": [],
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"answers 2xx\", function () {",
+                      "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                      "});",
+                      "",
+                      "pm.test(\"status is in_progress\", function () {",
+                      "    pm.expect(pm.response.json().status).to.eql(\"in_progress\");",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "5E ผู้ยื่นยกเลิก",
+          "description": "ใบของสาขานี้เอง — ไม่ต่อจากโฟลเดอร์ก่อนหน้า จึงกด Run ทั้ง collection ได้\n\nยกเลิกได้ทุกสถานะก่อนจบ · `cancelled` ย้อนกลับไม่ได้",
+          "item": [
+            {
+              "name": "5E.1 เปิดคำขอสำหรับสาขานี้",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Acting-User",
+                    "value": "{{requester_email}}",
+                    "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+                  },
+                  {
+                    "key": "X-Company-Id",
+                    "value": "{{company_id}}",
+                    "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}",
+                    "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"type_code\": \"{{type_code}}\",\n  \"receiver_user_id\": \"{{receiver_user_id}}\",\n  \"form_data\": {\n    \"requester_department\": \"Marketing\",\n    \"cost_center\": \"2002 - การตลาด\",\n    \"payee\": \"วรัญญา สิงหนาท (เมย์)\",\n    \"needed_by\": \"2026-09-05\",\n    \"clear_by\": \"2026-09-15\",\n    \"purpose\": \"ค่าใช้จ่ายออกบูธงาน Thailand Retail Expo 2026 จังหวัดเชียงใหม่\",\n    \"remark\": \"เบิกล่วงหน้าเป็นค่าเดินทาง ที่พัก และค่าใช้จ่ายเบ็ดเตล็ดหน้างาน\",\n    \"so_no\": \"SO-2026-00089\",\n    \"so_subject\": \"ออกบูธ Thailand Retail Expo 2026\",\n    \"ticket_no\": \"TKT-2026-00071\",\n    \"project_code\": \"PRJ-2026-0032\",\n    \"expense_items\": [\n      {\n        \"description\": \"ค่าเดินทาง (รถตู้เช่าเหมา ไป-กลับ)\",\n        \"cost_center\": \"2002 - การตลาด\",\n        \"amount\": 6000,\n        \"note\": \"-\"\n      },\n      {\n        \"description\": \"ค่าที่พัก 2 คืน\",\n        \"cost_center\": \"2002 - การตลาด\",\n        \"amount\": 5000,\n        \"note\": \"-\"\n      },\n      {\n        \"description\": \"ค่าใช้จ่ายเบ็ดเตล็ดหน้างาน\",\n        \"cost_center\": \"2002 - การตลาด\",\n        \"amount\": 4000,\n        \"note\": \"-\"\n      }\n    ]\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/external/requests",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "external",
+                    "requests"
+                  ]
+                },
+                "description": "ใบของสาขานี้เอง — ไม่ต่อจากโฟลเดอร์ก่อนหน้า จึงกด Run ทั้ง collection ได้"
+              },
+              "response": [],
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"answers 2xx\", function () {",
+                      "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                      "});",
+                      "",
+                      "pm.test(\"status is pending_approval\", function () {",
+                      "    pm.expect(pm.response.json().status).to.eql(\"pending_approval\");",
+                      "});",
+                      "",
+                      "pm.collectionVariables.set('alt_e', pm.response.json().requestNo);",
+                      "pm.collectionVariables.set('alt_e_id', pm.response.json().id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "5E.2 ยกเลิก",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Acting-User",
+                    "value": "{{requester_email}}",
+                    "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+                  },
+                  {
+                    "key": "X-Company-Id",
+                    "value": "{{company_id}}",
+                    "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}",
+                    "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"ยกเลิกการออกบูธงานนี้\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/external/requests/{{alt_e}}/actions/cancel",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "external",
+                    "requests",
+                    "{{alt_e}}",
+                    "actions",
+                    "cancel"
+                  ]
+                },
+                "description": ""
+              },
+              "response": [],
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"answers 2xx\", function () {",
+                      "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                      "});",
+                      "",
+                      "pm.test(\"status is cancelled\", function () {",
+                      "    pm.expect(pm.response.json().status).to.eql(\"cancelled\");",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "5F คำขอลูกและภาพรวม",
+          "description": "ใบของสาขานี้เอง — ไม่ต่อจากโฟลเดอร์ก่อนหน้า จึงกด Run ทั้ง collection ได้\n\nไม่มี action `create_child` — ใช้ endpoint create พร้อม `parent_request_id`",
+          "item": [
+            {
+              "name": "5F.1 เปิดคำขอต้นเรื่อง",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Acting-User",
+                    "value": "{{requester_email}}",
+                    "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+                  },
+                  {
+                    "key": "X-Company-Id",
+                    "value": "{{company_id}}",
+                    "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}",
+                    "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"type_code\": \"{{type_code}}\",\n  \"receiver_user_id\": \"{{receiver_user_id}}\",\n  \"form_data\": {\n    \"requester_department\": \"Marketing\",\n    \"cost_center\": \"2002 - การตลาด\",\n    \"payee\": \"วรัญญา สิงหนาท (เมย์)\",\n    \"needed_by\": \"2026-09-05\",\n    \"clear_by\": \"2026-09-15\",\n    \"purpose\": \"ค่าใช้จ่ายออกบูธงาน Thailand Retail Expo 2026 จังหวัดเชียงใหม่\",\n    \"remark\": \"เบิกล่วงหน้าเป็นค่าเดินทาง ที่พัก และค่าใช้จ่ายเบ็ดเตล็ดหน้างาน\",\n    \"so_no\": \"SO-2026-00089\",\n    \"so_subject\": \"ออกบูธ Thailand Retail Expo 2026\",\n    \"ticket_no\": \"TKT-2026-00071\",\n    \"project_code\": \"PRJ-2026-0032\",\n    \"expense_items\": [\n      {\n        \"description\": \"ค่าเดินทาง (รถตู้เช่าเหมา ไป-กลับ)\",\n        \"cost_center\": \"2002 - การตลาด\",\n        \"amount\": 6000,\n        \"note\": \"-\"\n      },\n      {\n        \"description\": \"ค่าที่พัก 2 คืน\",\n        \"cost_center\": \"2002 - การตลาด\",\n        \"amount\": 5000,\n        \"note\": \"-\"\n      },\n      {\n        \"description\": \"ค่าใช้จ่ายเบ็ดเตล็ดหน้างาน\",\n        \"cost_center\": \"2002 - การตลาด\",\n        \"amount\": 4000,\n        \"note\": \"-\"\n      }\n    ]\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/external/requests",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "external",
+                    "requests"
+                  ]
+                },
+                "description": "ใบของสาขานี้เอง — ไม่ต่อจากโฟลเดอร์ก่อนหน้า จึงกด Run ทั้ง collection ได้"
+              },
+              "response": [],
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"answers 2xx\", function () {",
+                      "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                      "});",
+                      "",
+                      "pm.test(\"status is pending_approval\", function () {",
+                      "    pm.expect(pm.response.json().status).to.eql(\"pending_approval\");",
+                      "});",
+                      "",
+                      "pm.collectionVariables.set('alt_f', pm.response.json().requestNo);",
+                      "pm.collectionVariables.set('alt_f_id', pm.response.json().id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "5F.2 หัวหน้าอนุมัติ",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Acting-User",
+                    "value": "{{head_email}}",
+                    "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+                  },
+                  {
+                    "key": "X-Company-Id",
+                    "value": "{{company_id}}",
+                    "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}",
+                    "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"note\": \"อนุมัติให้เบิกตามแผนงาน\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/external/requests/{{alt_f}}/actions/approve",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "external",
+                    "requests",
+                    "{{alt_f}}",
+                    "actions",
+                    "approve"
+                  ]
+                },
+                "description": "ladder ก่อนเริ่มงาน: อนุมัติแล้วกลับไป `submitted` ให้บัญชีรับเรื่อง ไม่ใช่จบงาน"
+              },
+              "response": [],
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"answers 2xx\", function () {",
+                      "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                      "});",
+                      "",
+                      "pm.test(\"the approval case closed as approved\", function () {",
+                      "    // ตัว response ของ approve คือ ApprovalCase ไม่ใช่ตัวคำขอ",
+                      "    // status ของมันเป็นหนึ่งใน pending|approved|rejected|returned|voided|cancelled",
+                      "    // จึงไม่มีทางเป็น \"submitted\" — สถานะคำขอต้องดูจาก GET แยก",
+                      "    pm.expect(pm.response.json().status).to.eql(\"approved\");",
+                      "});",
+                      "",
+                      "pm.test(\"the decision recorded the note\", function () {",
+                      "    pm.expect(pm.response.json().steps[0].note).to.be.a(\"string\").and.not.empty;",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "5F.3 เปิดคำขอลูกใต้ใบเดิม",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Acting-User",
+                    "value": "{{requester_email}}",
+                    "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+                  },
+                  {
+                    "key": "X-Company-Id",
+                    "value": "{{company_id}}",
+                    "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}",
+                    "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"type_code\": \"{{type_code}}\",\n  \"receiver_user_id\": \"{{receiver_user_id}}\",\n  \"form_data\": {\n    \"requester_department\": \"Marketing\",\n    \"cost_center\": \"2002 - การตลาด\",\n    \"payee\": \"วรัญญา สิงหนาท (เมย์)\",\n    \"needed_by\": \"2026-09-05\",\n    \"clear_by\": \"2026-09-15\",\n    \"purpose\": \"ขอเบิกเพิ่มเติมสำหรับค่าขนส่งอุปกรณ์ออกบูธ\",\n    \"remark\": \"ผูกกับคำขอต้นเรื่อง\",\n    \"so_no\": \"SO-2026-00089\",\n    \"so_subject\": \"ออกบูธ Thailand Retail Expo 2026\",\n    \"ticket_no\": \"TKT-2026-00071\",\n    \"project_code\": \"PRJ-2026-0032\",\n    \"expense_items\": [\n      {\n        \"description\": \"ค่าขนส่งอุปกรณ์ออกบูธ\",\n        \"cost_center\": \"2002 - การตลาด\",\n        \"amount\": 3500,\n        \"note\": \"-\"\n      }\n    ]\n  },\n  \"parent_request_id\": \"{{alt_f_id}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/external/requests",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "external",
+                    "requests"
+                  ]
+                },
+                "description": "`parent_request_id` เป็น **uuid** ของใบแม่ ไม่ใช่เลขที่คำขอ · ใบลูกเดินชั้นอนุมัติของตัวเอง"
+              },
+              "response": [],
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"answers 2xx\", function () {",
+                      "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                      "});",
+                      "",
+                      "pm.test(\"status is pending_approval\", function () {",
+                      "    pm.expect(pm.response.json().status).to.eql(\"pending_approval\");",
+                      "});",
+                      "",
+                      "pm.collectionVariables.set('alt_f_child', pm.response.json().requestNo);",
+                      "pm.collectionVariables.set('alt_f_child_id', pm.response.json().id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "5F.4 ดูภาพรวมใบแม่และใบลูก",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Acting-User",
+                    "value": "{{requester_email}}",
+                    "description": "อีเมลของคนที่กำลังทำรายการ — ระบบสลับตัวตนเป็นคนนี้ก่อนเข้า handler ทุกตัว"
+                  },
+                  {
+                    "key": "X-Company-Id",
+                    "value": "{{company_id}}",
+                    "description": "บริษัทที่ทำงานอยู่ — เว้นว่างได้ หมายถึงบริษัทหลักของคนใน X-Acting-User"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/external/requests/{{alt_f}}/tree",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "external",
+                    "requests",
+                    "{{alt_f}}",
+                    "tree"
+                  ]
+                },
+                "description": "`tree` เป็นที่เดียวใน API ที่คืน **ชื่อคน** (`requester`/`assignee`/`receiver`) — endpoint อื่นคืนแต่ uuid\n\nปิดใบแม่ไม่ได้ถ้าใบลูกยังไม่ปิด → `REQ_CHILDREN_OPEN`"
+              },
+              "response": [],
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"answers 2xx\", function () {",
+                      "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                      "});",
+                      "",
+                      "pm.test(\"ใบลูกอยู่ใต้ใบแม่\", function () {",
+                      "    const numbers = pm.response.json().descendants.map((n) => n.requestNo);",
+                      "    pm.expect(numbers).to.include(pm.variables.get(\"alt_f_child\"));",
+                      "});",
+                      "",
+                      "pm.test(\"tree คืนชื่อคน ไม่ใช่แค่ uuid\", function () {",
+                      "    pm.expect(pm.response.json().descendants[0].requester).to.have.property(\"displayName\");",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

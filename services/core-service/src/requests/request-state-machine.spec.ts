@@ -17,9 +17,8 @@ describe('request lifecycle (ticket model)', () => {
       expect(canTransition('draft', 'submitted')).toBe(true);
       expect(canTransition('submitted', 'in_progress')).toBe(true);
       expect(canTransition('in_progress', 'completed')).toBe(true);
-      // No matrix for the type — the result stands as delivered.
-      expect(canTransition('completed', 'approved')).toBe(true);
-      expect(canTransition('approved', 'closed')).toBe(true);
+      // No matrix for the type — nobody approves, the requester closes.
+      expect(canTransition('completed', 'closed')).toBe(true);
     });
 
     it('walks a request whose type is checked before closing', () => {
@@ -50,12 +49,16 @@ describe('request lifecycle (ticket model)', () => {
         'in_progress',
         'on_hold',
         'pending_approval',
-        'approved',
       ];
 
       for (const status of cancellable) {
         expect(canTransition(status, 'cancelled')).toBe(true);
       }
+    });
+
+    it('refuses cancelling once the work is completed or approved', () => {
+      expect(canTransition('completed', 'cancelled')).toBe(false);
+      expect(canTransition('approved', 'cancelled')).toBe(false);
     });
   });
 
@@ -68,9 +71,15 @@ describe('request lifecycle (ticket model)', () => {
      * `completed` is the check on the result. Everything in between is work in
      * progress: a ticket somebody is holding cannot jump into a queue.
      */
-    it('is reachable only from a submit or a completion', () => {
-      const mayEnter: RequestStatus[] = ['draft', 'returned', 'completed'];
-      const mayNot: RequestStatus[] = ['submitted', 'in_progress', 'on_hold'];
+    // `in_progress` since the step flow: a step's exit ladder, entered only via `advance`.
+    it('is reachable only from a submit, a completion or a flow step exit', () => {
+      const mayEnter: RequestStatus[] = [
+        'draft',
+        'returned',
+        'completed',
+        'in_progress',
+      ];
+      const mayNot: RequestStatus[] = ['submitted', 'on_hold'];
 
       for (const status of mayEnter) {
         expect(canTransition(status, 'pending_approval')).toBe(true);
@@ -113,7 +122,6 @@ describe('request lifecycle (ticket model)', () => {
         'returned',
         'in_progress',
         'on_hold',
-        'completed',
         'pending_approval',
       ];
 

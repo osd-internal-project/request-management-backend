@@ -66,8 +66,17 @@ export class AuditService {
     }
   }
 
-  async search(query: QueryAuditLogDto): Promise<Paginated<AuditLog>> {
+  /**
+   * `companyId` undefined = every company, null = system-level rows only —
+   * only `/system/audit` passes either. The key is always present so the
+   * tenant guard sees the choice was made.
+   */
+  async search(
+    query: QueryAuditLogDto,
+    companyId: string | null | undefined,
+  ): Promise<Paginated<AuditLog>> {
     const where: Prisma.AuditLogWhereInput = {
+      companyId,
       ...(query.actor_id ? { actorId: query.actor_id } : {}),
       ...(query.event_type ? { eventType: query.event_type } : {}),
       ...(query.resource_type ? { resourceType: query.resource_type } : {}),

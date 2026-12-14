@@ -1,7 +1,1228 @@
 [
   {
-    "name": "get_request_types",
-    "description": "ขั้น 2 — ประเภทคำขอที่ผู้ใช้รายนี้เปิดได้",
+    "name": "assistant_get_approvals",
+    "description": "งานที่รอฉันอนุมัติ — รายการที่รอการตัดสินใจของผู้ถาม รวมงานที่รับมอบหมายแทนคนอื่น · `waiting_days` = รอมากี่วันแล้ว · อนุมัติ/ตีกลับทำบนหน้าจอหรือผ่าน action ของคำขอ",
+    "input_schema": {
+      "type": "object",
+      "properties": {}
+    },
+    "x-request": {
+      "method": "GET",
+      "path": "/api/v1/assistant/approvals"
+    },
+    "x-acting-permission": [
+      "approval.decide"
+    ],
+    "x-permission": [
+      "integration.approval.decide"
+    ],
+    "x-sensitive-resource": ""
+  },
+  {
+    "name": "assistant_get_deals_closing",
+    "description": "ดีลที่ใกล้ปิด — ดีลที่ยังเปิดและคาดว่าจะปิดภายใน `days` วัน (ค่าเริ่มต้น 30) เรียงวันคาดปิดก่อน-หลัง · `past_expected_close` = เลยวันคาดปิดแล้วแต่ยังไม่ปิด · `view=mine` เฉพาะดีลของผู้ถาม",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "view": {
+          "type": "string",
+          "enum": [
+            "mine",
+            "all"
+          ],
+          "description": "`mine` = ดีลที่ผู้ถามเป็นเจ้าของ · `all` (ค่าเริ่มต้น) = ทุกดีลที่มองเห็น"
+        },
+        "days": {
+          "default": 30,
+          "example": 30,
+          "type": "integer",
+          "maximum": 365,
+          "minimum": 1,
+          "description": "คาดปิดภายในกี่วันนับจากวันนี้ (รวมดีลที่เลยวันคาดปิดแล้วแต่ยังเปิด)"
+        }
+      }
+    },
+    "x-request": {
+      "method": "GET",
+      "path": "/api/v1/assistant/deals/closing"
+    },
+    "x-acting-permission": [
+      "crm.sales.read"
+    ],
+    "x-permission": [
+      "integration.crm.sales.read"
+    ],
+    "x-sensitive-resource": ""
+  },
+  {
+    "name": "assistant_get_deals_silent",
+    "description": "ดีลที่เงียบหรือเลยนัดติดตาม — `silent` = ดีลที่ไม่มีกิจกรรมเกินเกณฑ์ของบริษัท · `follow_up_overdue` = เลยวันนัดติดตามแล้ว · `view=mine` เฉพาะดีลของผู้ถาม",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "view": {
+          "type": "string",
+          "enum": [
+            "mine",
+            "all"
+          ],
+          "description": "`mine` = ดีลที่ผู้ถามเป็นเจ้าของ · `all` (ค่าเริ่มต้น) = ทุกดีลที่มองเห็น"
+        }
+      }
+    },
+    "x-request": {
+      "method": "GET",
+      "path": "/api/v1/assistant/deals/silent"
+    },
+    "x-acting-permission": [
+      "crm.sales.read"
+    ],
+    "x-permission": [
+      "integration.crm.sales.read"
+    ],
+    "x-sensitive-resource": ""
+  },
+  {
+    "name": "assistant_get_kb_articles",
+    "description": "ค้นบทความในคลังความรู้ — บทความที่เผยแพร่แล้วซึ่งตอบคำถามได้ เรียงตามความเกี่ยวข้อง · ใช้ก่อนตอบคำถามวิธีทำ/แก้ปัญหา แล้วอ้าง `article_no` ในคำตอบ",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "q": {
+          "example": "ตั้งค่า VPN",
+          "type": "string",
+          "maxLength": 200,
+          "minLength": 1,
+          "description": "คำค้นภาษาธรรมดา — หัวเรื่อง เนื้อหา แท็ก หรือรหัสสินค้า"
+        },
+        "limit": {
+          "maximum": 20,
+          "default": 5,
+          "example": 5,
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "q"
+      ]
+    },
+    "x-request": {
+      "method": "GET",
+      "path": "/api/v1/assistant/kb/articles"
+    },
+    "x-acting-permission": [
+      "notification.read"
+    ],
+    "x-permission": [
+      "integration.assistant.read"
+    ],
+    "x-sensitive-resource": ""
+  },
+  {
+    "name": "assistant_get_projects_at_risk",
+    "description": "โครงการที่มีปัญหา — โครงการที่กำลังดำเนินอยู่ที่สุขภาพแดงหรือเหลือง แย่สุดก่อน · `why` บอกสาเหตุ (ต้นทุนโตเกินงบ `costGrowthPct`, งานล่าช้า, ความเสี่ยงสูง, ประเด็นเลยกำหนด, งวดเงินค้าง) · เห็นเฉพาะโครงการที่ผู้ถามมองเห็นบนหน้าจอ",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": [
+            "red",
+            "amber"
+          ],
+          "description": "`red` = เฉพาะสุขภาพแดง · ไม่ระบุ = แดงและเหลือง"
+        }
+      }
+    },
+    "x-request": {
+      "method": "GET",
+      "path": "/api/v1/assistant/projects/at-risk"
+    },
+    "x-acting-permission": [
+      "notification.read"
+    ],
+    "x-permission": [
+      "integration.assistant.read"
+    ],
+    "x-sensitive-resource": ""
+  },
+  {
+    "name": "assistant_get_service_jobs",
+    "description": "งานบริการที่ยังค้าง — ใบสั่งงานบริการที่ยังไม่ปิด พร้อม `overdue` เมื่อเลย SLA แล้ว · `overdue=true` เฉพาะที่เลย SLA",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "overdue": {
+          "type": "string",
+          "enum": [
+            "true"
+          ],
+          "description": "`true` = เฉพาะงานที่เลย SLA แล้ว"
+        },
+        "customer_id": {
+          "type": "string",
+          "description": "เฉพาะลูกค้ารายนี้ (id)"
+        }
+      }
+    },
+    "x-request": {
+      "method": "GET",
+      "path": "/api/v1/assistant/service-jobs"
+    },
+    "x-acting-permission": [
+      "service.asset.read"
+    ],
+    "x-permission": [
+      "integration.service.asset.read"
+    ],
+    "x-sensitive-resource": ""
+  },
+  {
+    "name": "assistant_get_summary",
+    "description": "ตัวเลขสรุปของฉัน — ภาพรวมของผู้ถามในคำตอบเดียว — คำขอค้าง/เลย SLA, งานรออนุมัติ, Lead/ดีล/กิจกรรมของฉัน, ดีลคาดปิดใน 30 วัน, สุขภาพโครงการ (แดง/เหลือง/เขียว), งานบริการเปิดอยู่/เลย SLA · หมวดที่ผู้ถามไม่มีสิทธิ์ดูบนหน้าจอจะเป็น null · ใช้ตอบคำถามกว้าง ๆ ว่า \"วันนี้มีอะไรต้องทำ\"",
+    "input_schema": {
+      "type": "object",
+      "properties": {}
+    },
+    "x-request": {
+      "method": "GET",
+      "path": "/api/v1/assistant/summary"
+    },
+    "x-acting-permission": [
+      "notification.read"
+    ],
+    "x-permission": [
+      "integration.assistant.read"
+    ],
+    "x-sensitive-resource": ""
+  },
+  {
+    "name": "crm_get_customers",
+    "description": "ค้นทะเบียนลูกค้า — status: draft · active · suspended · inactive",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "page": {
+          "minimum": 1,
+          "default": 1,
+          "type": "integer",
+          "description": "เลขหน้าที่ต้องการ เริ่มที่ 1"
+        },
+        "page_size": {
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20,
+          "type": "integer",
+          "description": "จำนวนรายการต่อหน้า"
+        },
+        "sort": {
+          "example": "-createdAt",
+          "type": "string",
+          "pattern": "^-?[a-zA-Z_][a-zA-Z0-9_]*$",
+          "description": "`sort=field` เรียงขึ้น, `sort=-field` เรียงลง"
+        },
+        "search": {
+          "example": "ตัวอย่าง",
+          "type": "string",
+          "description": "ค้นจากชื่อไทย ชื่ออังกฤษ รหัสลูกค้า เลขผู้เสียภาษี หรือผู้ติดต่อ (ชื่อ อีเมล เบอร์ LINE id) หรือที่อยู่ (ถนน แขวง เขต จังหวัด รหัสไปรษณีย์)"
+        },
+        "status": {
+          "example": "active",
+          "type": "string",
+          "enum": [
+            "draft",
+            "active",
+            "suspended",
+            "inactive"
+          ]
+        },
+        "segment_value_id": {
+          "type": "string",
+          "description": "id ค่ากลุ่มลูกค้าตามที่บริษัทตั้งค่าไว้"
+        },
+        "account_owner_user_id": {
+          "type": "string",
+          "description": "id ผู้ดูแลบัญชีจาก `GET /request/users`"
+        },
+        "view": {
+          "example": "mine",
+          "type": "string",
+          "enum": [
+            "mine",
+            "all"
+          ],
+          "description": "`mine` เฉพาะลูกค้าที่ฉันเป็นผู้ดูแลบัญชี"
+        }
+      }
+    },
+    "x-request": {
+      "method": "GET",
+      "path": "/api/v1/crm/customers"
+    },
+    "x-acting-permission": [
+      "crm.customer.read"
+    ],
+    "x-permission": [
+      "integration.crm.customer.read"
+    ],
+    "x-sensitive-resource": "customer"
+  },
+  {
+    "name": "crm_get_customers_id",
+    "description": "รายละเอียดลูกค้า — เลขผู้เสียภาษีถูกปกปิดถ้าไม่มีสิทธิ์อ่านข้อมูลอ่อนไหว (CM-08)",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "x-request": {
+      "method": "GET",
+      "path": "/api/v1/crm/customers/{id}"
+    },
+    "x-acting-permission": [
+      "crm.customer.read"
+    ],
+    "x-permission": [
+      "integration.crm.customer.read"
+    ],
+    "x-sensitive-resource": "customer"
+  },
+  {
+    "name": "crm_get_customers_id_summary",
+    "description": "ตัวเลขสรุปหน้าลูกค้า 360°",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "x-request": {
+      "method": "GET",
+      "path": "/api/v1/crm/customers/{id}/summary"
+    },
+    "x-acting-permission": [
+      "crm.customer.read"
+    ],
+    "x-permission": [
+      "integration.crm.customer.read"
+    ],
+    "x-sensitive-resource": ""
+  },
+  {
+    "name": "crm_get_leads",
+    "description": "ค้นรายชื่อ Lead — view=mine|all|unassigned — unassigned คือกองกลางที่ยังไม่มีเจ้าของ",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "page": {
+          "minimum": 1,
+          "default": 1,
+          "type": "integer",
+          "description": "เลขหน้าที่ต้องการ เริ่มที่ 1"
+        },
+        "page_size": {
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20,
+          "type": "integer",
+          "description": "จำนวนรายการต่อหน้า"
+        },
+        "sort": {
+          "example": "-createdAt",
+          "type": "string",
+          "pattern": "^-?[a-zA-Z_][a-zA-Z0-9_]*$",
+          "description": "`sort=field` เรียงขึ้น, `sort=-field` เรียงลง"
+        },
+        "search": {
+          "example": "ตัวอย่าง",
+          "type": "string",
+          "description": "ค้นจากชื่อ ชื่อผู้ติดต่อ อีเมล หรือเบอร์โทร"
+        },
+        "status": {
+          "example": "new",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,29}$",
+          "description": "รหัสขั้นจาก `GET /crm/leads/statuses`"
+        },
+        "view": {
+          "example": "unassigned",
+          "type": "string",
+          "enum": [
+            "mine",
+            "all",
+            "unassigned"
+          ],
+          "description": "`mine` ของฉัน · `all` ทั้งหมดที่เห็นได้ · `unassigned` กองกลางที่ยังไม่มีเจ้าของ"
+        },
+        "campaign_id": {
+          "type": "string",
+          "description": "id แคมเปญจาก `GET /crm/campaigns`"
+        },
+        "new_customer": {
+          "type": "string",
+          "enum": [
+            "true"
+          ],
+          "description": "true = เฉพาะ Lead ที่ยังไม่ผูกลูกค้าในทะเบียน (ลูกค้าใหม่)"
+        }
+      }
+    },
+    "x-request": {
+      "method": "GET",
+      "path": "/api/v1/crm/leads"
+    },
+    "x-acting-permission": [
+      "crm.lead.read"
+    ],
+    "x-permission": [
+      "integration.crm.lead.read"
+    ],
+    "x-sensitive-resource": ""
+  },
+  {
+    "name": "crm_get_leads_id",
+    "description": "รายละเอียด Lead พร้อมกิจกรรม — นอกขอบเขตที่มองเห็นตอบ 404 ไม่ใช่ 403 (SCOPE-03)",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "x-request": {
+      "method": "GET",
+      "path": "/api/v1/crm/leads/{id}"
+    },
+    "x-acting-permission": [
+      "crm.lead.read"
+    ],
+    "x-permission": [
+      "integration.crm.lead.read"
+    ],
+    "x-sensitive-resource": ""
+  },
+  {
+    "name": "crm_get_leads_statuses",
+    "description": "ขั้นของ Lead ทั้งชุด — ส่งทั้งชุดรวมที่ปิดใช้งาน เพราะ Lead ที่ค้างบนขั้นที่เพิ่งปิดยังต้องมีชื่อและสีให้แสดง — หน้าจอเป็นคนกรอง active เอง. โค้ดตั้งได้ต่อบริษัท ไม่ใช่ enum",
+    "input_schema": {
+      "type": "object",
+      "properties": {}
+    },
+    "x-request": {
+      "method": "GET",
+      "path": "/api/v1/crm/leads/statuses"
+    },
+    "x-acting-permission": [
+      "crm.lead.read"
+    ],
+    "x-permission": [
+      "integration.crm.lead.read"
+    ],
+    "x-sensitive-resource": ""
+  },
+  {
+    "name": "crm_get_opportunities",
+    "description": "ค้นโอกาสการขาย — stage: qualifying · proposing · negotiating · won · lost",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "page": {
+          "minimum": 1,
+          "default": 1,
+          "type": "integer",
+          "description": "เลขหน้าที่ต้องการ เริ่มที่ 1"
+        },
+        "page_size": {
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20,
+          "type": "integer",
+          "description": "จำนวนรายการต่อหน้า"
+        },
+        "sort": {
+          "example": "-createdAt",
+          "type": "string",
+          "pattern": "^-?[a-zA-Z_][a-zA-Z0-9_]*$",
+          "description": "`sort=field` เรียงขึ้น, `sort=-field` เรียงลง"
+        },
+        "search": {
+          "example": "ตัวอย่าง",
+          "type": "string",
+          "description": "ค้นจากชื่อโอกาส รหัสโอกาส ชื่อผู้มุ่งหวัง หรือชื่อลูกค้า"
+        },
+        "stage": {
+          "example": "proposing",
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/Object"
+            }
+          ],
+          "enum": [
+            "qualifying",
+            "proposing",
+            "negotiating",
+            "won",
+            "lost"
+          ],
+          "type": "string"
+        },
+        "open": {
+          "example": "true",
+          "type": "string",
+          "enum": [
+            "true"
+          ],
+          "description": "`true` = เฉพาะที่ยังไม่ won/lost"
+        },
+        "customer_id": {
+          "type": "string",
+          "description": "id ลูกค้าจาก `GET /crm/customers`"
+        },
+        "deal_type": {
+          "type": "string",
+          "enum": [
+            "new_business",
+            "upsell",
+            "cross_sell",
+            "renewal"
+          ]
+        },
+        "view": {
+          "example": "mine",
+          "type": "string",
+          "enum": [
+            "mine",
+            "all"
+          ]
+        },
+        "follow_up": {
+          "example": "overdue",
+          "type": "string",
+          "enum": [
+            "overdue",
+            "stale"
+          ],
+          "description": "`overdue` เลยนัดติดตามแล้ว · `stale` ถูกเตือนว่าเงียบเกินเกณฑ์"
+        },
+        "closing_within_days": {
+          "example": 30,
+          "type": "integer",
+          "maximum": 365,
+          "minimum": 1,
+          "description": "ดีลที่ยังเปิดและคาดปิดภายใน N วัน (รวมที่เลยวันคาดปิดแล้ว)"
+        }
+      }
+    },
+    "x-request": {
+      "method": "GET",
+      "path": "/api/v1/crm/opportunities"
+    },
+    "x-acting-permission": [
+      "crm.sales.read"
+    ],
+    "x-permission": [
+      "integration.crm.sales.read"
+    ],
+    "x-sensitive-resource": ""
+  },
+  {
+    "name": "crm_get_opportunities_id",
+    "description": "รายละเอียดโอกาสการขาย",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "x-request": {
+      "method": "GET",
+      "path": "/api/v1/crm/opportunities/{id}"
+    },
+    "x-acting-permission": [
+      "crm.sales.read"
+    ],
+    "x-permission": [
+      "integration.crm.sales.read"
+    ],
+    "x-sensitive-resource": ""
+  },
+  {
+    "name": "crm_get_quotations",
+    "description": "ค้นใบเสนอราคา — current=true คัดเฉพาะเวอร์ชันล่าสุดของแต่ละเลขที่",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "page": {
+          "minimum": 1,
+          "default": 1,
+          "type": "integer",
+          "description": "เลขหน้าที่ต้องการ เริ่มที่ 1"
+        },
+        "page_size": {
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20,
+          "type": "integer",
+          "description": "จำนวนรายการต่อหน้า"
+        },
+        "sort": {
+          "example": "-createdAt",
+          "type": "string",
+          "pattern": "^-?[a-zA-Z_][a-zA-Z0-9_]*$",
+          "description": "`sort=field` เรียงขึ้น, `sort=-field` เรียงลง"
+        },
+        "opportunity_id": {
+          "type": "string",
+          "description": "id โอกาสการขายจาก `GET /crm/opportunities`"
+        },
+        "customer_id": {
+          "type": "string",
+          "description": "id ลูกค้าจาก `GET /crm/customers`"
+        },
+        "status": {
+          "example": "sent",
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/Object"
+            }
+          ],
+          "enum": [
+            "draft",
+            "pending_approval",
+            "approved",
+            "sent",
+            "accepted",
+            "declined",
+            "superseded",
+            "cancelled"
+          ],
+          "type": "string"
+        },
+        "search": {
+          "example": "ตัวอย่าง",
+          "type": "string",
+          "description": "ค้นจากเลขที่ใบเสนอราคา ชื่อเรื่อง หรือชื่อคู่ค้า"
+        },
+        "current": {
+          "example": "true",
+          "type": "string",
+          "enum": [
+            "true"
+          ],
+          "description": "`true` = ซ่อนฉบับที่ถูกเวอร์ชันใหม่แทนแล้ว"
+        },
+        "view": {
+          "example": "mine",
+          "type": "string",
+          "enum": [
+            "mine",
+            "all"
+          ]
+        }
+      }
+    },
+    "x-request": {
+      "method": "GET",
+      "path": "/api/v1/crm/quotations"
+    },
+    "x-acting-permission": [
+      "crm.sales.read"
+    ],
+    "x-permission": [
+      "integration.crm.sales.read"
+    ],
+    "x-sensitive-resource": "quotation"
+  },
+  {
+    "name": "crm_get_quotations_id",
+    "description": "รายละเอียดใบเสนอราคา — ต้นทุนและ margin ถูกปกปิดถ้าไม่มีสิทธิ์อ่านข้อมูลอ่อนไหว",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "x-request": {
+      "method": "GET",
+      "path": "/api/v1/crm/quotations/{id}"
+    },
+    "x-acting-permission": [
+      "crm.sales.read"
+    ],
+    "x-permission": [
+      "integration.crm.sales.read"
+    ],
+    "x-sensitive-resource": "quotation"
+  },
+  {
+    "name": "crm_patch_leads_id_owner",
+    "description": "รับ Lead หรือแจกให้คนอื่น — owner_user_id ว่าง = รับเอง. ใบที่มีเจ้าของแล้วต้องระบุปลายทางว่าโอนให้ใคร",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "owner_user_id": {
+          "type": "string",
+          "description": "id ผู้รับจาก `GET /request/users` — ว่าง = รับเอง · ใบที่มีเจ้าของแล้วต้องระบุ",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "x-request": {
+      "method": "PATCH",
+      "path": "/api/v1/crm/leads/{id}/owner"
+    },
+    "x-acting-permission": [
+      "crm.lead.manage"
+    ],
+    "x-permission": [
+      "integration.crm.lead.manage"
+    ],
+    "x-sensitive-resource": ""
+  },
+  {
+    "name": "crm_patch_leads_id_status",
+    "description": "เลื่อนขั้น Lead ในไปป์ไลน์ — ปลายทางต้องเป็น kind open เท่านั้น — ขั้นที่เป็น won/lost ถูกปฏิเสธด้วย 409 ให้ใช้ convert หรือ disqualify แทน",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "example": "contacted",
+          "description": "รหัสขั้นจาก `GET /crm/leads/statuses` — ต้องเป็นขั้น kind `open` ขั้น won/lost ตอบ 409",
+          "pattern": "^[a-z][a-z0-9_]{0,29}$"
+        }
+      },
+      "required": [
+        "id",
+        "status"
+      ]
+    },
+    "x-request": {
+      "method": "PATCH",
+      "path": "/api/v1/crm/leads/{id}/status"
+    },
+    "x-acting-permission": [
+      "crm.lead.manage"
+    ],
+    "x-permission": [
+      "integration.crm.lead.manage"
+    ],
+    "x-sensitive-resource": ""
+  },
+  {
+    "name": "crm_post_leads",
+    "description": "สร้าง Lead",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "example": "บริษัท ตัวอย่าง จำกัด",
+          "description": "ชื่อบริษัทหรือชื่อผู้มุ่งหวัง",
+          "maxLength": 255,
+          "minLength": 1
+        },
+        "contact_name": {
+          "type": "string",
+          "example": "สมชาย ใจดี",
+          "description": "ชื่อผู้ติดต่อ",
+          "maxLength": 255
+        },
+        "phone": {
+          "type": "string",
+          "example": "081-234-5678",
+          "maxLength": 50
+        },
+        "email": {
+          "type": "string",
+          "example": "somchai@example.com",
+          "format": "email"
+        },
+        "note": {
+          "type": "string",
+          "example": "สนใจระบบ ERP สำหรับ 50 ผู้ใช้",
+          "maxLength": 2000
+        },
+        "source_code": {
+          "type": "string",
+          "example": "website",
+          "description": "รหัสแหล่งที่มาตามที่บริษัทตั้งค่าไว้",
+          "maxLength": 64
+        },
+        "campaign_code": {
+          "type": "string",
+          "example": "EXPO-2026-Q4",
+          "maxLength": 40
+        },
+        "customer_id": {
+          "type": "string",
+          "description": "id ลูกค้าเดิมจาก `GET /crm/customers` — เว้นว่างถ้ายังไม่มีในทะเบียน"
+        },
+        "contact_position": {
+          "type": "string",
+          "example": "ผู้จัดการฝ่ายไอที",
+          "maxLength": 255
+        },
+        "name_en": {
+          "type": "string",
+          "example": "Example Co., Ltd.",
+          "maxLength": 255
+        },
+        "tax_id": {
+          "type": "string",
+          "example": "0000000000000",
+          "description": "เลขประจำตัวผู้เสียภาษี 13 หลัก",
+          "maxLength": 20
+        },
+        "industry": {
+          "type": "string",
+          "example": "การผลิต",
+          "maxLength": 120
+        },
+        "company_size": {
+          "type": "string",
+          "example": "ขนาดกลาง (51–200 คน)",
+          "maxLength": 60
+        },
+        "employee_count": {
+          "type": "integer",
+          "example": 120,
+          "minimum": 0
+        },
+        "product_group": {
+          "type": "string",
+          "example": "ERP",
+          "maxLength": 120
+        },
+        "sub_product": {
+          "type": "string",
+          "example": "Finance",
+          "maxLength": 120
+        },
+        "project_revenue": {
+          "type": "number",
+          "example": 1500000,
+          "description": "มูลค่าโครงการที่คาด (บาท)",
+          "minimum": 0
+        },
+        "address_line": {
+          "type": "string",
+          "example": "99/9 ถนนตัวอย่าง",
+          "maxLength": 500
+        },
+        "district": {
+          "type": "string",
+          "example": "บางรัก",
+          "maxLength": 120
+        },
+        "province": {
+          "type": "string",
+          "example": "กรุงเทพมหานคร",
+          "maxLength": 120
+        },
+        "postal_code": {
+          "type": "string",
+          "example": "10500",
+          "maxLength": 10
+        },
+        "country": {
+          "type": "string",
+          "example": "TH",
+          "description": "รหัสประเทศ 2 ตัวอักษร (ISO 3166-1)",
+          "maxLength": 2
+        },
+        "discovery_need": {
+          "type": "string",
+          "example": "ระบบโทรศัพท์สาขาเก่า ต่อสายไม่ได้ช่วงเย็น",
+          "description": "ความต้องการ / Pain Point",
+          "maxLength": 4000
+        },
+        "discovery_budget": {
+          "type": "object",
+          "example": 800000,
+          "description": "งบประมาณ (บาท)",
+          "minimum": 0
+        },
+        "discovery_budget_note": {
+          "type": "string",
+          "example": "ตั้งงบไว้ในปีงบ 2570",
+          "description": "หมายเหตุงบ — ใช้แทนตัวเลขได้เมื่อลูกค้าไม่เปิดเผย",
+          "maxLength": 500
+        },
+        "discovery_decision_maker": {
+          "type": "string",
+          "example": "คุณสมชาย · ผู้อำนวยการฝ่ายไอที",
+          "maxLength": 255
+        },
+        "discovery_timeframe": {
+          "type": "object",
+          "example": "2026-12-31",
+          "description": "คาดว่าจะตัดสินใจภายใน (วันที่)",
+          "format": "date-time"
+        },
+        "intake_data": {
+          "type": "object",
+          "description": "ข้อมูลที่ช่องทางเก็บมาแต่ไม่มีช่องใน Lead — JSON object ใดก็ได้ ไม่เกิน 16 KB. แก้ภายหลังด้วย `PATCH …/leads/{id}/intake-data`",
+          "example": {
+            "budget_range": "1-3M",
+            "interested_in": [
+              "CCTV",
+              "Network"
+            ]
+          },
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "x-request": {
+      "method": "POST",
+      "path": "/api/v1/crm/leads"
+    },
+    "x-acting-permission": [
+      "crm.lead.manage"
+    ],
+    "x-permission": [
+      "integration.crm.lead.manage"
+    ],
+    "x-sensitive-resource": ""
+  },
+  {
+    "name": "crm_post_leads_id_activities",
+    "description": "ลงกิจกรรมของ Lead — type: call · email · meeting · task · note · visit · line · social — outcome (reached · no_answer · interested · not_interested) ใช้กับการติดต่อเท่านั้น",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "call",
+            "email",
+            "meeting",
+            "task",
+            "note",
+            "visit",
+            "line",
+            "social"
+          ],
+          "example": "call"
+        },
+        "subject": {
+          "type": "string",
+          "example": "โทรนัดเดโม",
+          "maxLength": 255,
+          "minLength": 1
+        },
+        "detail": {
+          "type": "string",
+          "example": "ลูกค้าขอดูโมดูลบัญชีก่อน",
+          "maxLength": 4000
+        },
+        "due_at": {
+          "type": "string",
+          "example": "2026-09-30T10:00:00+07:00",
+          "description": "ใส่ = นัดไว้ ยังไม่ทำ · ไม่ใส่ = ทำไปแล้ว ปิดทันที — ลงผิดช่องแล้วระบบนับความเคลื่อนไหวผิด",
+          "format": "date-time"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "reached",
+            "no_answer",
+            "interested",
+            "not_interested"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "subject",
+        "type"
+      ]
+    },
+    "x-request": {
+      "method": "POST",
+      "path": "/api/v1/crm/leads/{id}/activities"
+    },
+    "x-acting-permission": [
+      "crm.lead.manage"
+    ],
+    "x-permission": [
+      "integration.crm.lead.manage"
+    ],
+    "x-sensitive-resource": ""
+  },
+  {
+    "name": "crm_post_leads_id_convert",
+    "description": "แปลง Lead เป็นโอกาสการขาย — ปิด Lead ด้วยสถานะ kind won แล้วคืน **โอกาสการขาย** — ยังไม่สร้างทะเบียนลูกค้า ทะเบียนเกิดตอนเปิดใบสั่งขาย. ไม่ส่ง customer_id ก็ได้ ข้อมูลจาก Lead จะไปอยู่เป็น prospect บนโอกาสการขาย",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "customer_id": {
+          "type": "string",
+          "description": "id ลูกค้าเดิมจาก `GET /crm/customers` — ว่าง = ผู้มุ่งหวัง ลูกค้าเกิดตอนเปิดใบสั่งขาย"
+        },
+        "title": {
+          "type": "string",
+          "example": "ERP สำหรับบริษัท ตัวอย่าง จำกัด",
+          "description": "ชื่อโอกาสการขาย — ว่าง = ใช้ชื่อ Lead",
+          "maxLength": 255
+        },
+        "amount": {
+          "type": "number",
+          "example": 1500000,
+          "description": "มูลค่าที่คาด (บาท)",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "x-request": {
+      "method": "POST",
+      "path": "/api/v1/crm/leads/{id}/convert"
+    },
+    "x-acting-permission": [
+      "crm.lead.manage"
+    ],
+    "x-permission": [
+      "integration.crm.lead.manage"
+    ],
+    "x-sensitive-resource": ""
+  },
+  {
+    "name": "crm_post_opportunities",
+    "description": "สร้างโอกาสการขาย — ส่ง customer_id หรือ prospect_name อย่างใดอย่างหนึ่ง — ฐานข้อมูลบังคับไว้",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "customer_id": {
+          "type": "string",
+          "description": "id ลูกค้าเดิมจาก `GET /crm/customers` — ว่างได้ แต่ต้องส่ง `prospect_name` แทน"
+        },
+        "prospect_name": {
+          "type": "string",
+          "example": "บริษัท ตัวอย่าง จำกัด",
+          "description": "บังคับเมื่อไม่ส่ง `customer_id`",
+          "maxLength": 255
+        },
+        "prospect_tax_id": {
+          "type": "string",
+          "example": "0000000000000",
+          "maxLength": 20
+        },
+        "prospect_contact_name": {
+          "type": "string",
+          "example": "สมชาย ใจดี",
+          "maxLength": 255
+        },
+        "prospect_phone": {
+          "type": "string",
+          "example": "081-234-5678",
+          "maxLength": 50
+        },
+        "prospect_email": {
+          "type": "string",
+          "example": "somchai@example.com",
+          "format": "email"
+        },
+        "title": {
+          "type": "string",
+          "example": "ERP สำหรับบริษัท ตัวอย่าง จำกัด",
+          "maxLength": 255,
+          "minLength": 1
+        },
+        "amount": {
+          "type": "number",
+          "example": 1500000,
+          "description": "มูลค่าที่คาด (บาท)",
+          "minimum": 0
+        },
+        "probability": {
+          "type": "integer",
+          "example": 40,
+          "description": "โอกาสปิดได้ (%)",
+          "maximum": 100,
+          "minimum": 0
+        },
+        "expected_close_at": {
+          "type": "string",
+          "example": "2026-12-31",
+          "description": "วันที่คาดว่าจะปิด"
+        },
+        "product_codes": {
+          "example": [
+            "ERP-FIN"
+          ],
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]+$"
+          }
+        },
+        "deal_type": {
+          "type": "string",
+          "enum": [
+            "new_business",
+            "upsell",
+            "cross_sell",
+            "renewal"
+          ],
+          "default": "new_business"
+        }
+      },
+      "required": [
+        "title"
+      ]
+    },
+    "x-request": {
+      "method": "POST",
+      "path": "/api/v1/crm/opportunities"
+    },
+    "x-acting-permission": [
+      "crm.sales.manage"
+    ],
+    "x-permission": [
+      "integration.crm.sales.manage"
+    ],
+    "x-sensitive-resource": ""
+  },
+  {
+    "name": "disbursement_get_disbursements",
+    "description": "รายการใบเบิกที่ผู้ใช้เห็นได้ — กรองหลายสถานะ, ของฉัน, เลยกำหนดเคลียร์",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "page": {
+          "minimum": 1,
+          "default": 1,
+          "type": "integer",
+          "description": "เลขหน้าที่ต้องการ เริ่มที่ 1"
+        },
+        "page_size": {
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20,
+          "type": "integer",
+          "description": "จำนวนรายการต่อหน้า"
+        },
+        "sort": {
+          "example": "-createdAt",
+          "type": "string",
+          "pattern": "^-?[a-zA-Z_][a-zA-Z0-9_]*$",
+          "description": "`sort=field` เรียงขึ้น, `sort=-field` เรียงลง"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "ADVANCE",
+            "PETTY_CASH"
+          ]
+        },
+        "status": {
+          "example": "PAID,CLEARING",
+          "type": "string",
+          "maxLength": 120,
+          "description": "หนึ่งสถานะ หรือหลายสถานะคั่นด้วย ,"
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "mine",
+            "all"
+          ]
+        },
+        "overdue": {
+          "type": "boolean",
+          "description": "true = เฉพาะที่เลยกำหนดส่งเคลียร์และยังไม่ปิด"
+        }
+      }
+    },
+    "x-request": {
+      "method": "GET",
+      "path": "/api/v1/disbursement/disbursements"
+    },
+    "x-acting-permission": [
+      "request.read"
+    ],
+    "x-permission": [
+      "integration.request.read"
+    ],
+    "x-sensitive-resource": ""
+  },
+  {
+    "name": "disbursement_get_disbursements_docno",
+    "description": "รายละเอียดใบเบิก รายการประมาณการ/ใช้จริง และ movement เงิน",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "docNo": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "docNo"
+      ]
+    },
+    "x-request": {
+      "method": "GET",
+      "path": "/api/v1/disbursement/disbursements/{docNo}"
+    },
+    "x-acting-permission": [
+      "request.read"
+    ],
+    "x-permission": [
+      "integration.request.read"
+    ],
+    "x-sensitive-resource": ""
+  },
+  {
+    "name": "request_get_request_types",
+    "description": "ประเภทคำขอที่ผู้ใช้รายนี้เปิดได้ ณ ตอนนี้",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -17,12 +1238,19 @@
     },
     "x-request": {
       "method": "GET",
-      "path": "/api/v1/external/request-types"
-    }
+      "path": "/api/v1/request/request-types"
+    },
+    "x-acting-permission": [
+      "request.create"
+    ],
+    "x-permission": [
+      "integration.request.create"
+    ],
+    "x-sensitive-resource": ""
   },
   {
-    "name": "get_request_types_code_form",
-    "description": "ขั้น 3 — ฟอร์มและตัวเลือกที่ต้องถาม มาจากประเภทคำขอโดยตรง",
+    "name": "request_get_request_types_code_form",
+    "description": "ฟอร์ม ตัวเลือก ผู้รับที่เลือกได้ และกติกาของประเภทคำขอนี้",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -38,31 +1266,39 @@
     },
     "x-request": {
       "method": "GET",
-      "path": "/api/v1/external/request-types/{code}/form"
-    }
+      "path": "/api/v1/request/request-types/{code}/form"
+    },
+    "x-acting-permission": [
+      "request.create"
+    ],
+    "x-permission": [
+      "integration.request.create"
+    ],
+    "x-sensitive-resource": ""
   },
   {
-    "name": "get_requests",
-    "description": "ขั้น 5 และ 11 — คิวงานของผู้ใช้รายนี้",
+    "name": "request_get_requests",
+    "description": "คิวงานของผู้ใช้รายนี้ แบ่งตามมุมมองที่เลือก",
     "input_schema": {
       "type": "object",
       "properties": {
         "page": {
           "minimum": 1,
           "default": 1,
-          "type": "number",
+          "type": "integer",
           "description": "เลขหน้าที่ต้องการ เริ่มที่ 1"
         },
         "page_size": {
           "minimum": 1,
           "maximum": 100,
           "default": 20,
-          "type": "number",
+          "type": "integer",
           "description": "จำนวนรายการต่อหน้า"
         },
         "sort": {
           "example": "-createdAt",
           "type": "string",
+          "pattern": "^-?[a-zA-Z_][a-zA-Z0-9_]*$",
           "description": "`sort=field` เรียงขึ้น, `sort=-field` เรียงลง"
         },
         "view": {
@@ -95,6 +1331,16 @@
         "type_code": {
           "type": "string"
         },
+        "ref_type": {
+          "example": "opportunity",
+          "type": "string",
+          "description": "คำขอที่ผูกกับเอกสารชนิดนี้ — ใช้คู่กับ ref_id"
+        },
+        "ref_id": {
+          "example": "D-501",
+          "type": "string",
+          "description": "เลขที่เอกสารที่คำขอผูกอยู่ เช่นเลขดีล"
+        },
         "q": {
           "type": "string",
           "description": "ค้นหาเลขที่ / อ้างอิง"
@@ -107,12 +1353,19 @@
     },
     "x-request": {
       "method": "GET",
-      "path": "/api/v1/external/requests"
-    }
+      "path": "/api/v1/request/requests"
+    },
+    "x-acting-permission": [
+      "request.read"
+    ],
+    "x-permission": [
+      "integration.request.read"
+    ],
+    "x-sensitive-resource": "request:{typeCode}"
   },
   {
-    "name": "get_requests_ref",
-    "description": "ขั้น 7 และ 13 — อ่านคำขอด้วย uuid หรือเลขที่เอกสาร",
+    "name": "request_get_requests_ref",
+    "description": "อ่านคำขอหนึ่งใบ ด้วยเลขที่เอกสารหรือ uuid",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -128,12 +1381,19 @@
     },
     "x-request": {
       "method": "GET",
-      "path": "/api/v1/external/requests/{ref}"
-    }
+      "path": "/api/v1/request/requests/{ref}"
+    },
+    "x-acting-permission": [
+      "request.read"
+    ],
+    "x-permission": [
+      "integration.request.read"
+    ],
+    "x-sensitive-resource": "request:{typeCode}"
   },
   {
-    "name": "get_requests_ref_actions",
-    "description": "ขั้น 8 และ 14 — ตอนนี้ผู้ใช้รายนี้ทำอะไรกับคำขอได้บ้าง — ถามก่อนเสนอตัวเลือกเสมอ คำตอบเปลี่ยนตามสถานะของคำขอ และบทบาทของผู้ใช้ในคำขอนั้น",
+    "name": "request_get_requests_ref_actions",
+    "description": "ตอนนี้ผู้ใช้รายนี้ทำอะไรกับคำขอใบนี้ได้บ้าง — ถามก่อนเสนอตัวเลือกเสมอ คำตอบเปลี่ยนตามสถานะของคำขอ และบทบาทของผู้ใช้ในคำขอนั้น",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -149,12 +1409,19 @@
     },
     "x-request": {
       "method": "GET",
-      "path": "/api/v1/external/requests/{ref}/actions"
-    }
+      "path": "/api/v1/request/requests/{ref}/actions"
+    },
+    "x-acting-permission": [
+      "request.read"
+    ],
+    "x-permission": [
+      "integration.request.read"
+    ],
+    "x-sensitive-resource": ""
   },
   {
-    "name": "get_requests_ref_tree",
-    "description": "ขั้น 14 — ใบนี้ ใบพ่อ และทุกใบลูกที่แตกออกไป",
+    "name": "request_get_requests_ref_comments",
+    "description": "ความเห็นทั้งหมดในคำขอใบนี้ ใหม่สุดก่อน",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -170,12 +1437,47 @@
     },
     "x-request": {
       "method": "GET",
-      "path": "/api/v1/external/requests/{ref}/tree"
-    }
+      "path": "/api/v1/request/requests/{ref}/comments"
+    },
+    "x-acting-permission": [
+      "request.read"
+    ],
+    "x-permission": [
+      "integration.request.read"
+    ],
+    "x-sensitive-resource": ""
   },
   {
-    "name": "get_requests_summary",
-    "description": "จำนวนคำขอแยกตามสถานะ — ตอบคำถาม \"งานค้างกี่ใบ\" ในครั้งเดียว — รับ filter ชุดเดียวกับ `GET external/requests` และนับจากเงื่อนไขเดียวกัน ตัวเลขกับรายการเบื้องหลังจึงตรงกันเสมอ",
+    "name": "request_get_requests_ref_tree",
+    "description": "ใบนี้ ใบพ่อ และทุกใบลูกที่แตกออกไป",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "example": "REQ-OSD-PS01-26090003",
+          "type": "string",
+          "description": "เลขที่คำขอ หรือ uuid ก็ได้ — คนอ่านเลขที่จากอีเมลแล้วพิมพ์ ไม่ใช่ uuid"
+        }
+      },
+      "required": [
+        "ref"
+      ]
+    },
+    "x-request": {
+      "method": "GET",
+      "path": "/api/v1/request/requests/{ref}/tree"
+    },
+    "x-acting-permission": [
+      "request.read"
+    ],
+    "x-permission": [
+      "integration.request.read"
+    ],
+    "x-sensitive-resource": ""
+  },
+  {
+    "name": "request_get_requests_summary",
+    "description": "จำนวนคำขอแยกตามสถานะ — ตอบคำถาม \"งานค้างกี่ใบ\" ในครั้งเดียว — รับ filter ชุดเดียวกับ `GET request/requests` และนับจากเงื่อนไขเดียวกัน ตัวเลขกับรายการเบื้องหลังจึงตรงกันเสมอ",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -209,6 +1511,16 @@
         "type_code": {
           "type": "string"
         },
+        "ref_type": {
+          "example": "opportunity",
+          "type": "string",
+          "description": "คำขอที่ผูกกับเอกสารชนิดนี้ — ใช้คู่กับ ref_id"
+        },
+        "ref_id": {
+          "example": "D-501",
+          "type": "string",
+          "description": "เลขที่เอกสารที่คำขอผูกอยู่ เช่นเลขดีล"
+        },
         "q": {
           "type": "string",
           "description": "ค้นหาเลขที่ / อ้างอิง"
@@ -221,11 +1533,18 @@
     },
     "x-request": {
       "method": "GET",
-      "path": "/api/v1/external/requests/summary"
-    }
+      "path": "/api/v1/request/requests/summary"
+    },
+    "x-acting-permission": [
+      "request.read"
+    ],
+    "x-permission": [
+      "integration.request.read"
+    ],
+    "x-sensitive-resource": ""
   },
   {
-    "name": "get_users",
+    "name": "request_get_users",
     "description": "ค้นหาคนในบริษัท — แปลงชื่อหรืออีเมลเป็น id ที่ API รับ — ใช้ `id` ที่ได้เป็น `receiver_user_id` ตอนเปิดคำขอ หรือ `assignee_user_id` ตอนมอบหมายงาน",
     "input_schema": {
       "type": "object",
@@ -233,19 +1552,20 @@
         "page": {
           "minimum": 1,
           "default": 1,
-          "type": "number",
+          "type": "integer",
           "description": "เลขหน้าที่ต้องการ เริ่มที่ 1"
         },
         "page_size": {
           "minimum": 1,
           "maximum": 100,
           "default": 20,
-          "type": "number",
+          "type": "integer",
           "description": "จำนวนรายการต่อหน้า"
         },
         "sort": {
           "example": "-createdAt",
           "type": "string",
+          "pattern": "^-?[a-zA-Z_][a-zA-Z0-9_]*$",
           "description": "`sort=field` เรียงขึ้น, `sort=-field` เรียงลง"
         },
         "q": {
@@ -269,18 +1589,26 @@
     },
     "x-request": {
       "method": "GET",
-      "path": "/api/v1/external/users"
-    }
+      "path": "/api/v1/request/users"
+    },
+    "x-acting-permission": [
+      "request.create"
+    ],
+    "x-permission": [
+      "integration.request.create"
+    ],
+    "x-sensitive-resource": ""
   },
   {
-    "name": "post_requests",
-    "description": "ขั้น 4 และ 10 — สร้างคำขอพร้อมยื่นในครั้งเดียว — ส่ง `parent_request_id` เพื่อสร้างเป็นคำขอลูกของใบที่มีอยู่ — เป็น endpoint เดียวกัน เพราะคำขอลูกคือคำขอธรรมดาที่มีต้นเรื่อง ควรส่ง header `Idempotency-Key` ทุกครั้ง: ถ้า response หายกลางทาง การยิงซ้ำโดยไม่มี key จะกลายเป็นคำขอสองใบคนละเลข",
+    "name": "request_post_requests",
+    "description": "สร้างคำขอและยื่นในครั้งเดียว — `receiver_user_id` รับ **uuid เท่านั้น** ส่งอีเมลหรือชื่อไปถูกปฏิเสธ — หา id ด้วย `GET request/users` ก่อน\n\n**ถ้าประเภทคำขอตอบ `ref_required: true`** ต้องส่ง `ref_type` และ `ref_id` คู่กันด้วย สองตัวนี้ไม่ได้อยู่ใน `form_data` แต่เป็นคอลัมน์ของตัวคำขอ กรอกฟอร์มครบแต่ไม่ส่งจะได้ `422 REQ_FIELD_MISSING` ที่ field `ref_id`\n\nส่ง `parent_request_id` (uuid ของใบแม่ ไม่ใช่เลขที่) เพื่อสร้างเป็นคำขอลูก — เป็น endpoint เดียวกัน เพราะคำขอลูกคือคำขอธรรมดาที่มีต้นเรื่อง\n\nควรส่ง header `Idempotency-Key` ทุกครั้ง: ถ้า response หายกลางทาง การยิงซ้ำโดยไม่มี key จะกลายเป็นคำขอสองใบคนละเลข",
     "input_schema": {
       "type": "object",
       "properties": {
         "type_code": {
           "type": "string",
-          "example": "PS01"
+          "example": "PS01",
+          "minLength": 1
         },
         "form_data": {
           "type": "object",
@@ -297,7 +1625,8 @@
         "receiver_user_id": {
           "type": "string",
           "description": "ผู้รับเรื่อง — ใช้ `id` จาก `receiver_candidates` ของ endpoint form ส่งอีเมลหรือชื่อมาจะได้ `NOT_FOUND` ตอนยื่น เพราะระบบค้นด้วย id เท่านั้น",
-          "example": "e0e90f78-98d3-4b74-b2bd-94e05700f989"
+          "example": "e0e90f78-98d3-4b74-b2bd-94e05700f989",
+          "minLength": 1
         },
         "receiver_org_unit_id": {
           "type": "string",
@@ -311,7 +1640,7 @@
         "ref_type": {
           "type": "string",
           "description": "ประเภทของสิ่งที่อ้างถึง — **บังคับคู่กับ `ref_id` เมื่อประเภทคำขอนั้น ตอบ `ref_required: true`** ขาดไปจะได้ 422 `REQ_FIELD_MISSING` ที่ `ref_id`",
-          "example": "deal"
+          "example": "opportunity"
         },
         "ref_id": {
           "type": "string",
@@ -320,19 +1649,26 @@
         }
       },
       "required": [
-        "type_code",
         "form_data",
-        "receiver_user_id"
+        "receiver_user_id",
+        "type_code"
       ]
     },
     "x-request": {
       "method": "POST",
-      "path": "/api/v1/external/requests"
-    }
+      "path": "/api/v1/request/requests"
+    },
+    "x-acting-permission": [
+      "request.create"
+    ],
+    "x-permission": [
+      "integration.request.create"
+    ],
+    "x-sensitive-resource": ""
   },
   {
-    "name": "post_requests_ref_actions_action",
-    "description": "ขั้น 9 — สั่งทำหนึ่งใน action ที่ได้จาก endpoint ด้านบน — `comment` คืนตัว comment ที่เพิ่งเขียน (ExternalCommentDto) ส่วน action อื่นคืนคำขอหลังเปลี่ยนสถานะ (ExternalRequestDto)",
+    "name": "request_post_requests_ref_actions_action",
+    "description": "สั่งทำหนึ่ง action กับคำขอใบนี้ — `:action` ต้องเป็นค่าที่ `GET request/requests/{ref}/actions` คืนมาสำหรับคนนี้ **ณ ตอนนั้น** — รายการใน enum คือ action ทั้งหมดที่ระบบมี ไม่ใช่ที่ทำได้ตอนนี้\n\n**แต่ละ action ใช้คีย์ไม่เหมือนกัน และสลับกันไม่ได้**\n\n| action | คีย์ที่ต้องส่ง |\n|---|---|\n| `receive` | — |\n| `assign` | `assignee_user_id` (uuid) |\n| `hold`, `cancel` | `reason` |\n| `resume`, `close` | `note` (ไม่บังคับ) |\n| `complete` | `receiver_form_data` — **คนละฟอร์มกับตอนเปิดคำขอ** |\n| `return` | `reason_code` จาก `return_reason_codes` ของประเภทนั้น + `note` |\n| `resubmit` | `form_data` **ทั้งใบ** ระบบแทนที่ทั้งก้อนแล้วตรวจ required ใหม่ |\n| `approve` | `note` |\n| `reject`, `send_back` | `note` **บังคับ** ว่างแล้วได้ `400 VALIDATION_FAILED` |\n| `comment` | `body` |\n\nความยาวสูงสุด `reason`/`note` 2,000 ตัวอักษร · `body` 4,000\n\n`comment` คืนตัว comment ที่เพิ่งเขียน (ExternalCommentDto) ส่วน action อื่นคืนคำขอหลังเปลี่ยนสถานะ (ExternalRequestDto)",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -350,6 +1686,7 @@
             "hold",
             "resume",
             "complete",
+            "advance",
             "return",
             "approve",
             "reject",
@@ -359,7 +1696,7 @@
             "comment"
           ],
           "type": "string",
-          "description": "ต้องเป็นค่าที่ `GET external/requests/{ref}/actions` คืนมาสำหรับคนนี้ ณ ตอนนั้น ห้ามเดาจากรายการนี้ — รายการนี้คือ action ทั้งหมดที่ระบบมี ไม่ใช่ที่ทำได้ตอนนี้ `create_child` อยู่ในรายการแต่ยิงแล้วได้ 400 เสมอ: คำขอลูกสร้างด้วย `POST external/requests` พร้อม `parent_request_id`"
+          "description": "ต้องเป็นค่าที่ `GET request/requests/{ref}/actions` คืนมาสำหรับคนนี้ ณ ตอนนั้น ห้ามเดาจากรายการนี้ — รายการนี้คือ action ทั้งหมดที่ระบบมี ไม่ใช่ที่ทำได้ตอนนี้ `create_child` อยู่ในรายการแต่ยิงแล้วได้ 400 เสมอ: คำขอลูกสร้างด้วย `POST request/requests` พร้อม `parent_request_id`"
         },
         "receiver_form_data": {
           "type": "object",
@@ -374,6 +1711,11 @@
           "example": {
             "subject": "ออกแบบ solution ระบบ CCTV (แก้ไข)"
           }
+        },
+        "to_step": {
+          "type": "string",
+          "description": "**`advance`** — รหัสขั้นที่จะไป ต้องเป็นค่าใน `flow_moves.forward` หรือ `flow_moves.backward` จาก `GET …/actions` เท่านั้น",
+          "example": "INSTALL"
         },
         "assignee_user_id": {
           "type": "string",
@@ -399,7 +1741,7 @@
         },
         "note": {
           "type": "string",
-          "description": "**`approve`, `reject`, `send_back`** — เหตุผลการตัดสิน (สามตัวนี้ใช้ `note` ไม่ใช่ `reason`) · **`resume`, `close`, `return`** — หมายเหตุเพิ่มเติม ไม่บังคับ",
+          "description": "**`approve`, `reject`, `send_back`** — เหตุผลการตัดสิน **บังคับทั้งสามตัว** ส่ง body ว่างหรือเว้นวรรคล้วนจะได้ `400 VALIDATION_FAILED` (field `note`, reason `required`) (สามตัวนี้ใช้ `note` ไม่ใช่ `reason`) · **`resume`, `close`, `return`** — หมายเหตุเพิ่มเติม ไม่บังคับ",
           "maxLength": 2000,
           "example": "ตรวจแล้ว ถูกต้อง"
         }
@@ -411,7 +1753,10 @@
     },
     "x-request": {
       "method": "POST",
-      "path": "/api/v1/external/requests/{ref}/actions/{action}"
-    }
+      "path": "/api/v1/request/requests/{ref}/actions/{action}"
+    },
+    "x-acting-permission": [],
+    "x-permission": [],
+    "x-sensitive-resource": ""
   }
 ]
