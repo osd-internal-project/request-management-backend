@@ -97,6 +97,7 @@ export { KycService } from './crm/kyc.service';
 export { ContractsService } from './crm/contracts.service';
 export { SalesReportService } from './crm/sales-report.service';
 export { CrmDashboardService } from './crm/crm-dashboard.service';
+export { LeadSalesDashboardService } from './crm/lead-sales-dashboard.service';
 export { SalesTargetsService } from './crm/sales-targets.service';
 export { CampaignsService } from './crm/campaigns.service';
 export { TargetAccountsService } from './crm/target-accounts.service';

@@ -88,6 +88,15 @@ export const PERMISSIONS = {
     'crm.order.manage',
     /** ภาพรวม CRM, เป้าและพยากรณ์, รายงานยอดขาย. */
     'crm.target.read',
+    /**
+     * แดชบอร์ดงานขายบน Lead (14 ธ.ค. 2569) — หนึ่งรหัสต่อหนึ่งหน้า: ผู้บริหาร,
+     * Sales Overview, Follow-up & Action Center, Weekly Summary. แถวที่นับยัง
+     * ถูกจำกัดด้วยขอบเขตของ Lead (`visibleLeadsWhere`). หน้าจอเท่านั้น ไม่มี twin.
+     */
+    'crm.salesexecutive.read',
+    'crm.salesoverview.read',
+    'crm.followup.read',
+    'crm.weeklysummary.read',
     /** หน้าบันทึกการเข้าพบ — บันทึกกิจกรรมเองยังใช้ `crm.deal.manage` เพราะกิจกรรมเป็นของดีล. */
     'crm.visit.manage',
     /** Portfolio ลูกค้าเดิม และแท็บแผนบัญชี (`keeper.controller.ts`). */
