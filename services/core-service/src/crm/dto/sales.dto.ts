@@ -1239,6 +1239,36 @@ export class CrmDashboardQueryDto {
   view?: 'mine' | 'team';
 }
 
+/**
+ * แดชบอร์ดงานขายบน Lead — ตัวกรองเจ้าของ (แคบลงได้อย่างเดียว) และช่วงรายงานของ
+ * หน้า Follow-up / Weekly Summary. `from`/`to` ต้องมาคู่กัน.
+ */
+export class LeadSalesDashboardQueryDto {
+  @ApiPropertyOptional({
+    description:
+      'เฉพาะ Lead ของพนักงานคนนี้ · `unassigned` = กองกลาง — นอกขอบเขตที่เห็นได้ถูกเมิน',
+  })
+  @IsOptional()
+  @IsString()
+  owner_id?: string;
+
+  @ApiPropertyOptional({
+    example: '2026-12-14',
+    description: 'วันแรกของช่วงรายงาน (เวลาไทย) — ต้องส่งคู่กับ `to`',
+  })
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  from?: string;
+
+  @ApiPropertyOptional({
+    example: '2026-12-20',
+    description: 'วันสุดท้ายของช่วง นับรวม (เวลาไทย) — ยาวได้ไม่เกิน 1 ปี',
+  })
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  to?: string;
+}
+
 export const SALES_TARGET_SCOPES = ['user', 'org_unit'] as const;
 const PERIOD = /^20\d{2}-(0[1-9]|1[0-2])$/;
 

@@ -33,8 +33,8 @@ different people rather than resolving the same executive twice.
 
 One further account, `uatadmin`, can be widened to every screen and every row
 with `UAT_SEED_ALLOW=1 yarn uat:seed`. That grants the `uat_superadmin` role,
-which breaks the §5.4 separation-of-duties guardrail on purpose — see open
-question L. Use it to walk the UI, never to judge whether a permission works.
+which holds every permission — see open question L. Use it to walk the UI,
+never to judge whether a permission works.
 
 ---
 

@@ -295,9 +295,9 @@ const SEED_ROLES: {
     ],
   },
   {
-    // §5.2 is explicit that admins configure the system but hold no approval
-    // authority — they cannot approve on anyone's behalf. §5.4 turns that into
-    // an enforced guardrail: see `assertSeparationOfDuties`.
+    // §5.2: admins configure the system but hold no approval authority of
+    // their own. An admin who also works gets their work roles beside this one
+    // (§5.4's guardrail was dropped 14 Dec 2026 — user decision).
     code: 'admin',
     name: 'ผู้ดูแลระบบ',
     description: 'ทีมที่ดูแลการตั้งค่า — ไม่มีสิทธิ์อนุมัติแทนใคร',

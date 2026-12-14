@@ -26,7 +26,10 @@ import {
   SolutionVersionRepository,
   PresalesProjectTypeRepository,
   PresalesRequestRepository,
+  PresalesRequestStatusEventRepository,
 } from './solution.repositories';
+import { WorkflowTriggerModule } from '../workflow-trigger/workflow-trigger.module';
+import { PresalesStatusService } from './presales-status.service';
 import { PresalesRequestsService } from './presales-requests.service';
 import { ProjectTypesService } from './project-types.service';
 
@@ -35,7 +38,7 @@ import { ProjectTypesService } from './project-types.service';
  * storage, so it lives with the controller in {@link PresalesHttpModule}.
  */
 @Module({
-  imports: [CrmModule, RequestsModule],
+  imports: [CrmModule, RequestsModule, WorkflowTriggerModule],
   providers: [
     SolutionRepository,
     SolutionVersionRepository,
@@ -62,8 +65,10 @@ import { ProjectTypesService } from './project-types.service';
     // external API must be indexed and its form checked too.
     PresalesProjectTypeRepository,
     PresalesRequestRepository,
+    PresalesRequestStatusEventRepository,
     ProjectTypesService,
     PresalesRequestsService,
+    PresalesStatusService,
   ],
   exports: [
     CrmModule,
@@ -90,6 +95,7 @@ import { ProjectTypesService } from './project-types.service';
     PrismaTransactionService,
     ProjectTypesService,
     PresalesRequestsService,
+    PresalesStatusService,
   ],
 })
 export class PresalesModule {}

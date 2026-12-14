@@ -242,3 +242,17 @@ export class PresalesRequestRepository extends BaseRepository<
     return client.presalesRequest;
   }
 }
+
+/** CD-298 ประวัติการเปลี่ยนด่าน/ช่วงงานของคำขอ Pre-Sales — เพิ่มอย่างเดียว. */
+@Injectable()
+export class PresalesRequestStatusEventRepository extends BaseRepository<
+  PrismaService['presalesRequestStatusEvent']
+> {
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
+
+  protected delegate(client: TQueryClient) {
+    return client.presalesRequestStatusEvent;
+  }
+}

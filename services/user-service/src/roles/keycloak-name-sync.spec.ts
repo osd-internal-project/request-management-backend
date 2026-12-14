@@ -120,9 +120,9 @@ describe('a realm rename is followed, not guessed at', () => {
   });
 
   /**
-   * `Role.code` is what `assertSeparationOfDuties`, the seed and the
-   * `cfo`/`ceo` lookups key off. A realm administrator who could change it
-   * would have a way around §5.4 from outside this system entirely.
+   * `Role.code` is what the seed and the `cfo`/`ceo` lookups key off. A realm
+   * administrator who could change it would re-point them from outside this
+   * system entirely.
    */
   it('never writes Role.code, whatever the realm says', async () => {
     const { service, roleWrites } = serviceWith([

@@ -9856,13 +9856,57 @@ model PresalesRequest {
   expectedCloseDate DateTime? @db.Date
   /// When Sales needs the Solution by.
   requiredDate      DateTime? @db.Date
+  /// CD-298 — the gate OSD Workflow last put the request at, while it is open:
+  ///   ASSIGNED · IN_PROGRESS · TECHNICAL_REVIEW · APPROVAL · APPROVED · REVISION
+  /// The workflow decides; core records (as with a Lead's stage). Null follows
+  /// the request's own status.
+  gate              String?
+  /// CD-298 — where the engineer says the work is, inside IN_PROGRESS:
+  ///   ANALYSIS · WAITING_INFO · SURVEY · DESIGNING · PRODUCT_MAPPING · BOM_DRAFT
+  workPhase         String?
+  /// The OSD Workflow instance that last set the gate.
+  workflowInstanceId String?
+  /// A gate button pressed in CTD that the workflow has not answered yet
+  /// (`PRESALES_ACTIONS`); cleared when a gate is recorded.
+  pendingAction      String?
+  pendingActionAt    DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
-  request Request @relation(fields: [requestId], references: [id])
+  request Request                      @relation(fields: [requestId], references: [id])
+  events  PresalesRequestStatusEvent[]
 
   @@index([companyId, opportunityCode])
   @@index([companyId, projectTypeCode])
   @@index([companyId, requiredDate])
   @@map("presales_requests")
+}
+
+/// CD-298 — every change of gate or work phase, written in the transaction
+/// that makes it. Append-only.
+///   kind: gate · phase · action (a gate button pressed in CTD)
+///   source: workflow · user
+model PresalesRequestStatusEvent {
+  id                 String   @id @default(uuid())
+  companyId          String
+  presalesRequestId  String
+  kind               String
+  fromValue          String?
+  toValue            String
+  note               String?
+  source             String
+  /// The CTD user (a phase change) or the service account (a gate).
+  actorUserId        String?
+  /// Who completed the task in OSD Workflow — recorded, never authenticated.
+  actorLabel         String?
+  workflowInstanceId String?
+  /// The workflow's own id for the step, so a retried call writes one row.
+  eventId            String?
+  createdAt          DateTime @default(now())
+
+  presalesRequest PresalesRequest @relation(fields: [presalesRequestId], references: [id])
+
+  @@unique([companyId, eventId])
+  @@index([presalesRequestId, createdAt])
+  @@map("presales_request_status_events")
 }

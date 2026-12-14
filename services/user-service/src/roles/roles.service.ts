@@ -5,7 +5,6 @@ import {
   assertCompanyMember,
   assertHumanPermissions,
   assertPermissionsFitLevel,
-  assertSeparationOfDuties,
   isCompanyMember,
   isPermission,
   Permission,
@@ -164,7 +163,6 @@ export class RolesService implements OnModuleInit {
     const companyId = dto.company_id ?? actor.activeCompanyId;
     assertCompanyMember(actor, companyId);
 
-    assertSeparationOfDuties(dto.permissions);
     assertHumanPermissions(dto.permissions);
     assertPermissionsFitLevel('COMPANY', dto.permissions);
 
@@ -221,7 +219,6 @@ export class RolesService implements OnModuleInit {
         throw new AppError('NOT_FOUND', 'ไม่พบบทบาทที่ระบุ');
       }
       if (dto.permissions) {
-        assertSeparationOfDuties(dto.permissions);
         assertHumanPermissions(dto.permissions);
         assertPermissionsFitLevel('COMPANY', dto.permissions);
       }
@@ -315,22 +312,6 @@ export class RolesService implements OnModuleInit {
       if (!userCompanies.includes(companyId)) {
         throw new AppError('NOT_FOUND', 'ไม่พบผู้ใช้ที่ระบุ');
       }
-
-      // P7: §5.4 is about what the person ends up holding, not one role at a time.
-      const [current, overrides] = await Promise.all([
-        this.userRoles.findForUserInCompany(userId, companyId, option),
-        this.overrides.listLive(userId, companyId, option),
-      ]);
-      assertSeparationOfDuties(
-        applyOverrides(
-          [
-            ...RolesService.permissionsOf(current),
-            ...role.permissions.map((p) => p.permissionCode as Permission),
-          ],
-          overrides,
-          new Date(),
-        ),
-      );
 
       await this.userRoles.grant(
         { userId, roleId, companyId, grantedByUserId: actor.userId },
@@ -502,9 +483,9 @@ export class RolesService implements OnModuleInit {
       /*
         The realm's `description` is the only human label a realm role carries,
         so it is what a display name can follow. `Role.code` is untouched in
-        every branch: `assertSeparationOfDuties`, the seed and the `cfo`/`ceo`
-        lookups all key off it, and letting a realm administrator change it
-        would hand them a way around §5.4 from outside this system.
+        every branch: the seed and the `cfo`/`ceo` lookups key off it, and
+        letting a realm administrator change it would re-point them from
+        outside this system.
       */
       if (realm.description) {
         await this.roles.update({
@@ -558,7 +539,7 @@ export class RolesService implements OnModuleInit {
     };
   }
 
-  /** Replaces any live row for the same permission; SoD judged on the result (422). */
+  /** Replaces any live row for the same permission. */
   async createOverride(
     userId: string,
     dto: CreatePermissionOverrideDto,
@@ -577,23 +558,6 @@ export class RolesService implements OnModuleInit {
     return this.transactions.execute(async (prisma) => {
       const option = { prisma };
       await this.requireMemberOfActive(userId, companyId, option);
-
-      const [userRoles, live] = await Promise.all([
-        this.userRoles.findForUserInCompany(userId, companyId, option),
-        this.overrides.listLive(userId, companyId, option),
-      ]);
-      const next = [
-        ...live.filter((row) => row.permissionCode !== dto.permission_code),
-        {
-          permissionCode: dto.permission_code,
-          effect: dto.effect,
-          expiresAt,
-          revokedAt: null,
-        },
-      ];
-      assertSeparationOfDuties(
-        applyOverrides(RolesService.permissionsOf(userRoles), next, new Date()),
-      );
 
       const where = { userId, companyId, permissionCode: dto.permission_code };
       await this.overrides.closeLive(where, actor.userId, option);
