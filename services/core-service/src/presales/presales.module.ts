@@ -24,7 +24,11 @@ import {
   PresalesPartnerRepository,
   PresalesPartnerFileRepository,
   SolutionVersionRepository,
+  PresalesProjectTypeRepository,
+  PresalesRequestRepository,
 } from './solution.repositories';
+import { PresalesRequestsService } from './presales-requests.service';
+import { ProjectTypesService } from './project-types.service';
 
 /**
  * CD-11 Pre-Sales — the domain half. The service itself needs object
@@ -54,6 +58,12 @@ import {
     QuotationRepository,
     CrmConfigRepository,
     PrismaTransactionService,
+    // CD-297 — here, not in the HTTP half: a request submitted through the
+    // external API must be indexed and its form checked too.
+    PresalesProjectTypeRepository,
+    PresalesRequestRepository,
+    ProjectTypesService,
+    PresalesRequestsService,
   ],
   exports: [
     CrmModule,
@@ -78,6 +88,8 @@ import {
     OpportunityRepository,
     CrmConfigRepository,
     PrismaTransactionService,
+    ProjectTypesService,
+    PresalesRequestsService,
   ],
 })
 export class PresalesModule {}

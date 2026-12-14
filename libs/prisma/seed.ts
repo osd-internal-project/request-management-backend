@@ -1014,7 +1014,36 @@ async function seedSolutionRequestType(companyId: string) {
       });
     }
   }
+  await seedPresalesProjectTypes(companyId);
   console.log('  solution request types: SOL, SOLA, DEMO, VQ');
+}
+
+/**
+ * CD-297 — the first project types (decided in CD-296). Only what is missing:
+ * a company's own names, order and closed rows are left alone.
+ */
+const DEFAULT_PROJECT_TYPES = [
+  { code: 'NETWORK', name: 'Network' },
+  { code: 'SECURITY', name: 'Security' },
+  { code: 'SERVER_STORAGE', name: 'Server & Storage' },
+  { code: 'CLOUD', name: 'Cloud & Virtualization' },
+  { code: 'VOICE', name: 'Contact Center / Voice' },
+  { code: 'SOFTWARE_SI', name: 'Software / System Integration' },
+  { code: 'MANAGED_SERVICE', name: 'Managed Service / MA' },
+  { code: 'OTHER', name: 'อื่น ๆ' },
+];
+
+async function seedPresalesProjectTypes(companyId: string) {
+  await prisma.presalesProjectType.createMany({
+    data: DEFAULT_PROJECT_TYPES.map((type, index) => ({
+      companyId,
+      code: type.code,
+      name: type.name,
+      sortOrder: (index + 1) * 10,
+      createdBy: 'seed',
+    })),
+    skipDuplicates: true,
+  });
 }
 
 /**
@@ -1688,6 +1717,10 @@ async function seedRequestTypes(
       formSchema: {
         type: 'object',
         required: [
+          'title',
+          'project_type',
+          'priority',
+          'required_date',
           'requirement',
           'scope',
           'site',
@@ -1696,6 +1729,51 @@ async function seedRequestTypes(
           'budget_range',
         ],
         properties: {
+          // CD-297 — what Pre-Sales lists and sorts by. The `x-bind` tags are
+          // how the module finds them (`presales-request-rules.ts`); an admin
+          // may rename or reword a field but not remove a tagged one.
+          title: {
+            type: 'string',
+            title: 'หัวข้อคำขอ',
+            maxLength: 200,
+            'x-bind': 'presales.title',
+            'x-order': 1,
+          },
+          project_type: {
+            type: 'string',
+            title: 'ประเภทโครงการ',
+            'x-options-source': 'presales_project_types',
+            'x-bind': 'presales.project_type',
+            'x-order': 2,
+          },
+          priority: {
+            type: 'string',
+            title: 'ความสำคัญ',
+            enum: ['ต่ำ', 'ปานกลาง', 'สูง', 'เร่งด่วน'],
+            'x-bind': 'presales.priority',
+            'x-order': 3,
+          },
+          required_date: {
+            type: 'string',
+            format: 'date',
+            title: 'วันที่ต้องการ Solution',
+            'x-bind': 'presales.required_date',
+            'x-order': 4,
+          },
+          expected_close_date: {
+            type: 'string',
+            format: 'date',
+            title: 'วันที่คาดว่าจะปิดการขาย',
+            'x-bind': 'presales.expected_close_date',
+            'x-order': 5,
+          },
+          customer_budget: {
+            type: 'number',
+            title: 'งบประมาณของลูกค้า (บาท ก่อน VAT) ถ้าทราบตัวเลข',
+            minimum: 0,
+            'x-bind': 'presales.customer_budget',
+            'x-order': 6,
+          },
           requirement: {
             type: 'string',
             title: 'ปัญหา / ความต้องการของลูกค้า',

@@ -1195,6 +1195,8 @@ model Request {
   approvalCases ApprovalCase[]
   /// P3 — the disbursement this request opened, so its visibility follows the request
   disbursement  Disbursement?         @relation("DisbursementRequest")
+  /// CD-297 — the Pre-Sales facts of a "ขอ Solution" request, kept as columns.
+  presales      PresalesRequest?
   slaClock      SlaClock?
   flowVersion   RequestFlowVersion?   @relation(fields: [flowVersionId], references: [id])
   stepRuns      RequestStepRun[]
@@ -9807,4 +9809,60 @@ model UserLineAccount {
   @@unique([userId, companyId])
   @@unique([companyId, lineUserId])
   @@map("user_line_accounts")
+}
+
+// ---------------------------------------------------------------------------
+// CD-297 Pre-Sales request (spec v1.0 §3.1) — a Platform Request of the
+// company's "ขอ Solution" type; what Pre-Sales filters and sorts on is copied
+// out of its form here.
+// ---------------------------------------------------------------------------
+
+/// ประเภทโครงการ — the list the request form picks from
+/// (`x-options-source: presales_project_types`). Never deleted, only closed.
+model PresalesProjectType {
+  id        String   @id @default(uuid())
+  companyId String
+  code      String
+  name      String
+  sortOrder Int      @default(0)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  createdBy String
+  updatedAt DateTime @updatedAt
+  updatedBy String?
+
+  @@unique([companyId, code])
+  @@index([companyId, active])
+  @@map("presales_project_types")
+}
+
+/// One per submitted "ขอ Solution" request, rewritten at every (re)submit from
+/// the form fields tagged `x-bind: presales.*`. The request stays the record;
+/// this is its index — the Inbox and reports read it, nobody edits it.
+///   priority: LOW · MEDIUM · HIGH · URGENT
+model PresalesRequest {
+  id                String    @id @default(uuid())
+  companyId         String
+  requestId         String    @unique
+  /// The deal the request names (`refId` of an `opportunity` reference).
+  opportunityCode   String?
+  title             String
+  projectTypeCode   String?
+  /// As picked, so a renamed or closed type still reads.
+  projectTypeName   String?
+  priority          String?
+  /// THB, before VAT; null = the customer has not said.
+  customerBudget    Decimal?  @db.Decimal(18, 2)
+  expectedCloseDate DateTime? @db.Date
+  /// When Sales needs the Solution by.
+  requiredDate      DateTime? @db.Date
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  request Request @relation(fields: [requestId], references: [id])
+
+  @@index([companyId, opportunityCode])
+  @@index([companyId, projectTypeCode])
+  @@index([companyId, requiredDate])
+  @@map("presales_requests")
 }
