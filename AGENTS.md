@@ -56,6 +56,12 @@ merge passed 954/954. Before calling a change done:
 needs. Anything else is named, with the reason, before the commit — not found
 afterwards.
 
+**"Deploy prod" covers both repos.** Compare `origin/main` with `deploy-osd-internal-prod` in backend *and* frontend, and push every one that lags without asking per repo. On 14 Dec 2026 the frontend Lead screens were left behind until the user asked.
+
+**Structure and data travel separately to prod.** Schema changes go only through `libs/prisma/migrations/` and are pointed to by path. `source/osd-snapshot/sql/` holds data fixes only. Never copy a migration into a data file. On 14 Dec 2026 `lead_missing_fields` was re-wrapped as a numbered data SQL when the user only asked for its path.
+
+**A rule that measures time or status (SLA, due dates, overdue) is designed in the open before code.** Look up how established tools do it (Jira Service Management, ServiceNow, Zendesk), then show the user a table of every state, including finished, cancelled and no data, with what the screen shows and how it is calculated, citing sources. Code and tests follow only after the user approves it, one test per row. On 14 Dec 2026 the SLA badge was found to count against today for finished requests. It had been patched for `met` only (`1dbb501`), and the fix was proposed without citing any standard.
+
 **Extending an existing artifact reuses its renderer and look, on the same page.** Adding sub-flows to Request Flow Map as a separate table/chip page behind a "next" button was rejected (27 Oct 2026); draw with `renderCanvas` and append below.
 
 **A "general request" diagram or example is the real flowless lifecycle (`REQUEST_TRANSITIONS`, e.g. BS-01), never an invented template.** A v2 template that no type uses, and FI05 curls offered for "curl แบบ uat-disbursement-open-api … ของ request ทั่วไป", were both rejected (27 Oct 2026): "แบบ X" means X's format, not X's content.
