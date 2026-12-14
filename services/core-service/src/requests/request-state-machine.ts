@@ -129,7 +129,8 @@ export const REQUEST_TRANSITIONS: Readonly<
     'cancelled',
   ],
   // Only the requester closes, and only after the result has been accepted.
-  approved: ['closed', 'cancelled'],
+  // Not cancellable, like `completed`: the work is done and judged (user decision 14 ธ.ค. 2569).
+  approved: ['closed'],
   rejected: [],
   closed: [],
   cancelled: [],

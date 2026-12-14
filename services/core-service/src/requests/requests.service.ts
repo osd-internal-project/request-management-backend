@@ -21,7 +21,11 @@ import type { ApiKeyContext } from '../principal/api-key.service';
 import { Prisma } from '@prisma/client';
 import type { RequestSeverity, RequestStatus } from '@prisma/client';
 import { toFormFields } from './form-schema';
-import { assertTransition, OPEN_STATUSES } from './request-state-machine';
+import {
+  assertTransition,
+  OPEN_STATUSES,
+  TERMINAL_STATUSES,
+} from './request-state-machine';
 import {
   availableActions,
   hasAuthority,
@@ -80,6 +84,15 @@ import { OrgUnitRepository } from '../access/org-unit.repository';
 import { SlaService, type ClockSubject } from '../sla/sla.service';
 import { applyComputedFields } from './computed-fields';
 import {
+  formChanges,
+  lockedFieldsOf,
+  RECEIVER_LIVE_EDIT,
+  REQUESTER_LIVE_EDIT,
+  type EditSide,
+  type FieldChange,
+  type LockReason,
+} from './request-edits';
+import {
   assertSeverityGiven,
   readSeverityTargets,
   severityTargetProblems,
@@ -103,6 +116,7 @@ import {
   AddCommentDto,
   CloseRequestDto,
   CompleteRequestDto,
+  ReceiverFormDto,
   AdvanceRequestDto,
   StepFormDto,
 } from './dto/request.dto';
@@ -823,57 +837,197 @@ export class RequestsService {
     }
   }
 
+  /**
+   * The requester's edit: a draft or returned request as before, and since 14 ธ.ค. 2569
+   * also `submitted` / `in_progress` / `on_hold`, where only answers change, the fields
+   * another module or a ladder reads stay locked, and the team is told.
+   */
   async update(id: string, dto: UpdateRequestDto, actor: Principal) {
-    const found = await this.require(id, actor);
+    const found = await this.requireEditableOwn(id, actor, 'แก้ไข');
+    const live = REQUESTER_LIVE_EDIT.includes(found.status);
+    const schema = found.requestType.formSchema;
 
-    // §7.1: only a draft or a returned request may be edited. Editing one
-    // already in the ladder would change what approvers agreed to.
-    if (!['draft', 'returned'].includes(found.status)) {
-      throw new AppError(
-        'REQ_STATE_INVALID',
-        'แก้ไขได้เฉพาะคำขอที่เป็นร่างหรือถูกตีกลับ',
-        [{ field: 'status', reason: found.status }],
+    if (live) assertAnswersOnly(dto);
+
+    // Answers merge rather than replace: a field masked from this viewer never
+    // reached their screen, and a full replace would delete it.
+    const incoming = dto.form_data
+      ? { ...asRecord(found.formData), ...dto.form_data }
+      : undefined;
+    const formData = incoming
+      ? applyComputedFields(schema, incoming)
+      : undefined;
+    const changes = formData
+      ? formChanges(schema, found.formData, formData)
+      : [];
+    if (live) this.assertUnlocked(changes, await this.lockedFieldsFor(found));
+
+    const updated = await this.transactions.execute(async (prisma) => {
+      const row = await this.requests
+        .update(
+          {
+            where: {
+              id,
+              ...(dto.expected_updated_at
+                ? { updatedAt: new Date(dto.expected_updated_at) }
+                : {}),
+            },
+            data: {
+              ...(formData
+                ? { formData: formData as Prisma.InputJsonValue }
+                : {}),
+              ...(dto.ref_type !== undefined ? { refType: dto.ref_type } : {}),
+              ...(dto.ref_id !== undefined ? { refId: dto.ref_id } : {}),
+              ...(dto.severity !== undefined ? { severity: dto.severity } : {}),
+              ...(dto.receiver_user_id !== undefined
+                ? {
+                    receiverUserId: receiverFor(
+                      found.requestType,
+                      dto.receiver_user_id,
+                    ),
+                  }
+                : {}),
+              ...(dto.receiver_org_unit_id !== undefined
+                ? {
+                    receiverOrgUnitId: await this.resolveReceiverUnit(
+                      dto.receiver_org_unit_id,
+                      found.receiverOrgUnitId,
+                      actor.activeCompanyId,
+                    ),
+                  }
+                : {}),
+              updatedBy: actor.userId,
+            },
+          },
+          { prisma },
+        )
+        .catch((error: unknown) => {
+          throw staleOr(error);
+        });
+
+      const fields = [...changes, ...settingChanges(found, row)];
+      // A draft is autosaved and nobody else is waiting on it yet.
+      if (found.status !== 'draft' && fields.length) {
+        await this.recordEdit(prisma, found, actor, 'requester', { fields });
+      }
+      return row;
+    });
+
+    if (live && changes.length) {
+      await this.announceEdit(
+        found,
+        actor,
+        'requester',
+        changes.map((change) => change.title).join(', '),
       );
     }
+    return updated;
+  }
 
-    if (found.requesterId !== actor.userId) {
-      throw new AppError('FORBIDDEN', 'แก้ไขได้เฉพาะคำขอของตนเอง');
-    }
+  /**
+   * The form fields that stay as submitted, with why: read by another module
+   * (`x-bind` or its legacy names), tested by a ladder or a flow exit, or computed.
+   */
+  async lockedFieldsFor(
+    found: RequestWithType,
+  ): Promise<Record<string, LockReason>> {
+    const schema = found.requestType.formSchema;
+    const [moduleFields, ladderFields, flowFields] = await Promise.all([
+      this.bindings?.readFields(found.typeCode, schema, found.companyId) ??
+        Promise.resolve([]),
+      this.approvals.conditionFieldsFor(found.companyId, found.typeCode),
+      found.flowVersionId
+        ? this.flows
+            .load(found.flowVersionId)
+            .then((flow) =>
+              flow.transitions.flatMap((exit) =>
+                exit.condition ? [exit.condition.field] : [],
+              ),
+            )
+        : Promise.resolve([]),
+    ]);
+    return lockedFieldsOf(schema, moduleFields, [
+      ...ladderFields,
+      ...flowFields,
+    ]);
+  }
 
-    return this.requests.update({
-      where: { id },
-      data: {
-        ...(dto.form_data
-          ? {
-              formData: applyComputedFields(
-                found.requestType.formSchema,
-                dto.form_data,
-              ) as Prisma.InputJsonValue,
-            }
-          : {}),
-        ...(dto.ref_type !== undefined ? { refType: dto.ref_type } : {}),
-        ...(dto.ref_id !== undefined ? { refId: dto.ref_id } : {}),
-        ...(dto.severity !== undefined ? { severity: dto.severity } : {}),
-        ...(dto.receiver_user_id !== undefined
-          ? {
-              receiverUserId: receiverFor(
-                found.requestType,
-                dto.receiver_user_id,
-              ),
-            }
-          : {}),
-        ...(dto.receiver_org_unit_id !== undefined
-          ? {
-              receiverOrgUnitId: await this.resolveReceiverUnit(
-                dto.receiver_org_unit_id,
-                found.receiverOrgUnitId,
-                actor.activeCompanyId,
-              ),
-            }
-          : {}),
-        updatedBy: actor.userId,
-      },
+  private assertUnlocked(
+    changes: readonly FieldChange[],
+    locked: Readonly<Record<string, LockReason>>,
+  ): void {
+    // `computed` is recomputed from its inputs on every save, so it never blocks.
+    const refused = changes.filter(
+      (change) => locked[change.field] && locked[change.field] !== 'computed',
+    );
+    if (!refused.length) return;
+    throw new AppError(
+      'VALIDATION_FAILED',
+      `แก้ช่องเหล่านี้หลังส่งไม่ได้: ${refused.map((c) => c.title).join(', ')}`,
+      refused.map((change) => ({
+        field: change.field,
+        reason: locked[change.field],
+      })),
+    );
+  }
+
+  /** `request.edited` on the timeline plus its audit row, in the caller's transaction. */
+  async recordEdit(
+    prisma: Prisma.TransactionClient,
+    found: RequestWithType,
+    actor: Principal,
+    side: EditSide,
+    edit: {
+      fields?: readonly FieldChange[];
+      files_added?: readonly string[];
+      files_removed?: readonly string[];
+    },
+  ): Promise<void> {
+    const data = {
+      side,
+      // The banner counts a receiver edit only once the work was reported done.
+      status: found.status,
+      ...edit,
+    } as unknown as Prisma.InputJsonValue; // FieldChange values are JSON read from formData.
+    await this.recordEvent(prisma, {
+      requestId: found.id,
+      type: 'request.edited',
+      actor,
+      data,
     });
+    await this.audit.record(
+      {
+        eventType: 'request.edited',
+        companyId: found.companyId,
+        ...auditActor(actor),
+        resourceType: 'request',
+        resourceId: found.id,
+        after: data,
+      },
+      { prisma },
+    );
+  }
+
+  /** After commit: the other side of a live request hears about an edit. */
+  async announceEdit(
+    found: RequestWithType,
+    actor: Principal,
+    side: EditSide,
+    summary: string,
+  ): Promise<void> {
+    await this.notifications.requestEdited(
+      {
+        id: found.id,
+        companyId: found.companyId,
+        requestNo: found.requestNo,
+        typeName: found.requestType.name,
+      },
+      side === 'requester'
+        ? [found.receiverUserId, found.assigneeUserId]
+        : [found.requesterId],
+      { userId: actor.userId, displayName: actor.displayName || actor.username },
+      summary,
+    );
   }
 
   // --- REQ-03: documents -----------------------------------------------
@@ -884,7 +1038,35 @@ export class RequestsService {
    */
   async removeAttachment(id: string, attachmentId: string, actor: Principal) {
     const found = await this.requireEditableOwn(id, actor, 'ลบเอกสาร');
+    // Once the team holds the request, files they attached are not the requester's to remove.
+    const ownOnly = REQUESTER_LIVE_EDIT.includes(found.status);
+    return this.withdrawAttachment(found, attachmentId, actor, {
+      side: 'requester',
+      ownOnly,
+      announce: ownOnly,
+    });
+  }
 
+  /** The work's files: whoever carries the work removes only what they attached. */
+  async removeWorkAttachment(
+    id: string,
+    attachmentId: string,
+    actor: Principal,
+  ) {
+    const found = await this.requireWorkEditable(id, actor, 'ลบเอกสารผลงาน');
+    return this.withdrawAttachment(found, attachmentId, actor, {
+      side: 'receiver',
+      ownOnly: true,
+      announce: found.status === 'completed',
+    });
+  }
+
+  private async withdrawAttachment(
+    found: RequestWithType,
+    attachmentId: string,
+    actor: Principal,
+    rule: { side: EditSide; ownOnly: boolean; announce: boolean },
+  ) {
     const attachment = await this.attachments.findOfRequest(
       found.id,
       attachmentId,
@@ -893,26 +1075,144 @@ export class RequestsService {
     if (!attachment) {
       throw new AppError('NOT_FOUND', 'ไม่พบเอกสารแนบที่ระบุ');
     }
+    if (rule.ownOnly && attachment.uploadedById !== actor.userId) {
+      throw new AppError('FORBIDDEN', 'ลบได้เฉพาะเอกสารที่ตนเองแนบ');
+    }
 
-    const removed = await this.attachments.update({
-      where: { id: attachment.id },
-      data: { deletedAt: new Date() },
+    const removed = await this.transactions.execute(async (prisma) => {
+      const row = await this.attachments.update(
+        { where: { id: attachment.id }, data: { deletedAt: new Date() } },
+        { prisma },
+      );
+
+      await this.audit.record(
+        {
+          eventType: 'request.attachment.removed',
+          companyId: found.companyId,
+          ...auditActor(actor),
+          resourceType: 'request_attachment',
+          resourceId: attachment.id,
+          before: {
+            requestId: found.id,
+            docCode: attachment.docCode,
+            fileName: attachment.fileName,
+          },
+        },
+        { prisma },
+      );
+      if (found.status !== 'draft') {
+        await this.recordEdit(prisma, found, actor, rule.side, {
+          files_removed: [attachment.fileName],
+        });
+      }
+      return row;
     });
 
-    await this.audit.record({
-      eventType: 'request.attachment.removed',
-      companyId: found.companyId,
-      ...auditActor(actor),
-      resourceType: 'request_attachment',
-      resourceId: attachment.id,
-      before: {
-        requestId: found.id,
-        docCode: attachment.docCode,
-        fileName: attachment.fileName,
-      },
-    });
-
+    if (rule.announce) {
+      await this.announceEdit(
+        found,
+        actor,
+        rule.side,
+        `ลบไฟล์ ${attachment.fileName}`,
+      );
+    }
     return removed;
+  }
+
+  /**
+   * The gate every write to the work's side shares (receiver form, work files):
+   * the caller carries the work (`complete`'s authority) and it is still theirs to change.
+   */
+  async requireWorkEditable(id: string, actor: Principal, action: string) {
+    return this.assertWorkEditable(await this.require(id, actor), actor, action);
+  }
+
+  private assertWorkEditable(
+    found: RequestWithType,
+    actor: Principal,
+    action: string,
+  ): RequestWithType {
+    if (!RECEIVER_LIVE_EDIT.includes(found.status)) {
+      throw new AppError(
+        'REQ_STATE_INVALID',
+        `${action}ได้ระหว่างทำงานและหลังแจ้งเสร็จจนผู้ขอปิดงาน`,
+        [{ field: 'status', reason: found.status }],
+      );
+    }
+    this.assertMayAct(found, actor, 'complete', action);
+    return found;
+  }
+
+  /**
+   * The receiver's form saved without finishing: a draft while working, a correction
+   * once completed. A completed form must stay complete, and the requester is told.
+   */
+  async saveReceiverForm(
+    id: string,
+    dto: ReceiverFormDto,
+    actor: Principal,
+  ) {
+    const found = await this.requireWorkEditable(id, actor, 'บันทึกผลงาน');
+    assertNotFlowV2(found);
+
+    const schema =
+      snapshotOf(found).receiverFormSchema ??
+      found.requestType.receiverFormSchema;
+    const before = asRecord(found.receiverFormData);
+    const merged = { ...before, ...dto.data };
+    const completed = found.status === 'completed';
+    if (completed) assertReceiverFormComplete(schema, merged);
+    const changes = formChanges(schema, before, merged);
+
+    await this.transactions.execute(async (prisma) => {
+      await this.requests
+        .update(
+          {
+            where: {
+              id,
+              ...(dto.expected_updated_at
+                ? { updatedAt: new Date(dto.expected_updated_at) }
+                : {}),
+            },
+            data: {
+              receiverFormData: merged as Prisma.InputJsonValue,
+              updatedBy: actor.userId,
+            },
+          },
+          { prisma },
+        )
+        .catch((error: unknown) => {
+          throw staleOr(error);
+        });
+
+      await this.audit.record(
+        {
+          eventType: 'request.receiver_form.saved',
+          companyId: found.companyId,
+          ...auditActor(actor),
+          resourceType: 'request',
+          resourceId: id,
+          after: { fields: changes.map((change) => change.field) },
+        },
+        { prisma },
+      );
+      // While working it is a draft; once the requester was told it is done, it is an edit.
+      if (completed && changes.length) {
+        await this.recordEdit(prisma, found, actor, 'receiver', {
+          fields: changes,
+        });
+      }
+    });
+
+    if (completed && changes.length) {
+      await this.announceEdit(
+        found,
+        actor,
+        'receiver',
+        changes.map((change) => change.title).join(', '),
+      );
+    }
+    return this.findOne(id, actor);
   }
 
   // --- REQ-10: raised by another system -----------------------------------
@@ -1976,20 +2276,29 @@ export class RequestsService {
   }
 
   /**
-   * The gate every attachment write shares: the request exists, is visible to
-   * this caller, is still editable, and is theirs.
+   * The gate every requester write shares (form and files): the request exists, is
+   * visible to this caller, is theirs, and is a draft, returned, or live but not yet
+   * judged (`REQUESTER_LIVE_EDIT`).
    */
   async requireEditableOwn(id: string, actor: Principal, action: string) {
-    const found = await this.require(id, actor);
+    return this.assertEditableOwn(await this.require(id, actor), actor, action);
+  }
 
+  private async assertEditableOwn(
+    found: RequestWithType,
+    actor: Principal,
+    action: string,
+  ): Promise<RequestWithType> {
     const flowV2 = await this.flowV2Of(found);
     if (flowV2)
       return this.requireRequesterStepHolder(found, flowV2, actor, action);
 
-    if (!['draft', 'returned'].includes(found.status)) {
+    if (
+      !['draft', 'returned', ...REQUESTER_LIVE_EDIT].includes(found.status)
+    ) {
       throw new AppError(
         'REQ_STATE_INVALID',
-        `${action}ได้เฉพาะคำขอที่เป็นร่างหรือถูกตีกลับ`,
+        `${action}ไม่ได้ระหว่างรออนุมัติหรือหลังงานเสร็จ`,
         [{ field: 'status', reason: found.status }],
       );
     }
@@ -3216,7 +3525,72 @@ export class RequestsService {
       ...found,
       available_actions: this.actionNamesFor(found, actor, covering),
       flow_moves: await this.flowMovesOf(found),
+      edit_rules: await this.editRulesFor(found, actor),
     };
+  }
+
+  /** What the detail screen's edit button and modal need, from the same rules `update` runs. */
+  private async editRulesFor(found: RequestWithType, actor: Principal) {
+    const canEdit = await this.assertEditableOwn(found, actor, 'แก้ไข').then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof AppError) return false;
+        throw error;
+      },
+    );
+    let receiverCanEdit = true;
+    try {
+      this.assertWorkEditable(found, actor, 'บันทึกผลงาน');
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      receiverCanEdit = false;
+    }
+    return {
+      requester_can_edit: canEdit,
+      receiver_can_edit: receiverCanEdit,
+      locked_fields:
+        canEdit && REQUESTER_LIVE_EDIT.includes(found.status)
+          ? await this.lockedFieldsFor(found)
+          : {},
+    };
+  }
+
+  /**
+   * The other side has seen the edits made so far: clears the "edited after you
+   * received it" banner. Requester edits are acknowledged by the team, and back.
+   */
+  async acknowledgeEdits(id: string, actor: Principal) {
+    const found = await this.require(id, actor);
+    const side: EditSide | null =
+      actor.userId === found.requesterId
+        ? 'requester'
+        : [found.receiverUserId, found.assigneeUserId].includes(actor.userId)
+          ? 'receiver'
+          : null;
+    if (!side) {
+      throw new AppError('FORBIDDEN', 'รับทราบได้เฉพาะผู้ขอหรือผู้รับงาน');
+    }
+
+    await this.transactions.execute(async (prisma) => {
+      await this.recordEvent(prisma, {
+        requestId: found.id,
+        type: 'request.edit_acknowledged',
+        actor,
+        data: { side },
+      });
+      await this.audit.record(
+        {
+          eventType: 'request.edit_acknowledged',
+          companyId: found.companyId,
+          ...auditActor(actor),
+          resourceType: 'request',
+          resourceId: found.id,
+          after: { side },
+        },
+        { prisma },
+      );
+    });
+    return { acknowledged: true, side };
   }
 
   /** Where `advance` may go from here, so the screen and the external API can label it. */
@@ -3305,6 +3679,16 @@ export class RequestsService {
    */
   async addComment(id: string, dto: AddCommentDto, actor: Principal) {
     const found = await this.findOne(id, actor);
+    const { status } = found;
+
+    // A finished request takes no more comments (user decision 14 ธ.ค. 2569); `ACTIONS` offers `comment` on live statuses only.
+    if (TERMINAL_STATUSES.includes(status)) {
+      throw new AppError(
+        'REQ_STATE_INVALID',
+        'คำขอนี้จบแล้ว แสดงความเห็นเพิ่มไม่ได้',
+        [{ field: 'status', reason: status }],
+      );
+    }
 
     const comment = await this.comments.create({
       data: { requestId: id, authorId: actor.userId, body: dto.body },
@@ -3779,4 +4163,65 @@ export function receivedWithin(
 /** CD-66 — the status token is stored only as this hash. */
 export function hashStatusToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
+}
+
+/** After submit only answers change: who receives it is `assign`'s, not an edit. */
+function assertAnswersOnly(dto: UpdateRequestDto): void {
+  const others = (
+    [
+      'severity',
+      'ref_type',
+      'ref_id',
+      'receiver_user_id',
+      'receiver_org_unit_id',
+    ] as const
+  ).filter((key) => dto[key] !== undefined);
+  if (!others.length) return;
+  throw new AppError(
+    'VALIDATION_FAILED',
+    'หลังส่งแล้วแก้ได้เฉพาะคำตอบในฟอร์ม',
+    others.map((field) => ({ field, reason: 'locked_after_submit' })),
+  );
+}
+
+/** The columns besides `formData` that a draft or returned edit may change. */
+function settingChanges(
+  before: RequestWithType,
+  after: {
+    severity: unknown;
+    refType: unknown;
+    refId: unknown;
+    receiverUserId: unknown;
+    receiverOrgUnitId: unknown;
+  },
+): FieldChange[] {
+  const columns = [
+    ['severity', 'severity'],
+    ['ref_type', 'refType'],
+    ['ref_id', 'refId'],
+    ['receiver_user_id', 'receiverUserId'],
+    ['receiver_org_unit_id', 'receiverOrgUnitId'],
+  ] as const;
+  return columns
+    .filter(([, column]) => before[column] !== after[column])
+    .map(([field, column]) => ({
+      field,
+      title: field,
+      before: before[column],
+      after: after[column],
+    }));
+}
+
+/** An update guarded by `updatedAt` that matched no row lost the race. */
+function staleOr(error: unknown): unknown {
+  if (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2025'
+  ) {
+    return new AppError(
+      'REQ_STALE',
+      'มีคนบันทึกคำขอนี้หลังจากที่คุณเปิดดู โหลดใหม่แล้วแก้อีกครั้ง',
+    );
+  }
+  return error;
 }

@@ -25,6 +25,8 @@ export const ErrorCatalog = {
   REQ_FIELD_MISSING: HttpStatus.UNPROCESSABLE_ENTITY,
   REQ_DOC_MISSING: HttpStatus.UNPROCESSABLE_ENTITY,
   REQ_STATE_INVALID: HttpStatus.CONFLICT,
+  /** Someone saved the request after the caller loaded it; reload, then edit. */
+  REQ_STALE: HttpStatus.CONFLICT,
   /**
    * A parent request still has children running. 409 rather than 422: the
    * request is valid, the moment is wrong, and it becomes right on its own

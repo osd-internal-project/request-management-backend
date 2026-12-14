@@ -56,6 +56,8 @@ merge passed 954/954. Before calling a change done:
 needs. Anything else is named, with the reason, before the commit — not found
 afterwards.
 
+**A proposal that states how the code behaves cites the line it read; anything not read is labelled "ยังไม่ได้ตรวจ".** On 14 Dec 2026 "lock the money fields and the approved fields" was offered without knowing the schema has no money marker (only `x-bind`, `level.condition.field`, `x-computed`), and the user had to ask whether the code had been read.
+
 **After a push, say what is left in one line: which branch is on prod and which services still need deploying (e.g. "เหลือ deploy core-service + frontend").** On 14 Dec 2026 a merge report ran to 3 paragraphs and the user had to ask whether only the deploy was left.
 
 **Imported data is mapped by the source's own field dictionary, and walked on screen before its SQL goes to prod: close a request, read its SLA badge, open the receiver form and grant a role.** On 14 Dec 2026 the OSD request import put the receiver's columns (W, X, AA, AC) in the requester's form and left 186 completion dates and 211 receivers empty, so the 22b repair had to fix prod afterwards.

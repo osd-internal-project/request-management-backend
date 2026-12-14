@@ -7,6 +7,7 @@ import { SCOPE_STATUSES, type ScopeStatus } from '../request-flow-v2';
 import {
   IsArray,
   IsBoolean,
+  IsDateString,
   IsDefined,
   IsEnum,
   IsIn,
@@ -121,6 +122,15 @@ export class UpdateRequestDto {
   @IsOptional()
   @IsString()
   receiver_org_unit_id?: string;
+
+  /**
+   * The `updated_at` the caller loaded. When it no longer matches, nothing is
+   * saved and the answer is `409 REQ_STALE`.
+   */
+  @ApiPropertyOptional({ format: 'date-time' })
+  @IsOptional()
+  @IsDateString()
+  expected_updated_at?: string;
 }
 
 /**
@@ -151,6 +161,19 @@ export class StepFormDto {
   @ApiProperty({ type: Object })
   @IsObject()
   data!: Record<string, unknown>;
+}
+
+/** The receiver form saved without finishing the work; merged into what is there. */
+export class ReceiverFormDto {
+  @ApiProperty({ type: Object })
+  @IsObject()
+  data!: Record<string, unknown>;
+
+  /** As on `PATCH requests/:id`: stale → `409 REQ_STALE`, nothing saved. */
+  @ApiPropertyOptional({ format: 'date-time' })
+  @IsOptional()
+  @IsDateString()
+  expected_updated_at?: string;
 }
 
 /** H2.2 — a note somebody leaves on a request, without moving it. */
