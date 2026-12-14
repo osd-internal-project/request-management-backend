@@ -34,7 +34,8 @@ export interface ClockSubject {
  * SUP-01 — the SLA clock.
  *
  * Created paused at submit and **starts at the first assignment** (PO,
- * 25 Sep 2026): queue time before anyone owns the work is not counted. It
+ * 25 Sep 2026): queue time before anyone owns the work is not counted — unless
+ * the type is set to `SlaStart.SUBMIT` (14 Dec 2026), when it runs from submit. It
  * pauses on return and hold, and resumes when the work is picked up again. That pause is the whole reason this is a clock and
  * not a deadline stamped once: time the requester spends fixing their own
  * paperwork is not time the approver kept them waiting, and counting it makes
@@ -54,9 +55,9 @@ export class SlaService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Creates the clock at submit. Paused for most types — the SLA counts from the
-   * first assignment (D1), when `resume` starts it. A case type (CD-67) runs from
-   * submit, and every type with a response target gets that clock now.
+   * Creates the clock at submit. Paused for a `RECEIVE` type — the SLA counts from
+   * the first assignment (D1), when `resume` starts it. A `SUBMIT` type and a case
+   * type (CD-67) run from submit; every type with a response target gets that clock now.
    */
   async start(
     prisma: Prisma.TransactionClient,
@@ -76,8 +77,10 @@ export class SlaService {
       responseHours === null
         ? null
         : addWorkingMs(at, responseHours * HOUR_MS, calendar, coverage);
-    // A case type counts its resolution time from submit; the rest wait for D1.
-    const runsFromSubmit = responseHours !== null;
+    // A case type counts its resolution time from submit, and so does a type set
+    // to SUBMIT (14 Dec 2026); the rest wait for D1.
+    const runsFromSubmit =
+      responseHours !== null || request.requestType.slaStartsAt === 'SUBMIT';
     const dueAt = runsFromSubmit
       ? addWorkingMs(at, hours * HOUR_MS, calendar, coverage)
       : null;
@@ -224,6 +227,32 @@ export class SlaService {
     const { hours } = await this.budgetFor(prisma, subject);
     if (hours === null) return null;
     return Math.max(clock.accumulatedMs - hours * HOUR_MS, 0);
+  }
+
+  /**
+   * What a stopped clock still owes, for the `หยุด / เหลือ` badge (Jira shows a
+   * paused SLA's remaining time the same way). Negative once past the budget.
+   * `started` is false for a clock created paused that no one has picked up yet.
+   */
+  async pausedBudget(
+    subject: ClockSubject,
+    clock: {
+      state: string;
+      accumulatedMs: number;
+      startedAt: Date;
+      pausedAt: Date | null;
+    },
+    prisma: Prisma.TransactionClient = this.prisma,
+  ): Promise<{ budgetMs: number; remainingMs: number; started: boolean } | null> {
+    if (clock.state !== 'paused') return null;
+    const { hours } = await this.budgetFor(prisma, subject);
+    if (hours === null) return null;
+    const budgetMs = hours * HOUR_MS;
+    // start() creates a waiting clock with pausedAt = startedAt; resume() moves startedAt on.
+    const started =
+      clock.accumulatedMs > 0 ||
+      clock.pausedAt?.getTime() !== clock.startedAt.getTime();
+    return { budgetMs, remainingMs: budgetMs - clock.accumulatedMs, started };
   }
 
   /** Working time used as a % of the budget; null for a type with no SLA. */
@@ -577,6 +606,8 @@ export class SlaService {
       ? {
           workdayStartMinute: stored.workdayStartMinute,
           workdayEndMinute: stored.workdayEndMinute,
+          breakStartMinute: stored.breakStartMinute,
+          breakEndMinute: stored.breakEndMinute,
           workingWeekdays: stored.workingWeekdays,
           holidays: Array.isArray(stored.holidays)
             ? (stored.holidays as unknown[]).filter(

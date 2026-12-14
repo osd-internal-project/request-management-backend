@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { PageQueryDto } from '@request-management/share';
-import { RequestSeverity, SlaCoverage } from '@prisma/client';
+import { RequestSeverity, SlaCoverage, SlaStart } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import { MatrixLevelDto } from '../../approvals/dto/approval.dto';
 import { SCOPE_STATUSES, type ScopeStatus } from '../request-flow-v2';
@@ -498,6 +498,12 @@ export class CreateRequestTypeDto {
   @IsEnum(SlaCoverage)
   sla_coverage?: SlaCoverage;
 
+  /** `SUBMIT` counts from ยื่น · `RECEIVE` from the first รับ/มอบหมาย (default). */
+  @ApiPropertyOptional({ enum: SlaStart, example: SlaStart.SUBMIT })
+  @IsOptional()
+  @IsEnum(SlaStart)
+  sla_starts_at?: SlaStart;
+
   @ApiPropertyOptional({
     description:
       'Companies this type is enabled for. Defaults to the active one.',
@@ -615,6 +621,12 @@ export class UpdateRequestTypeDto {
   @IsOptional()
   @IsEnum(SlaCoverage)
   sla_coverage?: SlaCoverage;
+
+  /** `SUBMIT` counts from ยื่น · `RECEIVE` from the first รับ/มอบหมาย (default). */
+  @ApiPropertyOptional({ enum: SlaStart, example: SlaStart.SUBMIT })
+  @IsOptional()
+  @IsEnum(SlaStart)
+  sla_starts_at?: SlaStart;
 
   @ApiPropertyOptional()
   @IsOptional()

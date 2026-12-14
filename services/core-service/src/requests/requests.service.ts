@@ -334,6 +334,7 @@ export class RequestsService {
           approvalPolicy: (dto.approval_policy ?? {}) as Prisma.InputJsonValue,
           slaHours: dto.sla_hours ?? null,
           slaCoverage: dto.sla_coverage ?? 'H24X7',
+          slaStartsAt: dto.sla_starts_at ?? 'RECEIVE',
           refRequired: dto.ref_required ?? false,
           active: dto.active ?? false,
           createdBy: actor.userId,
@@ -484,6 +485,9 @@ export class RequestsService {
             ? { approvalPolicy: dto.approval_policy as Prisma.InputJsonValue }
             : {}),
           ...(dto.sla_hours !== undefined ? { slaHours: dto.sla_hours } : {}),
+          ...(dto.sla_starts_at !== undefined
+            ? { slaStartsAt: dto.sla_starts_at }
+            : {}),
           ...(dto.sla_coverage !== undefined
             ? { slaCoverage: dto.sla_coverage }
             : {}),
@@ -558,6 +562,7 @@ export class RequestsService {
             name: before.name,
             active: before.active,
             slaHours: before.slaHours,
+            slaStartsAt: before.slaStartsAt,
             formSchema: before.formSchema as Prisma.InputJsonValue,
             subRequestTypes: before.subRequestTypes as Prisma.InputJsonValue,
             ...(dto.severity_targets !== undefined
@@ -568,6 +573,7 @@ export class RequestsService {
             name: updated.name,
             active: updated.active,
             slaHours: updated.slaHours,
+            slaStartsAt: updated.slaStartsAt,
             formSchema: updated.formSchema as Prisma.InputJsonValue,
             subRequestTypes: updated.subRequestTypes as Prisma.InputJsonValue,
             ...(dto.severity_targets !== undefined
@@ -3472,7 +3478,7 @@ export class RequestsService {
       this.requests.countWhere(where),
     ]);
 
-    const judged = await Promise.all(rows.map((row) => this.withSlaOverrun(row)));
+    const judged = await Promise.all(rows.map((row) => this.withSlaFigures(row)));
     return paginated(
       judged.map((row) => this.withAvailableActions(row, actor, covering)),
       query,
@@ -3481,17 +3487,26 @@ export class RequestsService {
   }
 
   /**
-   * Adds `overrunMs` to a late clock that has stopped, so the badge reads a fixed
-   * figure instead of counting against today. Only `breached` rows cost a lookup.
+   * Adds the figures a stopped clock's badge reads: `overrunMs` for a late
+   * finish, `paused` (budget, remaining, started) for a clock on hold, so
+   * neither counts against today. Only `breached` and `paused` rows cost a lookup.
    */
-  private async withSlaOverrun<
+  private async withSlaFigures<
     T extends ClockSubject & {
-      slaClock: { state: string; accumulatedMs: number } | null;
+      slaClock: {
+        state: string;
+        accumulatedMs: number;
+        startedAt: Date;
+        pausedAt: Date | null;
+      } | null;
     },
   >(row: T): Promise<T> {
     if (!row.slaClock) return row;
-    const overrunMs = await this.sla.overrunMs(row, row.slaClock);
-    return { ...row, slaClock: { ...row.slaClock, overrunMs } };
+    const [overrunMs, paused] = await Promise.all([
+      this.sla.overrunMs(row, row.slaClock),
+      this.sla.pausedBudget(row, row.slaClock),
+    ]);
+    return { ...row, slaClock: { ...row.slaClock, overrunMs, paused } };
   }
 
   /**
@@ -3518,7 +3533,7 @@ export class RequestsService {
 
   /** The detail screen's read: `findOne` plus the buttons, from the same table as the list. */
   async detailFor(id: string, actor: Principal) {
-    const found = await this.withSlaOverrun(await this.findOne(id, actor));
+    const found = await this.withSlaFigures(await this.findOne(id, actor));
     const covering = await this.approvals.coveringFor(actor);
 
     return {
@@ -3692,7 +3707,7 @@ export class RequestsService {
 
     const comment = await this.comments.create({
       data: { requestId: id, authorId: actor.userId, body: dto.body },
-      include: { author: { select: { displayName: true } } },
+      include: { author: { select: { displayName: true, employeeId: true } } },
     });
 
     // CD-67 — a reply from anyone but the requester is a response on a case.
@@ -3856,10 +3871,16 @@ export class RequestsService {
     if (query.ref_id) narrowing.push({ refId: query.ref_id });
 
     if (query.q) {
+      // 14 Dec 2026: the people on it too — requester, receiver, assignee by
+      // name, email, username or staff number. Still inside `scoped`.
+      const person = personMatchWhere(query.q);
       narrowing.push({
         OR: [
           { requestNo: { contains: query.q, mode: 'insensitive' } },
           { refId: { contains: query.q, mode: 'insensitive' } },
+          { requester: { is: person } },
+          { receiver: { is: person } },
+          { assignee: { is: person } },
         ],
       });
     }
@@ -4058,6 +4079,19 @@ function snapshotOf(request: RequestWithType): Record<string, unknown> {
  * queue of work still owed (Phase 3, 14 Dec 2026). `SlaClock` is indexed on
  * `[state, dueAt]`, so both branches are range scans.
  */
+/** A person whose name, email, username or HR staff number contains `term`. */
+export function personMatchWhere(term: string): Prisma.UserWhereInput {
+  const contains = { contains: term, mode: 'insensitive' as const };
+  return {
+    OR: [
+      { displayName: contains },
+      { email: contains },
+      { username: contains },
+      { employeeId: contains },
+    ],
+  };
+}
+
 export function overdueClockWhere(): Prisma.SlaClockWhereInput {
   return {
     OR: [

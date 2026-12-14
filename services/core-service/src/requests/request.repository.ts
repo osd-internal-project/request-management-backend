@@ -33,17 +33,30 @@ export type RequestWithType = Request & {
  * drives the `ครบกำหนด` badge and the chain drives `ขั้นปัจจุบัน`. Loaded in
  * the same query so the list is one round trip, not one per row.
  */
+/** A name on a list row, with HR's staff number beside it (14 Dec 2026). */
+export interface ListPerson {
+  id: string;
+  displayName: string;
+  employeeId: string | null;
+}
+
+const LIST_PERSON_SELECT = {
+  id: true,
+  displayName: true,
+  employeeId: true,
+} as const;
+
 export type RequestListRow = RequestWithType & {
   /** Who raised it. A list that crosses people is unreadable without a name. */
-  requester: { id: string; displayName: string };
+  requester: ListPerson;
   /*
     The other two names, added 9 ก.ย. 2569. The row already carried the ids, so
     a caller with no directory could print "ผู้รับเรื่อง: e0e90f78-98d3-…" and
     nothing better — the tree endpoint was the only place in the API that ever
     answered who a person was.
   */
-  receiver: { id: string; displayName: string } | null;
-  assignee: { id: string; displayName: string } | null;
+  receiver: ListPerson | null;
+  assignee: ListPerson | null;
   flowVersion: { schemaVersion: number } | null;
   /*
     `breachedAt` travels with the row because it is the fact the `overdue`
@@ -56,6 +69,9 @@ export type RequestListRow = RequestWithType & {
     breachedAt: Date | null;
     /** Working time used; a late clock's overrun is worked out from it. */
     accumulatedMs: number;
+    /** Equal while no one has picked the work up — the `รอรับ` badge. */
+    startedAt: Date;
+    pausedAt: Date | null;
     /** CD-67 — the response clock; null for a type that is not a case. */
     responseDueAt: Date | null;
     respondedAt: Date | null;
@@ -112,6 +128,9 @@ const SLA_CLOCK_SELECT = {
   breachedAt: true,
   // Phase 3: a late clock's overrun is worked out from it on read.
   accumulatedMs: true,
+  // A waiting clock is created with pausedAt = startedAt (`SlaService.pausedBudget`).
+  startedAt: true,
+  pausedAt: true,
   responseDueAt: true,
   respondedAt: true,
   responseBreachedAt: true,
@@ -120,6 +139,8 @@ const SLA_CLOCK_SELECT = {
 const REQUEST_PERSON_SELECT = {
   id: true,
   displayName: true,
+  // HR's staff number, printed beside the name (14 Dec 2026).
+  employeeId: true,
   position: true,
   email: true,
   extension: true,
@@ -213,7 +234,7 @@ export const REQUEST_DETAIL_INCLUDE = {
           noteRequired: true,
           skipReason: true,
           votes: { select: { userId: true, decision: true } },
-          approver: { select: { displayName: true } },
+          approver: { select: { displayName: true, employeeId: true } },
           // A level can name several people, any one of whom may decide. The
           // screen prints them so "waiting on" is not one name out of three.
           candidateUserIds: true,
@@ -224,7 +245,7 @@ export const REQUEST_DETAIL_INCLUDE = {
   events: {
     orderBy: { createdAt: 'asc' },
     // The timeline names people, not ids — a UUID there is unreadable.
-    include: { actor: { select: { displayName: true } } },
+    include: { actor: { select: { displayName: true, employeeId: true } } },
   },
   /*
     Comments come with the request rather than from a second call: they are
@@ -233,7 +254,7 @@ export const REQUEST_DETAIL_INCLUDE = {
   */
   comments: {
     orderBy: { createdAt: 'asc' },
-    include: { author: { select: { displayName: true } } },
+    include: { author: { select: { displayName: true, employeeId: true } } },
   },
 } satisfies Prisma.RequestInclude;
 
@@ -448,9 +469,9 @@ export class RequestRepository extends BaseRepository<
       include: {
         requestType: true,
         attachments: true,
-        requester: { select: { id: true, displayName: true } },
-        receiver: { select: { id: true, displayName: true } },
-        assignee: { select: { id: true, displayName: true } },
+        requester: { select: LIST_PERSON_SELECT },
+        receiver: { select: LIST_PERSON_SELECT },
+        assignee: { select: LIST_PERSON_SELECT },
         // Which verbs a row offers depends on the flow's schema (`availableActions`).
         flowVersion: { select: { schemaVersion: true } },
         slaClock: { select: SLA_CLOCK_SELECT },

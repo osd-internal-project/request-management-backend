@@ -10,6 +10,7 @@ import {
 import type { Principal } from '@request-management/share';
 import { Prisma } from '@prisma/client';
 import { ReplaceHolidayCalendarDto, ReplaceSlaConfigsDto } from './dto/sla.dto';
+import { DEFAULT_CALENDAR } from './business-hours';
 import { readSeverityTargets, severityTargetProblems } from './severity';
 
 /**
@@ -151,6 +152,12 @@ export class SlaConfigService {
       ...(dto.name !== undefined ? { name: dto.name } : {}),
       ...(start !== undefined ? { workdayStartMinute: start } : {}),
       ...(end !== undefined ? { workdayEndMinute: end } : {}),
+      ...(dto.break_start_minute !== undefined
+        ? { breakStartMinute: dto.break_start_minute }
+        : {}),
+      ...(dto.break_end_minute !== undefined
+        ? { breakEndMinute: dto.break_end_minute }
+        : {}),
       ...(dto.working_weekdays !== undefined
         ? { workingWeekdays: dto.working_weekdays }
         : {}),
@@ -162,6 +169,14 @@ export class SlaConfigService {
     return this.transactions.execute(async (prisma) => {
       const before = await prisma.holidayCalendar.findUnique({
         where: { companyId: target },
+      });
+      assertBreakInsideDay({
+        start: start ?? before?.workdayStartMinute ?? DEFAULT_CALENDAR.workdayStartMinute,
+        end: end ?? before?.workdayEndMinute ?? DEFAULT_CALENDAR.workdayEndMinute,
+        breakStart:
+          dto.break_start_minute !== undefined ? dto.break_start_minute : (before?.breakStartMinute ?? null),
+        breakEnd:
+          dto.break_end_minute !== undefined ? dto.break_end_minute : (before?.breakEndMinute ?? null),
       });
 
       const saved = await prisma.holidayCalendar.upsert({
@@ -185,5 +200,32 @@ export class SlaConfigService {
 
       return saved;
     });
+  }
+}
+
+/**
+ * A break is both ends or neither, and sits inside the working day: outside it
+ * the arithmetic ignores it, and the screen would show a rule nothing applies.
+ */
+function assertBreakInsideDay(day: {
+  start: number;
+  end: number;
+  breakStart: number | null;
+  breakEnd: number | null;
+}): void {
+  const { start, end, breakStart, breakEnd } = day;
+  if (breakStart === null && breakEnd === null) return;
+  if (
+    breakStart === null ||
+    breakEnd === null ||
+    breakEnd <= breakStart ||
+    breakStart < start ||
+    breakEnd > end
+  ) {
+    throw new AppError(
+      'VALIDATION_FAILED',
+      'เวลาพักต้องมีทั้งเริ่มและจบ และอยู่ในช่วงเวลาทำงาน',
+      [{ field: 'break_start_minute', reason: `${breakStart}–${breakEnd} นอก ${start}–${end}` }],
+    );
   }
 }
