@@ -16,6 +16,7 @@ import {
   REQUIRED_PRESALES_BINDINGS,
   presalesFactsOf,
 } from './presales-request-rules';
+import { presalesStatusOf } from './presales-status-rules';
 import { PresalesRequestRepository } from './solution.repositories';
 
 interface RequestFacts {
@@ -28,6 +29,20 @@ interface RequestFacts {
   formData: unknown;
   typeSnapshot: unknown;
   requestType: { formSchema: unknown; name: string };
+}
+
+interface DealRow {
+  requestId: string;
+  title: string;
+  projectTypeCode: string | null;
+  projectTypeName: string | null;
+  priority: string | null;
+  customerBudget: unknown;
+  expectedCloseDate: Date | null;
+  requiredDate: Date | null;
+  gate: string | null;
+  workPhase: string | null;
+  request: { status: string; assigneeUserId: string | null };
 }
 
 /**
@@ -63,10 +78,11 @@ export class PresalesRequestsService implements OnModuleInit {
 
   private listen(name: DomainEventName): void {
     this.events.on(name, (event) => {
-      const requestId = (event.payload as { request_id?: string }).request_id;
-      if (!requestId) return Promise.resolve();
+      const { request_id: requestId, company_id: companyId } =
+        event.payload as { request_id?: string; company_id?: string };
+      if (!requestId || !companyId) return Promise.resolve();
       // Handlers only log: the request is already submitted, and `sync` can be run again.
-      return this.sync(requestId).then(
+      return this.sync(requestId, companyId).then(
         () => undefined,
         (error: Error) =>
           this.logger.warn(`presales ${name} ${requestId}: ${error.message}`),
@@ -75,9 +91,9 @@ export class PresalesRequestsService implements OnModuleInit {
   }
 
   /** Writes the index row of one request; a request of another type is left alone. */
-  async sync(requestId: string): Promise<boolean> {
+  async sync(requestId: string, companyId: string): Promise<boolean> {
     const request = (await this.requests.findFirst({
-      where: { id: requestId },
+      where: { id: requestId, companyId },
       select: {
         id: true,
         companyId: true,
@@ -131,7 +147,7 @@ export class PresalesRequestsService implements OnModuleInit {
     })) as { companyId: string; opportunityCode: string } | null;
     // SCOPE-03: out of reach answers 404.
     if (!deal) throw new AppError('NOT_FOUND', 'ไม่พบโอกาสการขายที่ระบุ');
-    return this.rows.findMany({
+    const rows = (await this.rows.findMany({
       where: {
         companyId: deal.companyId,
         opportunityCode: deal.opportunityCode,
@@ -146,8 +162,21 @@ export class PresalesRequestsService implements OnModuleInit {
         customerBudget: true,
         expectedCloseDate: true,
         requiredDate: true,
+        // CD-298 — the one status name the deal's card shows
+        gate: true,
+        workPhase: true,
+        request: { select: { status: true, assigneeUserId: true } },
       },
-    });
+    })) as unknown as DealRow[];
+    return rows.map(({ request, ...row }) => ({
+      ...row,
+      status: presalesStatusOf({
+        requestStatus: request.status,
+        gate: row.gate,
+        workPhase: row.workPhase,
+        assigned: !!request.assigneeUserId,
+      }),
+    }));
   }
 
   /** The deal a request names — its reference holds the deal's code or its id. */

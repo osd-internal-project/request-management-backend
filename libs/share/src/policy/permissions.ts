@@ -459,6 +459,11 @@ export const PERMISSIONS = {
     'integration.crm.lead.read.all',
     /** workflow engine ส่งผลการเลื่อนขั้นที่ตัดสินแล้วกลับมา (`lwf-0001`). */
     'integration.crm.lead.stage',
+    /**
+     * CD-298 — OSD Workflow อ่านว่าคำขอ Pre-Sales อยู่ที่ใด และบันทึกด่านที่
+     * ตัดสินแล้วกลับมา (ASSIGNED … REVISION). ไม่เคยมอบให้ role ของคน.
+     */
+    'integration.presales.request.gate',
     /** ระบบภายนอกยิง Lead เข้ากองกลาง — เพิ่มได้อย่างเดียว อ่าน/แปลงไม่ได้. */
     'integration.crm.lead.create',
     /** AI agent ในนามบริษัท: `update` = รายละเอียด + intake data, `convert` = เปิดดีล. */

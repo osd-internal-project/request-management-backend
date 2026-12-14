@@ -124,6 +124,9 @@ export * from './crm/dto/lead-workflow.dto';
 // module itself, whose controllers would answer on the external port.
 export { PresalesModule } from './presales/presales.module';
 export { SolutionsService } from './presales/solutions.service';
+// CD-298 — the gates OSD Workflow records
+export { PresalesStatusService } from './presales/presales-status.service';
+export * from './presales/presales-status.dto';
 export { ProposalService } from './presales/proposal.service';
 export { SolutionQuotationService } from './presales/solution-quotation.service';
 export { HrModule } from './hr/hr.module';
