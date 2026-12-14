@@ -214,3 +214,31 @@ export class PresalesPartnerFileRepository extends BaseRepository<
     return client.presalesPartnerFile;
   }
 }
+
+/** CD-297 ประเภทโครงการ — รายการที่ฟอร์มคำขอ Pre-Sales เลือก. */
+@Injectable()
+export class PresalesProjectTypeRepository extends BaseRepository<
+  PrismaService['presalesProjectType']
+> {
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
+
+  protected delegate(client: TQueryClient) {
+    return client.presalesProjectType;
+  }
+}
+
+/** CD-297 ดัชนีของคำขอ "ขอ Solution" — หนึ่งแถวต่อคำขอที่ยื่นแล้ว. */
+@Injectable()
+export class PresalesRequestRepository extends BaseRepository<
+  PrismaService['presalesRequest']
+> {
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
+
+  protected delegate(client: TQueryClient) {
+    return client.presalesRequest;
+  }
+}

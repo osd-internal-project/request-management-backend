@@ -53,6 +53,7 @@ import {
   UpdateRequestTypeDto,
   AdvanceRequestDto,
   StepFormDto,
+  ReceiverFormDto,
   PublishFlowDto,
 } from './dto/request.dto';
 import { RequestFlowAdminService } from './request-flow-admin.service';
@@ -110,6 +111,16 @@ export class RequestsController {
     @CurrentPrincipal() principal: Principal,
   ) {
     return this.requests.update(id, dto, principal);
+  }
+
+  /** The other side has seen the edits made after the request was sent. */
+  @Post('requests/:id/edits/ack')
+  @Permissions('request.read')
+  acknowledgeEdits(
+    @Param('id') id: string,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.requests.acknowledgeEdits(id, principal);
   }
 
   /** REQ-03 — uploads one document (multipart `file` + optional `doc_code`). */
@@ -173,6 +184,54 @@ export class RequestsController {
     @CurrentPrincipal() principal: Principal,
   ) {
     await this.requests.removeAttachment(id, attachmentId, principal);
+  }
+
+  /** A file of the work, by whoever carries it (multipart `file`). */
+  @Post('requests/:id/work-attachments')
+  @Permissions('request.complete')
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: { file: { type: 'string', format: 'binary' } },
+    },
+  })
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: MAX_ATTACHMENT_BYTES },
+      defParamCharset: 'utf8',
+    }),
+  )
+  addWorkAttachment(
+    @Param('id') id: string,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.attachments.uploadWork(id, file, principal);
+  }
+
+  /** Withdraws a work file the caller attached. Soft delete. */
+  @Delete('requests/:id/work-attachments/:attachmentId')
+  @Permissions('request.complete')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async removeWorkAttachment(
+    @Param('id') id: string,
+    @Param('attachmentId') attachmentId: string,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    await this.requests.removeWorkAttachment(id, attachmentId, principal);
+  }
+
+  /** Saves the receiver form without finishing: a draft, or a correction once completed. */
+  @Patch('requests/:id/receiver-form')
+  @Permissions('request.complete')
+  saveReceiverForm(
+    @Param('id') id: string,
+    @Body() dto: ReceiverFormDto,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.requests.saveReceiverForm(id, dto, principal);
   }
 
   /**

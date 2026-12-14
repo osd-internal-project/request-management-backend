@@ -18,6 +18,7 @@ const FILE = {
 
 const REQUEST = {
   id: 'req-1',
+  status: 'draft',
   companyId: 'company-osd',
   requestType: { requiredDocs: [{ code: 'QUOTE', name: 'ใบเสนอราคา' }] },
 };
@@ -32,8 +33,12 @@ function serviceWith(
   options: {
     createFails?: boolean;
     attachments?: Record<string, unknown>[];
+    status?: string;
   } = {},
 ) {
+  const request = { ...REQUEST, status: options.status ?? REQUEST.status };
+  const recordEdit = jest.fn(() => Promise.resolve());
+  const announceEdit = jest.fn(() => Promise.resolve());
   const storage = new MemoryStorage();
   const create = jest.fn(({ data }: { data: Record<string, unknown> }) =>
     options.createFails
@@ -44,7 +49,10 @@ function serviceWith(
 
   const service = new AttachmentsService(
     {
-      requireEditableOwn: jest.fn(() => Promise.resolve(REQUEST)),
+      requireEditableOwn: jest.fn(() => Promise.resolve(request)),
+      requireWorkEditable: jest.fn(() => Promise.resolve(request)),
+      recordEdit,
+      announceEdit,
       attachableDocs: jest.fn(() =>
         Promise.resolve(REQUEST.requestType.requiredDocs),
       ),
@@ -60,7 +68,7 @@ function serviceWith(
     storage,
   );
 
-  return { service, storage, create, record };
+  return { service, storage, create, record, recordEdit, announceEdit };
 }
 
 describe('AttachmentsService.upload (REQ-03)', () => {
@@ -83,6 +91,59 @@ describe('AttachmentsService.upload (REQ-03)', () => {
       expect.anything(),
     );
   });
+
+  it('keeps a draft upload off the timeline', async () => {
+    const { service, recordEdit, announceEdit } = serviceWith();
+
+    await service.upload('req-1', FILE, 'QUOTE', actor);
+
+    expect(recordEdit).not.toHaveBeenCalled();
+    expect(announceEdit).not.toHaveBeenCalled();
+  });
+
+  it('records a file added after submit and tells the team (14 ธ.ค. 2569)', async () => {
+    const { service, recordEdit, announceEdit } = serviceWith({
+      status: 'in_progress',
+    });
+
+    await service.upload('req-1', FILE, 'QUOTE', actor);
+
+    expect(recordEdit).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ id: 'req-1' }),
+      actor,
+      'requester',
+      { files_added: ['ใบเสนอราคา.pdf'] },
+    );
+    expect(announceEdit).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'req-1' }),
+      actor,
+      'requester',
+      'แนบไฟล์ ใบเสนอราคา.pdf',
+    );
+  });
+
+  it.each([
+    ['in_progress', 0],
+    ['completed', 1],
+  ])(
+    'files a work upload on a %s request with no doc code, telling the requester %i time(s)',
+    async (status, told) => {
+      const { service, recordEdit, announceEdit } = serviceWith({ status });
+
+      const row = await service.uploadWork('req-1', FILE, actor);
+
+      expect(row).toMatchObject({ docCode: null, fileName: 'ใบเสนอราคา.pdf' });
+      expect(recordEdit).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ id: 'req-1' }),
+        actor,
+        'receiver',
+        { files_added: ['ใบเสนอราคา.pdf'] },
+      );
+      expect(announceEdit).toHaveBeenCalledTimes(told);
+    },
+  );
 
   it('removes the stored object when the row cannot be written', async () => {
     const { service, storage } = serviceWith({ createFails: true });

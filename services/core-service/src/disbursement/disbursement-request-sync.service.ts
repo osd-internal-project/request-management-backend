@@ -111,6 +111,7 @@ export class DisbursementRequestSyncService implements OnModuleInit {
       target: 'disbursement',
       label: 'การเบิก',
       typeCodes: (companyId) => this.typeCodes(companyId),
+      fallback: DISBURSEMENT_BINDINGS,
       required: async (typeCode, companyId) =>
         requiredBindings(
           (await this.kindsOf(typeCode, companyId)).includes('ADVANCE') ? 'ADVANCE' : 'PETTY_CASH',

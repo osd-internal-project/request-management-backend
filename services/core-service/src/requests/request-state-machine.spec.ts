@@ -49,12 +49,16 @@ describe('request lifecycle (ticket model)', () => {
         'in_progress',
         'on_hold',
         'pending_approval',
-        'approved',
       ];
 
       for (const status of cancellable) {
         expect(canTransition(status, 'cancelled')).toBe(true);
       }
+    });
+
+    it('refuses cancelling once the work is completed or approved', () => {
+      expect(canTransition('completed', 'cancelled')).toBe(false);
+      expect(canTransition('approved', 'cancelled')).toBe(false);
     });
   });
 

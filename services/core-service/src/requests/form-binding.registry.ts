@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { AppError } from '@request-management/share';
-import { missingBindings } from './form-binding';
+import { boundKeys, missingBindings } from './form-binding';
 
 /** A module that reads a request type's form through `x-bind`. */
 export interface FormBindingRule {
@@ -13,6 +13,8 @@ export interface FormBindingRule {
     typeCode: string,
     companyId?: string,
   ) => Promise<readonly string[]> | readonly string[];
+  /** Keys read when a form has no tag (`readBound`'s fallback): `path → key`. */
+  readonly fallback?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -38,5 +40,19 @@ export class FormBindingRegistry {
         missing.map((path) => ({ field: 'x-bind', reason: `${rule.target}.${path}` })),
       );
     }
+  }
+
+  /** Top-level form keys a registered module reads for this type, tagged or by legacy name. */
+  async readFields(typeCode: string, schema: unknown, companyId?: string): Promise<string[]> {
+    const fields = new Set<string>();
+    for (const rule of this.rules) {
+      if (!(await rule.typeCodes(companyId)).includes(typeCode)) continue;
+      const tagged = boundKeys(schema, rule.target);
+      for (const [path, key] of Object.entries(rule.fallback ?? {})) {
+        if (path.includes('.') || tagged.has(path)) continue;
+        fields.add(key);
+      }
+    }
+    return [...fields];
   }
 }
