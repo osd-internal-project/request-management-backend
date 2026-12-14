@@ -226,18 +226,8 @@ export function interimFormSchema(): Prisma.InputJsonValue {
         format: 'date',
         'x-order': 100,
       },
-      current_owner_name: { type: 'string', title: 'ขณะนี้อยู่ที่ใคร', 'x-order': 110 },
-      assignee_name: {
-        type: 'string',
-        title: 'ผู้รับผิดชอบที่แผนกปลายทาง',
-        'x-order': 120,
-      },
-      result_summary: {
-        type: 'string',
-        title: 'สรุปผลการดำเนินการ',
-        'x-multiline': true,
-        'x-order': 130,
-      },
+      // W, X and AA are the receiver's side (RECEIVER_SIDE_FIELDS): X becomes the
+      // receiver, AA goes to interimReceiverFormSchema, W is the requester again.
       legacy_doc_no: {
         type: 'string',
         title: 'เลขที่เอกสารอ้างอิงเดิม',

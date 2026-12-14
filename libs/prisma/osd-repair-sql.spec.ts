@@ -15,61 +15,25 @@ function repairOf(logs: Logs) {
   return planRepair(logs, planImport(logs, 'OSD'));
 }
 
-describe('planRepair — completion date 20 left empty', () => {
-  it('takes the last COMPLETED action, then the recorded date, then the submitted date, at 17:00 Bangkok', () => {
+describe('planRepair after Phase 4 — 20 leaves no completion date or receiver to repair', () => {
+  it('finds nothing for the rows 22b repaired on prod', () => {
     const logs: Logs = {
       requests: [
         request(6, { id: 'REQ-BCD-00001', status: 'COMPLETED' }),
         request(7, { id: 'REQ-BCD-00002', status: 'CLOSED' }, { recorded_at: '2026-08-25' }),
-        request(8, { id: 'REQ-BCD-00003', status: 'COMPLETED' }),
-        request(9, { id: 'REQ-BCD-00004', status: 'COMPLETED' }, { closed_date: '2026-08-22' }),
+        request(8, { id: 'REQ-BCD-00003', status: 'IN_PROGRESS' }),
+        request(9, { id: 'REQ-BCD-00004', assignee: 'M-008 · นายอนุวัฒน์ พัฒนิบูลย์' }),
+        request(10, { id: 'REQ-BCD-00005', assignee: 'ศุภลักษณ์ พรหมสง' }),
       ],
       actions: [
-        action(6, 'REQ-BCD-00001', 'EMP-009 · ข', 'COMPLETED', '2026-08-23'),
-        action(7, 'REQ-BCD-00001', 'EMP-009 · ข', 'COMPLETED', '2026-08-24'),
+        action(6, 'REQ-BCD-00001', 'EMP-009 · ข', 'COMPLETED', '2026-08-24'),
+        action(7, 'REQ-BCD-00003', 'EMP-008 · ง', 'RECEIVED', '2026-08-22'),
       ],
     };
-    const byKey = new Map(repairOf(logs).map((r) => [r.key, r]));
+    const plan = planImport(logs, 'OSD');
 
-    expect(byKey.get('REQ-BCD-00001')).toMatchObject({ completedAt: '2026-08-24T10:00:00.000Z', completedFrom: 'action_log' });
-    expect(byKey.get('REQ-BCD-00002')).toMatchObject({ completedAt: '2026-08-25T10:00:00.000Z', completedFrom: 'recorded_at' });
-    expect(byKey.get('REQ-BCD-00003')).toMatchObject({ completedAt: '2026-08-20T10:00:00.000Z', completedFrom: 'submitted_at' });
-    // Y has a date, so 20 already loaded it: nothing to repair.
-    expect(byKey.has('REQ-BCD-00004')).toBe(false);
-  });
-});
-
-describe('planRepair — receiver 20 left empty', () => {
-  it('prefers whoever completed over who received or assigned, and never the requester', () => {
-    const logs: Logs = {
-      requests: [request(6, { id: 'REQ-BCD-00001', status: 'IN_PROGRESS' })],
-      actions: [
-        action(6, 'REQ-BCD-00001', 'EMP-001 · ก', 'COMPLETED', '2026-08-25'),
-        action(7, 'REQ-BCD-00001', 'EMP-007 · ค', 'ASSIGNED', '2026-08-21'),
-        action(8, 'REQ-BCD-00001', 'EMP-008 · ง', 'RECEIVED', '2026-08-22'),
-      ],
-    };
-
-    expect(repairOf(logs)).toEqual([
-      expect.objectContaining({ key: 'REQ-BCD-00001', receiverEmp: 'EMP-008', receiverFrom: 'action_log', receiverName: null }),
-    ]);
-  });
-
-  it('reads X as "code · name" when the code is not EMP-, and keeps a bare typed name', () => {
-    const logs: Logs = {
-      requests: [
-        request(6, { id: 'REQ-BCD-00001', assignee: 'M-008 · นายอนุวัฒน์ พัฒนิบูลย์' }),
-        request(7, { id: 'REQ-BCD-00002', assignee: 'ศุภลักษณ์ พรหมสง' }),
-        request(8, { id: 'REQ-BCD-00003', assignee: 'EMP-010 · จ' }),
-      ],
-      actions: [],
-    };
-    const byKey = new Map(repairOf(logs).map((r) => [r.key, r]));
-
-    expect(byKey.get('REQ-BCD-00001')).toMatchObject({ receiverEmp: 'M-008', receiverName: 'นายอนุวัฒน์ พัฒนิบูลย์', receiverFrom: 'column_x' });
-    expect(byKey.get('REQ-BCD-00002')).toMatchObject({ receiverEmp: null, receiverName: 'ศุภลักษณ์ พรหมสง', receiverFrom: 'column_x' });
-    // An EMP- code was loaded by 20 already.
-    expect(byKey.has('REQ-BCD-00003')).toBe(false);
+    expect(plan.requests.map((q) => q.key)).toHaveLength(5);
+    expect(planRepair(logs, plan)).toEqual([]);
   });
 });
 

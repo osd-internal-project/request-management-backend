@@ -8,6 +8,11 @@
  * rows `20-requests.sql` created, OSD's `receiver` role and the request types OSD
  * uses. Each row's state before the first run is kept in schema `osd_repair_22b`; a
  * re-run changes nothing. No status, approval case or SLA clock is written.
+ *
+ * Since Phase 4 (14 Dec 2026) `20` loads the completion date, receiver and receiver
+ * form itself, so a 22b generated now finds none of those to repair. The committed
+ * `22b-*.sql` is the file prod ran; regenerate it only to repair a database loaded by
+ * the old 20.
  */
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -15,10 +20,13 @@ import { SNAPSHOT_PATH, type OsdSnapshot } from './osd-snapshot';
 import { lit } from './osd-snapshot-sql';
 import {
   IMPORT_ACTOR,
-  employeeCodeOf,
+  estimatedCompletion,
+  nameKeySql,
   normalizeSourceId,
   planImport,
   readLogs,
+  receiverFromActions,
+  type CompletedFrom,
   type LegacyRequest,
   type Logs,
   type Plan,
@@ -33,7 +41,6 @@ const SENSITIVE = 'request.sensitive.read';
 
 // ---------------------------------------------------------------- plan
 
-export type CompletedFrom = 'action_log' | 'recorded_at' | 'submitted_at';
 
 /** What the Excel says about one imported request that 20 did not load where it belongs. */
 export interface RepairRow {
@@ -51,38 +58,11 @@ export interface RepairRow {
   readonly legacyOriginal: string | null;
 }
 
-const RECEIVER_ACTIONS = ['COMPLETED', 'RECEIVED', 'ASSIGNED'] as const;
-
-const bangkokDay = (iso: string): string => new Date(Date.parse(iso) + 7 * 3600_000).toISOString().slice(0, 10);
-const bangkok5pm = (day: string): string => new Date(`${day}T17:00:00+07:00`).toISOString();
-
-function latest(rows: SheetRow[], action: string): SheetRow | undefined {
-  return rows
-    .filter((a) => a.text('action').toUpperCase() === action && a.date('action_date'))
-    .sort((a, b) => (a.date('action_date') as string).localeCompare(b.date('action_date') as string) || a.row - b.row)
-    .pop();
-}
-
-/** The completion date 20 left empty: last COMPLETED action, else the recorded date, else the submitted date. */
+/** The completion date 20 left empty, by 20's own rule. */
 function completedOf(q: LegacyRequest, sheet: SheetRow | undefined, acts: SheetRow[]): Pick<RepairRow, 'completedAt' | 'completedFrom'> {
   if (q.completedAt || (q.status !== 'completed' && q.status !== 'closed')) return { completedAt: null, completedFrom: null };
-  const done = latest(acts, 'COMPLETED')?.date('action_date');
-  if (done) return { completedAt: bangkok5pm(done), completedFrom: 'action_log' };
-  const recorded = sheet?.date('recorded_at');
-  if (recorded) return { completedAt: bangkok5pm(recorded), completedFrom: 'recorded_at' };
-  return { completedAt: bangkok5pm(bangkokDay(q.submittedAt)), completedFrom: 'submitted_at' };
-}
-
-function receiverEmpOf(q: LegacyRequest, acts: SheetRow[]): string | null {
-  for (const action of RECEIVER_ACTIONS) {
-    const rows = acts.filter((a) => {
-      const emp = employeeCodeOf(a.text('actor'));
-      return a.text('action').toUpperCase() === action && emp && emp !== q.requesterEmp;
-    });
-    const last = rows.sort((a, b) => (a.date('action_date') ?? '').localeCompare(b.date('action_date') ?? '') || a.row - b.row).pop();
-    if (last) return employeeCodeOf(last.text('actor'));
-  }
-  return null;
+  const { at, from } = estimatedCompletion(q.submittedAt, sheet?.date('recorded_at') ?? null, acts);
+  return { completedAt: at, completedFrom: from };
 }
 
 /** One row per imported request that needs any of: a completion date, a receiver, or AC moved off `legacy_doc_no`. */
@@ -103,10 +83,11 @@ export function planRepair(logs: Logs, plan: Plan): RepairRow[] {
     // X is "รหัส · ชื่อ" per the dictionary; 20 only read EMP-/CONSULT- codes, so `M-008 · นาย…` got no receiver.
     const typed = sheet?.text('assignee') ?? '';
     const [typedCode, typedName] = typed.includes('·') ? typed.split('·').map((s) => s.trim()) : ['', typed];
-    const fromLog = q.receiverEmp ? null : receiverEmpOf(q, acts);
-    const receiverEmp = q.receiverEmp ? null : fromLog ?? (typedCode.toUpperCase() || null);
-    const receiverFrom = q.receiverEmp ? null : fromLog ? 'action_log' : receiverEmp || typedName ? 'column_x' : null;
-    const receiverName = !q.receiverEmp && typedName ? typedName : null;
+    const found = Boolean(q.receiverEmp || q.receiverName);
+    const fromLog = found ? null : receiverFromActions(q.requesterEmp, acts) || null;
+    const receiverEmp = found ? null : fromLog ?? (typedCode.toUpperCase() || null);
+    const receiverFrom = found ? null : fromLog ? 'action_log' : receiverEmp || typedName ? 'column_x' : null;
+    const receiverName = !found && typedName ? typedName : null;
 
     const targetSystemRef = sheet?.text('target_system_ref') || null;
     const legacyOriginal = targetSystemRef ? sheet?.text('legacy_doc_no') || null : null;
@@ -127,9 +108,7 @@ export interface RepairSql {
   readonly rollback: string;
 }
 
-/** A typed Thai name compared without title or spaces: `นาย สมชาย ใจดี` = `สมชายใจดี`. */
-const norm = (sql: string): string =>
-  `lower(regexp_replace(regexp_replace(${sql}, '^\\s*(นางสาว|นาง|นาย|น\\.ส\\.|คุณ)\\s*', ''), '\\s+', '', 'g'))`;
+const norm = nameKeySql;
 
 const values = (rows: string[][]): string => rows.map((r) => `  (${r.join(', ')})`).join(',\n');
 

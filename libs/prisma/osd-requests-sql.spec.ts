@@ -142,14 +142,75 @@ describe('planImport', () => {
     expect(byKey.get('REQ-FAC-00001-2')?.formData.source_request_id).toBe('REQ-FAC-00001-2');
   });
 
-  it('moves the old system number into the legacy document number, beside one already there', () => {
-    const only = planImport({ requests: [request(6, { id: 'REQ-FAC-00001', target_system_ref: 'OSD_JOB2608-0245' })], actions: [] }, 'OSD');
-    expect(only.requests[0].formData.legacy_doc_no).toBe('OSD_JOB2608-0245');
-    const both = planImport(
-      { requests: [request(6, { id: 'REQ-FAC-00001', legacy_doc_no: 'OSD_QT2608-022', target_system_ref: 'OOP-01967' })], actions: [] },
+  it('keeps the legacy number as typed and gives AA and AC to the receiver form (20_FIELD_DICTIONARY)', () => {
+    const plan = planImport(
+      {
+        requests: [
+          request(6, {
+            id: 'REQ-FAC-00001',
+            legacy_doc_no: 'OSD_QT2608-022',
+            target_system_ref: 'OOP-01967',
+            result_summary: 'เปิด PR แล้ว',
+            current_owner_name: 'ก',
+            assignee: 'EMP-035 · ข',
+          }),
+        ],
+        actions: [],
+      },
       'OSD',
     );
-    expect(both.requests[0].formData.legacy_doc_no).toBe('OSD_QT2608-022 · OOP-01967');
+    const q = plan.requests[0];
+    expect(q.formData.legacy_doc_no).toBe('OSD_QT2608-022');
+    expect(q.receiverFormData).toEqual({ result_summary: 'เปิด PR แล้ว', target_system_ref: 'OOP-01967' });
+    expect(q.formData).not.toHaveProperty('current_owner_name');
+    expect(q.formData).not.toHaveProperty('assignee_name');
+    expect(q.formData).not.toHaveProperty('result_summary');
+  });
+
+  it('dates a finished request with no close date: last COMPLETED, then recorded date, then submitted date, 17:00 Bangkok, marked', () => {
+    const action = (n: number, id: string, act: string, day: string) => row('FAC', n, { id, actor: 'EMP-009 · ข', action: act }, { action_date: day });
+    const plan = planImport(
+      {
+        requests: [
+          request(6, { id: 'REQ-FAC-00001', status: 'COMPLETED' }),
+          request(7, { id: 'REQ-FAC-00002', status: 'CLOSED' }, { recorded_at: '2026-08-25' }),
+          request(8, { id: 'REQ-FAC-00003', status: 'COMPLETED' }),
+          request(9, { id: 'REQ-FAC-00004', status: 'COMPLETED' }, { closed_date: '2026-08-22' }),
+        ],
+        actions: [action(6, 'REQ-FAC-00001', 'COMPLETED', '2026-08-23'), action(7, 'REQ-FAC-00001', 'COMPLETED', '2026-08-24')],
+      },
+      'OSD',
+    );
+    const at = new Map(plan.requests.map((q) => [q.key, [q.completedAt, q.formData.completed_at_from ?? null]]));
+    expect(at.get('REQ-FAC-00001')).toEqual(['2026-08-24T10:00:00.000Z', 'action_log']);
+    expect(at.get('REQ-FAC-00002')).toEqual(['2026-08-25T10:00:00.000Z', 'recorded_at']);
+    expect(at.get('REQ-FAC-00003')).toEqual(['2026-08-20T10:00:00.000Z', 'submitted_at']);
+    expect(at.get('REQ-FAC-00004')).toEqual(['2026-08-22T10:00:00.000Z', null]);
+  });
+
+  it('takes the receiver from X’s EMP- code, else who completed/received/assigned in 02 (never the requester), else X as typed', () => {
+    const action = (n: number, actor: string, act: string, day: string) => row('FAC', n, { id: 'REQ-FAC-00001', actor, action: act }, { action_date: day });
+    const plan = planImport(
+      {
+        requests: [
+          request(6, { id: 'REQ-FAC-00001', status: 'IN_PROGRESS' }),
+          request(7, { id: 'REQ-FAC-00002', assignee: 'M-008 · นายอนุวัฒน์ พัฒนิบูลย์' }),
+          request(8, { id: 'REQ-FAC-00003', assignee: 'ศุภลักษณ์ พรหมสง' }),
+          request(9, { id: 'REQ-FAC-00004', assignee: 'EMP-010 · จ' }),
+        ],
+        actions: [
+          action(6, 'EMP-001 · ก', 'COMPLETED', '2026-08-25'),
+          action(7, 'EMP-007 · ค', 'ASSIGNED', '2026-08-21'),
+          action(8, 'EMP-008 · ง', 'RECEIVED', '2026-08-22'),
+        ],
+      },
+      'OSD',
+    );
+    const who = new Map(plan.requests.map((q) => [q.key, [q.receiverEmp, q.receiverName, q.receiverFrom]]));
+    expect(who.get('REQ-FAC-00001')).toEqual(['EMP-008', null, 'action_log']);
+    expect(who.get('REQ-FAC-00002')).toEqual(['M-008', 'นายอนุวัฒน์ พัฒนิบูลย์', 'column_x']);
+    expect(who.get('REQ-FAC-00003')).toEqual(['', 'ศุภลักษณ์ พรหมสง', 'column_x']);
+    expect(who.get('REQ-FAC-00004')).toEqual(['EMP-010', null, null]);
   });
 
   it('links a parent that exists and drops one that does not', () => {
@@ -236,6 +297,13 @@ describe('requestsSql', () => {
 
   it('quotes text safely', () => {
     expect(body).toContain(`"subject":"O''Neil"`);
+  });
+
+  it('loads the receiver form and finds a receiver typed as a name only when exactly one user has it', () => {
+    expect(body).toContain('"formData", "receiverFormData", "refType"');
+    expect(body).toContain('r.receiver_form_data,');
+    expect(body).toContain('HAVING count(DISTINCT u."id") = 1');
+    expect(body).toContain(`v_receiver_from := CASE WHEN v_receiver IS NOT NULL THEN 'column_x_name' END`);
   });
 
   it('rolls back only imported requests nobody has worked on', () => {
