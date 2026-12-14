@@ -76,7 +76,7 @@ flowchart LR
 | 4 บันทึก | ผู้ดูแลเอกสาร | core `PATCH requests/:id/step-form` | `new_cert_date`, `uploaded_to_folder` ✓ | — |
 | 5 เลื่อน | ผู้ดูแลเอกสาร | `advance` | — | `STAMP_DELIVER` |
 
-- flow ไม่มีทางย้อนกลับไป `CERT_CHECK` เพราะระบบไม่ยอมให้วนรอบไปข้างหน้า วันที่ของฉบับใหม่จึงบันทึกไว้ในขั้นนี้แทนการตรวจซ้ำ ([`sop-docreq-flow.ts`](../../../request-management-backend/libs/prisma/sop-docreq-flow.ts) comment ที่ transition `CERT_REISSUE`)
+- flow ไม่มีทางย้อนกลับไป `CERT_CHECK` เพราะระบบไม่ยอมให้วนรอบไปข้างหน้า วันที่ของฉบับใหม่จึงบันทึกไว้ในขั้นนี้แทนการตรวจซ้ำ ([`sop-docreq-flow.ts`](../../../libs/prisma/sop-docreq-flow.ts) comment ที่ transition `CERT_REISSUE`)
 - `PROPOSED`: แจ้งผู้ขอให้รอ 1 วันทำการโดยอัตโนมัติ
 
 ## DOC-STAMP-DELIVER

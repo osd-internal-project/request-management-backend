@@ -163,7 +163,7 @@ export class SaleOrdersService {
     if (quotation) assertAmountMatches(dto.amount, quotation.netTotal);
     const customer = await this.resolveCustomer(opportunity, dto, actor);
 
-    // ออกเลขนอก transaction และหลังตรวจทุกอย่างผ่าน — docs/run-number.md
+    // ออกเลขนอก transaction และหลังตรวจทุกอย่างผ่าน — docs/architecture/run-number.md
     const saleOrderCode = await this.runNumbers.issueUnused(
       { companyId: actor.activeCompanyId, docType: 'SALE_ORDER' },
       (code) => this.saleOrders.codeTaken(code),

@@ -46,7 +46,7 @@ export const SERVER_INFO = {
  * `instructions` belongs to a later MCP revision than the one declared above;
  * a client that does not know it ignores it, and LibreChat reads it into the
  * agent's system prompt when the server is configured with
- * `serverInstructions: true` (docs/EXTERNAL_API.md §4.4). Kept here, beside
+ * `serverInstructions: true` (docs/api/EXTERNAL_API.md §4.4). Kept here, beside
  * the tools it governs, rather than pasted into each chat client.
  */
 export const SERVER_INSTRUCTIONS = [

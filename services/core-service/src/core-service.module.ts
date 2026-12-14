@@ -105,7 +105,7 @@ import configs from './configs';
     CareHttpModule,
     // CD-20 Delivery
     DeliveryHttpModule,
-    // การเบิก — advances and petty cash (docs/disbursement.md)
+    // การเบิก — advances and petty cash (docs/features/disbursement.md)
     DisbursementHttpModule,
     CostCentersHttpModule,
     // CD-22 KBMS

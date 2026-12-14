@@ -2,7 +2,7 @@
 # the labs stack on the VM.
 #
 # The deploy half runs on a self-hosted runner on that VM. Preparing the machine
-# is a one-time job documented in docs/labs-server-setup.md. With no self-hosted
+# is a one-time job documented in docs/ops/labs-server-setup.md. With no self-hosted
 # runner online for this repo the deploy job sits in `Queued` and never errors.
 name: Labs deploy
 
@@ -142,7 +142,7 @@ jobs:
     # label matches both — a deploy could land on whichever is idle, and the
     # env files live on one machine only (/etc/request-management/). `labs-vm`
     # is applied to that runner (worker-02) in its settings; provisioning the
-    # machine itself is covered in docs/labs-server-setup.md.
+    # machine itself is covered in docs/ops/labs-server-setup.md.
     runs-on: [self-hosted, labs-vm]
 
     steps:

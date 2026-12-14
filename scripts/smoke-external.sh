@@ -7,7 +7,7 @@
 #   BASE_URL=http://192.168.31.52:3503/api/v1 API_KEY=… bash scripts/smoke-external.sh
 #
 # ไม่ต้องติดตั้งอะไรเพิ่ม — collection ของ Postman อ่านสเปกเดียวกันนี้ ถ้าอยากยิงทั้ง
-# 86 request ให้ import จาก docs/postman/ แล้วตั้ง access_token เป็นค่า API_KEY
+# 86 request ให้ import จาก docs/api/postman/ แล้วตั้ง access_token เป็นค่า API_KEY
 set -uo pipefail
 
 BASE_URL="${BASE_URL:-http://localhost:3003/api/v1}"

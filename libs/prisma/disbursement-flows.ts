@@ -1,7 +1,7 @@
 /**
  * FI05 / FI06 as flow-v2 tickets: asked, approved by the head and the executive, received by
  * accounting — then the disbursement is created at the work step and the request waits there
- * until it closes. Published by `seed-disbursement-flows.ts`. docs/disbursement.md
+ * until it closes. Published by `seed-disbursement-flows.ts`. docs/features/disbursement.md
  */
 
 /**

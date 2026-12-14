@@ -79,7 +79,7 @@ export const ServiceAccountAllowed = () =>
 
 /**
  * เรียกโดย service ในระบบด้วยกันเท่านั้น ด้วย token ของ service เอง.
- * บัญชีบริการที่ไม่มี API key ผ่านได้เฉพาะที่นี่ และได้สิทธิ์ว่าง — docs/run-number.md.
+ * บัญชีบริการที่ไม่มี API key ผ่านได้เฉพาะที่นี่ และได้สิทธิ์ว่าง — docs/architecture/run-number.md.
  */
 export const InternalService = () =>
   applyDecorators(

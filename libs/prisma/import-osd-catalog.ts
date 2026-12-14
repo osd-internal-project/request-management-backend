@@ -5,7 +5,7 @@
  *   OSD_IMPORT_ALLOW=1 UAT_DEFAULT_PASSWORD=… yarn data:import-catalog
  *
  * Reads the JSON that `scripts/extract-request-log.py` writes, never the
- * `.xlsx` directly. See `docs/REQUEST_RAW_STRUCTURE.md` for what every column
+ * `.xlsx` directly. See `docs/architecture/request-raw/REQUEST_RAW_STRUCTURE.md` for what every column
  * means and where it lands.
  *
  * **This creates sign-in-able accounts for real employees.** It refuses to run
@@ -113,7 +113,7 @@ interface StaffPlacement {
  * The staff register, cleaned of the things that are not people.
  *
  * Row 78 repeats the header because the sheet holds two tables — see
- * `docs/REQUEST_RAW_STRUCTURE.md` ข้อบกพร่อง 6.
+ * `docs/architecture/request-raw/REQUEST_RAW_STRUCTURE.md` ข้อบกพร่อง 6.
  */
 function readStaff(sheets: Sheets): StaffPlacement[] {
   const people: StaffPlacement[] = [];
@@ -844,7 +844,7 @@ function printReport(report: Report, counts: Record<string, number>): void {
   console.log(
     '  ทุกคนจึงอยู่ในคิว "รอจัดสังกัด" และสายอนุมัติชั้นที่ 1 (§8.1) ยังหาผู้อนุมัติไม่ได้',
   );
-  console.log('  ดู docs/REQUEST_RAW_NOT_MEARGE.md ข้อ 5');
+  console.log('  ดู docs/architecture/request-raw/REQUEST_RAW_NOT_MEARGE.md ข้อ 5');
 }
 
 async function main(): Promise<void> {

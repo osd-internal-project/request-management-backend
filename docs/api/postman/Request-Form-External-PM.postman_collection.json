@@ -1,0 +1,460 @@
+{
+  "info": {
+    "name": "Request Form — External PM",
+    "description": "โครงการ — ค้น อ่าน และเปิดโครงการจากสัญญาที่ลงนามแล้ว\n\n**ทุก route มีสองประตู** และ Swagger ของแต่ละ route บอกไว้ทั้งคู่: bearer ต้องถือสิทธิ์ `integration.*` ของ route นั้น (ประตูของเครื่อง) และคนที่ระบุใน header `X-Acting-User` ต้องถือสิทธิ์ของงานนั้นเอง (ประตูของคน) — ระบบทำงานในนามคนนั้น timeline จึงบันทึกชื่อคนจริง ไม่ใช่ชื่อบัญชีบริการ\n\n**bearer รับได้สองแบบ**\n\n1. access token ของ service account จาก Keycloak (client_credentials) อายุสั้น ต้องขอใหม่เมื่อหมดอายุ\n2. **API key** ที่ขึ้นต้นด้วย `rfk_` — ไม่มีวันหมดอายุ ไม่ต้องต่ออายุ ระบบแลกเป็น token ให้เองตอนใช้ ออกด้วย `yarn apikey:issue` และเพิกถอนด้วย `yarn apikey:revoke` (มีผลทันที)\n\nทั้งสองแบบส่งเหมือนกัน: `Authorization: Bearer <ค่า>` และได้สิทธิ์ชุดเดียวกัน — key ตัดสินว่า *เข้าได้ไหม* token บอกว่า *ทำอะไรได้*\n\nเปิดโครงการ: `GET /pm/projects/openable-contracts` → `GET /pm/projects/preview/{contractId}` (ดู `problems`) → `POST /pm/projects` ส่ง `Idempotency-Key` ทุกครั้ง · ต้องถือ `pm.project.manage`\n\n---\n\n## ไฟล์นี้ generate มา\n\nสร้างจาก `docs/openapi/external-pm.json` ด้วย `yarn postman` — **แก้ในนี้แล้วจะหายตอน generate รอบหน้า** ถ้าต้องแก้ ให้แก้ที่ decorator ใน controller แล้วรัน `yarn openapi && yarn postman`\n\n## ก่อนเริ่ม\n\n1. import ไฟล์ environment ที่อยู่ข้างกันแล้วเลือกใช้\n2. ขอ token ของบัญชีบริการ แล้วใส่ใน collection variable `access_token` (ทุก request ใช้เป็น bearer)\n3. กรอกอีเมลใน `x-acting-user` — ต้องเป็นคนที่เคย login เว็บแล้วและถูกจัดเข้าผังองค์กร ไม่งั้นได้ 404 ที่ไม่บอกเหตุผล\n4. กรอกตัวแปร id ของ folder ที่จะยิง\n\nแต่ละ request รันเดี่ยว ไม่ได้ส่งค่าต่อกันเป็นฉาก — ฉากที่เขียนมือไว้อยู่ที่ `docs/api/postman/backup/2026-09-16/`\n\ntest ของทุก request ยืนยันแค่ 2xx เท่านั้น",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "1. projects",
+      "description": "`/api/v1/pm/projects` — 7 operations. Fill in this folder’s id variables before running its requests.",
+      "item": [
+        {
+          "name": "ค้นโครงการ — GET /projects",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/pm/projects?page=&page_size=&sort=-createdAt&q=&status=&scope=&opportunity_id=",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "pm",
+                "projects"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true,
+                  "description": "เลขหน้าที่ต้องการ เริ่มที่ 1"
+                },
+                {
+                  "key": "page_size",
+                  "value": "",
+                  "disabled": true,
+                  "description": "จำนวนรายการต่อหน้า"
+                },
+                {
+                  "key": "sort",
+                  "value": "-createdAt",
+                  "disabled": true,
+                  "description": "`sort=field` เรียงขึ้น, `sort=-field` เรียงลง"
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true,
+                  "description": "เลขที่ ชื่อโครงการ หรือเลขที่สัญญา"
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "scope",
+                  "value": "",
+                  "disabled": true,
+                  "description": "mine = ที่ฉันเป็นผู้จัดการหรืออยู่ในทีม"
+                },
+                {
+                  "key": "opportunity_id",
+                  "value": "",
+                  "disabled": true,
+                  "description": "id โอกาสการขายที่โครงการนี้มาจาก"
+                }
+              ]
+            },
+            "description": "`opportunity_id` = โครงการของดีลนั้น · `scope=mine` = ที่ผู้ใช้เป็นผู้จัดการหรืออยู่ในทีม"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "เปิดโครงการจากสัญญาที่ลงนามแล้ว (CD-175) — POST /projects",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"contract_id\": \"\",\n  \"manager_user_id\": \"\",\n  \"name\": \"\",\n  \"members\": [\n    {\n      \"user_id\": \"\",\n      \"role\": \"วิศวกรติดตั้ง\"\n    }\n  ],\n  \"note\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/pm/projects",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "pm",
+                "projects"
+              ]
+            },
+            "description": "ออกเลขที่โครงการ ดึงหมุดหมาย/งวดจากสัญญา แจ้งผู้จัดการและทีม · สัญญายังไม่ลงนาม หรือเปิดโครงการไปแล้ว = `409 CONFLICT` พร้อมเหตุผล · `manager_user_id` เป็น uuid หาได้จาก `GET request/users`"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "สัญญาที่ลงนามแล้วและยังไม่ได้เปิดโครงการ — GET /projects/openable-contracts",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/pm/projects/openable-contracts",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "pm",
+                "projects",
+                "openable-contracts"
+              ]
+            },
+            "description": "ตัวเลือกของ `contract_id` สำหรับ `POST pm/projects`"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ตรวจก่อนเปิดโครงการ — ข้อมูลที่จะดึงมา และสิ่งที่ยังขาด — GET /projects/preview/{contractId}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/pm/projects/preview/{{projects_contractId}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "pm",
+                "projects",
+                "preview",
+                "{{projects_contractId}}"
+              ]
+            },
+            "description": "ดึงจากสัญญา ขอบเขตงาน (SOW) และ BOQ ของ Solution ที่อนุมัติ · `problems` ไม่ว่าง = เปิดไม่ได้จนกว่าจะแก้"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "โครงการที่เปิดจากสัญญานี้ — GET /projects/by-contract/{contractId}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/pm/projects/by-contract/{{projects_contractId}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "pm",
+                "projects",
+                "by-contract",
+                "{{projects_contractId}}"
+              ]
+            },
+            "description": "`null` = สัญญานี้ยังไม่ได้เปิดโครงการ"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "รายละเอียดโครงการ — GET /projects/{id}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/pm/projects/{{projects_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "pm",
+                "projects",
+                "{{projects_id}}"
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "หมุดหมายของโครงการ และงวดชำระของสัญญา (CD-182) — GET /projects/{id}/milestones",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/pm/projects/{{projects_id}}/milestones",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "pm",
+                "projects",
+                "{{projects_id}}",
+                "milestones"
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "access_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "projects_contractId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "projects_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "x_acting_user",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "x_company_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "x_user_token",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}

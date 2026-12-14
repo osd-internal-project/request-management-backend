@@ -22,7 +22,7 @@ import {
 } from './disbursement.dto';
 
 /**
- * การเบิก (docs/disbursement.md). Reads and clearing take the request's own
+ * การเบิก (docs/features/disbursement.md). Reads and clearing take the request's own
  * permissions — the service limits them to the requester's rows unless the
  * caller holds `disbursement.read.any`.
  */

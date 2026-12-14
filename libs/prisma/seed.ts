@@ -437,7 +437,7 @@ const SEED_ROLES: {
   },
   {
     // Sales who work leads only (OSD (Lead), 3 พ.ย. 2569) — not `employee`,
-    // which also carries deals; see `docs/permission-taxonomy.md`.
+    // which also carries deals; see `docs/access/permission-taxonomy.md`.
     code: 'sales_lead',
     name: 'ฝ่ายขาย (Lead)',
     description: 'ดูแล Lead บริษัทเป้าหมาย และสั่งงาน AI agent ของ Lead',
@@ -471,7 +471,7 @@ const SEED_ROLES: {
       'pm.project.read',
       'delivery.read',
       'delivery.receivable.read',
-      // การเบิก (docs/disbursement.md) — accounting checks, pays and clears FI05/FI06; receiving the
+      // การเบิก (docs/features/disbursement.md) — accounting checks, pays and clears FI05/FI06; receiving the
       // request itself is `request.complete`, from `receiver`.
       'disbursement.verify',
       'disbursement.pay',
@@ -764,7 +764,7 @@ async function seedSensitiveFields() {
  * longer changes who approves the discount.
  *
  * No ceilings: the amount tiers were withdrawn on 31 Aug 2026 (declared
- * amendment, §8 of `docs/ctd-foundation-spec.md`) and wait on CD-26.
+ * amendment, §8 of `docs/spec/ctd-foundation-spec.md`) and wait on CD-26.
  *
  * An environment seeded earlier has the after-work ladder `request:DSC`;
  * it is retired with a new version (never edited), or DSC would be approved

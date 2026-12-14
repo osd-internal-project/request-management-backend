@@ -51,7 +51,7 @@ const digits = (value: string | null | undefined) =>
  * Reached from external-service with an API key holding
  * `integration.request.intake` — never from the screens' BFF — so no route
  * here is unauthenticated. The public page lives on the frontend and calls
- * with its server-side key (docs/customer-intake.md).
+ * with its server-side key (docs/features/customer-intake.md).
  */
 @Injectable()
 export class CustomerIntakeService {

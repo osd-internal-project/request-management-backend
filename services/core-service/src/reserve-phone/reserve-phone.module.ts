@@ -19,7 +19,7 @@ import { RESERVE_PHONE_CLIENT } from './reserve-phone-client';
         if (mode === 'mock') return mock;
         // Fail at boot, loudly — see reserve-phone-client.ts.
         throw new Error(
-          `RESERVE_PHONE_MODE=${mode} — ยังไม่มีตัวเชื่อม Reserve-phone ตัวจริง (ใช้ mock ไปก่อน, docs/reserve-phone.md)`,
+          `RESERVE_PHONE_MODE=${mode} — ยังไม่มีตัวเชื่อม Reserve-phone ตัวจริง (ใช้ mock ไปก่อน, docs/features/reserve-phone.md)`,
         );
       },
     },

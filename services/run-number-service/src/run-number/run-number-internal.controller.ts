@@ -11,7 +11,7 @@ import { RunNumberService, type IssueResult } from './run-number.service';
 
 /**
  * ขอเลขรันหนึ่งเลข — เรียกโดย service อื่นเท่านั้น ไม่ผ่าน BFF.
- * สิทธิ์สร้างเอกสารถูกตรวจที่ service ต้นทางแล้ว — docs/run-number.md.
+ * สิทธิ์สร้างเอกสารถูกตรวจที่ service ต้นทางแล้ว — docs/architecture/run-number.md.
  */
 @ApiTags('internal/run-numbers')
 @ApiBearerAuth()
