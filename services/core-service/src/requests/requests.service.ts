@@ -1540,6 +1540,42 @@ export class RequestsService {
   }
 
   /**
+   * A `completed` request with no `request.accepted` on record. With no matrix
+   * nobody was ever going to check it (imported rows, 14 Dec 2026): accept it
+   * now. With one, the check never opened, so closing would skip it.
+   */
+  private async acceptBeforeClose(
+    prisma: Prisma.TransactionClient,
+    before: RequestWithType,
+    actor: Principal,
+    hasMatrix: boolean,
+  ): Promise<void> {
+    const accepted = await prisma.requestEvent.findFirst({
+      where: { requestId: before.id, type: 'request.accepted' },
+      select: { id: true },
+    });
+    if (accepted) return;
+
+    if (hasMatrix) {
+      throw new AppError(
+        'REQ_STATE_INVALID',
+        'ประเภทนี้ต้องตรวจผลงานตามตารางอนุมัติ แต่ยังไม่มีเคสตรวจของคำขอนี้ จึงปิดไม่ได้ — แจ้งผู้ดูแลระบบ',
+        [{ field: 'status', reason: 'approval_case_missing' }],
+      );
+    }
+
+    await this.recordEvent(prisma, {
+      requestId: before.id,
+      type: 'request.accepted',
+      actor,
+      fromStatus: 'completed',
+      toStatus: 'completed',
+      data: { reason: 'no_approval_matrix', accepted_at: 'close' },
+    });
+    await this.sla.stop(prisma, before.id, 'met');
+  }
+
+  /**
    * The requester accepts the result — `approved → closed`.
    *
    * Only the person who asked can close: `completed` is the doing team saying
@@ -1568,21 +1604,18 @@ export class RequestsService {
     */
     await this.assertNoOpenChildren(id);
 
+    // hasPublishedMatrix reads this service's own matrix table; the token is never forwarded.
+    const hasMatrix =
+      before.status === 'completed' &&
+      (await this.approvals.hasPublishedMatrix(
+        AFTER_WORK.subjectOf(before.typeCode),
+        before.companyId,
+        '',
+      ));
+
     return this.transactions.execute(async (prisma) => {
-      // `completed` is closable only once accepted without a check; a type
-      // with a matrix whose case failed to open must not be closed past it.
       if (before.status === 'completed') {
-        const accepted = await prisma.requestEvent.findFirst({
-          where: { requestId: id, type: 'request.accepted' },
-          select: { id: true },
-        });
-        if (!accepted) {
-          throw new AppError(
-            'REQ_STATE_INVALID',
-            'คำขอนี้ยังรอการอนุมัติผลงาน จึงยังปิดไม่ได้',
-            [{ field: 'status', reason: 'completed → closed' }],
-          );
-        }
+        await this.acceptBeforeClose(prisma, before, actor, hasMatrix);
       }
 
       const updated = await prisma.request.update({
