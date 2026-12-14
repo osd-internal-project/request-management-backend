@@ -54,6 +54,8 @@ export type RequestListRow = RequestWithType & {
     state: string;
     dueAt: Date;
     breachedAt: Date | null;
+    /** Working time used; a late clock's overrun is worked out from it. */
+    accumulatedMs: number;
     /** CD-67 — the response clock; null for a type that is not a case. */
     responseDueAt: Date | null;
     respondedAt: Date | null;
@@ -108,6 +110,8 @@ const SLA_CLOCK_SELECT = {
   state: true,
   dueAt: true,
   breachedAt: true,
+  // Phase 3: a late clock's overrun is worked out from it on read.
+  accumulatedMs: true,
   responseDueAt: true,
   respondedAt: true,
   responseBreachedAt: true,

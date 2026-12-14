@@ -19,7 +19,7 @@ import { readSeverityTargets, type SeverityTargets } from './severity';
 const HOUR_MS = 60 * 60 * 1000;
 
 /** What the clock needs to know about a request to pick its budget. */
-interface ClockSubject {
+export interface ClockSubject {
   /** The request's id — CD-240 looks up its service work order by it. */
   id?: string;
   companyId: string;
@@ -208,6 +208,22 @@ export class SlaService {
         ...(breached && !clock.breachedAt ? { breachedAt: at } : {}),
       },
     });
+  }
+
+  /**
+   * How much working time a clock judged late ran past its budget — the figure
+   * `stop()` judged by, so the badge stays fixed after the work ends. Null when
+   * the clock is not `breached` or the type has no hour budget.
+   */
+  async overrunMs(
+    subject: ClockSubject,
+    clock: { state: string; accumulatedMs: number },
+    prisma: Prisma.TransactionClient = this.prisma,
+  ): Promise<number | null> {
+    if (clock.state !== 'breached') return null;
+    const { hours } = await this.budgetFor(prisma, subject);
+    if (hours === null) return null;
+    return Math.max(clock.accumulatedMs - hours * HOUR_MS, 0);
   }
 
   /** Working time used as a % of the budget; null for a type with no SLA. */

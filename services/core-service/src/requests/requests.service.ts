@@ -77,7 +77,7 @@ import {
 import { RequestTypeRepository } from './request-type.repository';
 import { RequestCommentRepository } from './request-comment.repository';
 import { OrgUnitRepository } from '../access/org-unit.repository';
-import { SlaService } from '../sla/sla.service';
+import { SlaService, type ClockSubject } from '../sla/sla.service';
 import { applyComputedFields } from './computed-fields';
 import {
   assertSeverityGiven,
@@ -3163,11 +3163,26 @@ export class RequestsService {
       this.requests.countWhere(where),
     ]);
 
+    const judged = await Promise.all(rows.map((row) => this.withSlaOverrun(row)));
     return paginated(
-      rows.map((row) => this.withAvailableActions(row, actor, covering)),
+      judged.map((row) => this.withAvailableActions(row, actor, covering)),
       query,
       total,
     );
+  }
+
+  /**
+   * Adds `overrunMs` to a late clock that has stopped, so the badge reads a fixed
+   * figure instead of counting against today. Only `breached` rows cost a lookup.
+   */
+  private async withSlaOverrun<
+    T extends ClockSubject & {
+      slaClock: { state: string; accumulatedMs: number } | null;
+    },
+  >(row: T): Promise<T> {
+    if (!row.slaClock) return row;
+    const overrunMs = await this.sla.overrunMs(row, row.slaClock);
+    return { ...row, slaClock: { ...row.slaClock, overrunMs } };
   }
 
   /**
@@ -3194,7 +3209,7 @@ export class RequestsService {
 
   /** The detail screen's read: `findOne` plus the buttons, from the same table as the list. */
   async detailFor(id: string, actor: Principal) {
-    const found = await this.findOne(id, actor);
+    const found = await this.withSlaOverrun(await this.findOne(id, actor));
     const covering = await this.approvals.coveringFor(actor);
 
     return {
@@ -3652,20 +3667,17 @@ function snapshotOf(request: RequestWithType): Record<string, unknown> {
  * minute of every breach in the ones that have it.
  *
  * The second branch asks the question directly. It is not a replacement for the
- * first: a clock that has stopped keeps `breachedAt` and loses `state:
- * 'running'`, and a request that finished late is still a request that finished
- * late. `SlaClock` is indexed on `[state, dueAt]`, so the added branch is a
- * range scan rather than a table walk.
+ * first: a clock the sweep marked late keeps `breachedAt` while it is parked.
  *
- * Not extended to `paused`: a clock parked on `on_hold` is not accruing time,
- * and calling it late would blame the receiving team for a wait that is
- * somebody else's. That the sweeper never marks such a clock at all is a
- * separate defect, recorded in the gap analysis rather than papered over here.
+ * Open clocks only (`running`, `paused`), as `slaStatusOf` defines `overdue`: a
+ * request that finished late is `late`, counted by the SLA report, not in a
+ * queue of work still owed (Phase 3, 14 Dec 2026). `SlaClock` is indexed on
+ * `[state, dueAt]`, so both branches are range scans.
  */
 export function overdueClockWhere(): Prisma.SlaClockWhereInput {
   return {
     OR: [
-      { breachedAt: { not: null } },
+      { state: { in: ['running', 'paused'] }, breachedAt: { not: null } },
       { state: 'running', dueAt: { lt: new Date() } },
     ],
   };
