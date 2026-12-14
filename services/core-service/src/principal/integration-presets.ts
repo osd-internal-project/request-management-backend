@@ -55,6 +55,8 @@ export const INTEGRATION_PRESETS: readonly IntegrationPreset[] = [
       'integration.process.dispatch',
       'integration.crm.lead.read.all',
       'integration.crm.lead.stage',
+      // CD-298 — the gates of a Pre-Sales request
+      'integration.presales.request.gate',
       'integration.request.intake',
       'integration.approval.create',
     ],

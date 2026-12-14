@@ -11,12 +11,10 @@ export const COMPANY_ADMIN_ROLE_CODE = 'admin';
 /**
  * ทุกสิทธิ์อ่านของคนที่ `admin` ไม่ได้รับ แม้ชื่อจะลงท้าย `.read`.
  *
- * `request.sensitive.read` ถูก §5.4 ห้ามถือคู่กับ `admin.*` — ใส่เข้าไปจะโดน
- * `assertSeparationOfDuties` ตีกลับ 422 อีกสองตัวเป็นการถอดหน้ากากข้อมูล ซึ่ง
- * CM-08/C360-02 ออกแบบให้ตั้งรายบทบาท ไม่ใช่ของแถมของผู้ดูแลระบบ.
+ * ถอดหน้ากากข้อมูลลูกค้า ซึ่ง CM-08/C360-02 ออกแบบให้ตั้งรายบทบาท ไม่ใช่ของแถม
+ * ของผู้ดูแลระบบ. `request.sensitive.read` ออกจากรายการนี้ 14 ธ.ค. 2569 (ผู้ใช้: "admin ดูได้").
  */
 const ADMIN_READ_EXCLUSIONS: readonly Permission[] = [
-  'request.sensitive.read',
   'crm.customer.sensitive.read',
   'crm.customer.financial.read',
 ];

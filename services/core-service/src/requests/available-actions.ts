@@ -420,8 +420,7 @@ export type ScopeActor = Pick<
  *
  * **An intersection, never a gift.** The permission has to be one the actor's
  * own roles already hold *and* one the grant names — a grant that handed out a
- * permission on its own would be a way around
- * `assertSeparationOfDuties`, which only ever sees a role's permission set.
+ * permission on its own would be a second, unaudited way to give someone a right.
  *
  * The grant is matched against the same four columns the read rules use, so
  * "may act on RND's work" means the requests RND raised or receives, and a

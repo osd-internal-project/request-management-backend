@@ -87,7 +87,7 @@ function build(found: ReturnType<typeof request> | null = request()) {
 describe('CD-297 Pre-Sales request index', () => {
   it('indexes a submitted "ขอ Solution" request under its deal', async () => {
     const { service, rows } = build();
-    await expect(service.sync('r1')).resolves.toBe(true);
+    await expect(service.sync('r1', 'osd')).resolves.toBe(true);
     expect(rows.upsert).toHaveBeenCalledWith({
       where: { requestId: 'r1' },
       create: expect.objectContaining({
@@ -106,10 +106,10 @@ describe('CD-297 Pre-Sales request index', () => {
   it('rewrites the same row when the request is resubmitted', async () => {
     const { handlers, rows } = build();
     await handlers.get(DOMAIN_EVENTS.requestSubmitted)!({
-      payload: { request_id: 'r1' },
+      payload: { request_id: 'r1', company_id: 'osd' },
     });
     await handlers.get(DOMAIN_EVENTS.requestResubmitted)!({
-      payload: { request_id: 'r1' },
+      payload: { request_id: 'r1', company_id: 'osd' },
     });
     expect(rows.upsert).toHaveBeenCalledTimes(2);
     expect(rows.upsert.mock.calls[1][0].where).toEqual({ requestId: 'r1' });
@@ -117,7 +117,7 @@ describe('CD-297 Pre-Sales request index', () => {
 
   it('leaves a request of any other type alone', async () => {
     const { service, rows } = build(request({ typeCode: 'LEAVE' }));
-    await expect(service.sync('r1')).resolves.toBe(false);
+    await expect(service.sync('r1', 'osd')).resolves.toBe(false);
     expect(rows.upsert).not.toHaveBeenCalled();
   });
 
@@ -125,7 +125,7 @@ describe('CD-297 Pre-Sales request index', () => {
     const { service, rows } = build(
       request({ formData: {}, typeSnapshot: null }),
     );
-    await service.sync('r1');
+    await service.sync('r1', 'osd');
     expect(rows.upsert.mock.calls[0][0].create).toMatchObject({
       title: 'ขอ Solution และประเมินต้นทุน',
       projectTypeCode: null,
@@ -138,7 +138,7 @@ describe('CD-297 Pre-Sales request index', () => {
     rows.upsert.mockRejectedValueOnce(new Error('db down'));
     await expect(
       handlers.get(DOMAIN_EVENTS.requestSubmitted)!({
-        payload: { request_id: 'r1' },
+        payload: { request_id: 'r1', company_id: 'osd' },
       }),
     ).resolves.toBeUndefined();
   });

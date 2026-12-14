@@ -3,7 +3,6 @@ import {
   AppError,
   assertHumanPermissions,
   assertPermissionsFitLevel,
-  assertSeparationOfDuties,
   companyAdminRolePermissions,
   paginated,
   Principal,
@@ -361,7 +360,6 @@ export class SystemService {
   ) {
     assertPermissionsFitLevel(level, permissions);
     if (level === 'COMPANY') {
-      assertSeparationOfDuties(permissions);
       assertHumanPermissions(permissions);
     }
   }
