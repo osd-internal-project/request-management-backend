@@ -6069,7 +6069,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
         ),
       );
       const contract = await prisma.customerContract.findUniqueOrThrow({
-        where: { id: project.contractId },
+        where: { id: project.contractId ?? undefined },
         select: { id: true, customerId: true },
       });
       const termsBefore = await prisma.contractTerms.findUnique({
