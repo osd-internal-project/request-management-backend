@@ -18,9 +18,11 @@ on:
         description: 'Deploy env'
         required: true
         type: choice
-        default: uat
+        default: sit
         options:
+          - sit
           - uat
+          - prod
       image_tag:
         description: 'Existing tag to deploy (skips the build). Promote sit → prod, or roll back.'
         required: false
@@ -78,14 +80,15 @@ jobs:
       image_tag: ${{ needs.resolve-tag.outputs.image_tag }}
       chart_dir: chart/request-core-chart
       namespace_prefix: request-management
-      deploy_env: ${{ inputs.deploy_env || 'uat' }}
+      deploy_env: ${{ inputs.deploy_env || 'sit' }}
       # 10m on the chart that owns migration-job.yaml: the pre-upgrade hook runs
       # before any pod starts and --atomic counts that time. 5m on the others.
-      helm_timeout: "5m"
+      helm_timeout: "10m"
       # Only the secrets THIS chart declares.
       # SECRET NAMES, not values — `secrets` cannot be read from a `with:`
       # block (see _deploy-service.yml's set_secrets description).
       set_secrets: |
         secrets.DATABASE_URL=DATABASE_URL
         secrets.INTEGRATION_CLIENT_SECRET=INTEGRATION_CLIENT_SECRET
+        secrets.METABASE_EMBED_SECRET=METABASE_EMBED_SECRET
     secrets: inherit

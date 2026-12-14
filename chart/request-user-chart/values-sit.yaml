@@ -1,0 +1,45 @@
+namespace: request-management-sit
+
+replicaCount: 1
+
+ingress:
+  host: request-management-sit.osd.co.th
+  tls:
+    enabled: true
+    secretName: request-management-sit-tls
+
+# Helm merges maps key by key, so the WHOLE map is written in every env file —
+# a partial one silently keeps a value from values.yaml.
+configmap:
+  NODE_ENV: "production"
+  USER_SERVICE_PORT: "4004"
+  KEYCLOAK_BASE_URL: "https://auth-request-management-sit.osd.co.th"
+  KEYCLOAK_REALM: "enterprise-request"
+  KEYCLOAK_CLIENT_ID: "request-form"
+  # Must match what chart/keycloak-config registered for this client
+  # (baseUrl "/" and redirectUris ["/api/auth/callback"], relative to
+  # portalUrl). The login flow overrides KEYCLOAK_REDIRECT_URI per-request
+  # from the frontend, but endSessionUrl() (auth.service.ts) reads
+  # KEYCLOAK_POST_LOGOUT_REDIRECT_URI from static config with no override —
+  # unset, it fell back to the http://localhost:3000/ default and Keycloak
+  # refused it as an unregistered redirect URI.
+  KEYCLOAK_REDIRECT_URI: "https://request-management-sit.osd.co.th/api/auth/callback"
+  KEYCLOAK_POST_LOGOUT_REDIRECT_URI: "https://request-management-sit.osd.co.th/"
+
+secrets:
+  DATABASE_URL: ""
+  KEYCLOAK_CLIENT_SECRET: ""
+
+hostAliases:
+  - ip: "10.134.1.5"
+    hostnames:
+      - "request-management-sit.osd.co.th"
+      - "auth-request-management-sit.osd.co.th"
+
+resources:
+  requests:
+    memory: "192Mi"
+    cpu: "50m"
+  limits:
+    memory: "384Mi"
+    cpu: "300m"
