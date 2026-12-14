@@ -66,6 +66,8 @@ afterwards.
 
 **"Deploy to 3 branches" is main → deploys/labs → deploy-osd-internal-prod in one run; a picked "prod later" means after labs in the same run, not a new order to wait for.** On 14 Dec 2026 prod was left out and reported as waiting, and the user had to point back to the first instruction.
 
+**Code finished in a session where the user has said to deploy is committed and pushed through all three branches in that same session — never left in the working tree with "ask about commit" under next steps.** On 14 Dec 2026 the employee-id and SLA work sat uncommitted while another session deployed "everything", and the user found it missing on screen.
+
 **Structure and data travel separately to prod.** Schema changes go only through `libs/prisma/migrations/` and are pointed to by path. `source/osd-snapshot/sql/` holds data fixes only. Never copy a migration into a data file. On 14 Dec 2026 `lead_missing_fields` was re-wrapped as a numbered data SQL when the user only asked for its path.
 
 **A rule that measures time or status (SLA, due dates, overdue) is designed in the open before code.** Look up how established tools do it (Jira Service Management, ServiceNow, Zendesk), then show the user a table of every state, including finished, cancelled and no data, with what the screen shows and how it is calculated, citing sources. Code and tests follow only after the user approves it, one test per row. On 14 Dec 2026 the SLA badge was found to count against today for finished requests. It had been patched for `met` only (`1dbb501`), and the fix was proposed without citing any standard.

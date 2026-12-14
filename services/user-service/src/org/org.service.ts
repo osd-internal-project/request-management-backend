@@ -104,6 +104,8 @@ export interface OrgMember {
   id: string;
   username: string;
   displayName: string;
+  /** HR staff number (`EMP-094`); null for accounts HR has not numbered. */
+  employeeId: string | null;
   email: string | null;
   /**
    * System roles bound in this company. `id` travels with the code so the
@@ -223,6 +225,7 @@ export class OrgService {
       id: member.id,
       username: member.username,
       displayName: member.displayName,
+      employeeId: member.employeeId,
       email: member.email,
       roles: (rolesByUser.get(member.id) ?? []).map((userRole) => ({
         id: userRole.role.id,
@@ -259,6 +262,7 @@ export class OrgService {
       id: member.id,
       username: member.username,
       displayName: member.displayName,
+      employeeId: member.employeeId,
       email: member.email,
       roles: (rolesByUser.get(member.id) ?? []).map((userRole) => ({
         id: userRole.role.id,
