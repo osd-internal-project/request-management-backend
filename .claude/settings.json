@@ -38,6 +38,10 @@
       "Bash(.ai-team/bin/qa-run.sh *)",
       "Bash(.ai-team/bin/related-issue.sh *)",
       "Bash(codex exec *)",
+      "mcp__claude_ai_Atlassian_Rovo__getAccessibleAtlassianResources",
+      "mcp__claude_ai_Atlassian_Rovo__getVisibleJiraProjects",
+      "mcp__claude_ai_Atlassian_Rovo__getJiraIssue",
+      "mcp__claude_ai_Atlassian_Rovo__searchJiraIssuesUsingJql",
       "Bash(yarn *)"
     ],
     "deny": [
