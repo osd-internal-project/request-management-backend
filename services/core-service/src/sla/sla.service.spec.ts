@@ -161,3 +161,40 @@ describe('SUP-01: met or breached is judged from the time actually used', () => 
     expect(clockWrites[0]).toMatchObject({ data: { state: 'cancelled' } });
   });
 });
+
+describe('Phase 3: a late clock that stopped reads a fixed overrun', () => {
+  const subject = {
+    companyId: 'company-osd',
+    typeCode: 'DSC',
+    severity: null,
+    refType: null,
+    refId: null,
+    requestType: { slaHours: 8, slaCoverage: 'H24X7' as const },
+  };
+
+  it('is the working time used past the budget, the figure stop() judged by', async () => {
+    const { prisma } = prismaWith();
+    const late = { state: 'breached' as const, accumulatedMs: 10.5 * HOUR_MS };
+
+    await expect(service.overrunMs(subject, late, prisma as never)).resolves.toBe(2.5 * HOUR_MS);
+  });
+
+  it('is null for a clock finished on time, and for a type with no hour budget', async () => {
+    const { prisma } = prismaWith();
+    const onTime = { state: 'met' as const, accumulatedMs: 5 * HOUR_MS };
+    const noBudget = { ...subject, requestType: { slaHours: null, slaCoverage: 'H24X7' as const } };
+
+    await expect(service.overrunMs(subject, onTime, prisma as never)).resolves.toBeNull();
+    await expect(
+      service.overrunMs(noBudget, { state: 'breached', accumulatedMs: 9 * HOUR_MS }, prisma as never),
+    ).resolves.toBeNull();
+  });
+
+  it('takes the company config over the type default, as stop() does', async () => {
+    const { prisma } = prismaWith();
+    prisma.slaConfig.findFirst.mockImplementation(() => Promise.resolve({ hours: 4 } as never));
+    const late = { state: 'breached' as const, accumulatedMs: 10 * HOUR_MS };
+
+    await expect(service.overrunMs(subject, late, prisma as never)).resolves.toBe(6 * HOUR_MS);
+  });
+});
