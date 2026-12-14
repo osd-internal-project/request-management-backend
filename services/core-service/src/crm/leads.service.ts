@@ -424,7 +424,7 @@ export class LeadsService {
     // "สถานะตั้งต้น" ไปขั้นอื่นต้องเห็นผลกับ Lead ใบถัดไปทันที.
     const status = await this.statuses.defaultCode(actor.activeCompanyId);
 
-    // ออกเลขนอก transaction และหลังตรวจทุกอย่างผ่าน — docs/run-number.md
+    // ออกเลขนอก transaction และหลังตรวจทุกอย่างผ่าน — docs/architecture/run-number.md
     const leadCode = await this.runNumbers.issueUnused(
       { companyId: actor.activeCompanyId, docType: 'LEAD' },
       (code) => this.leads.codeTaken(code),
