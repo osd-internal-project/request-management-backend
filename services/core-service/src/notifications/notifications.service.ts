@@ -2241,11 +2241,9 @@ export class NotificationsService {
       in_app: true,
       in_app_locked: true,
       email: found?.emailEnabled ?? true,
-      /**
-       * Open question B: email is recorded but never sent, so a screen can say
-       * so instead of promising delivery that will not happen.
-       */
-      email_delivery_available: false,
+      // False while no mail server is set, so the screen does not promise
+      // delivery that will not happen.
+      email_delivery_available: this.email.isConfigured,
       teams: found?.teamsEnabled ?? true,
       teams_available: Boolean(this.teams),
       // CD-52

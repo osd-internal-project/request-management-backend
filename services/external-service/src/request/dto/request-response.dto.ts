@@ -255,6 +255,14 @@ export class ExternalFormFieldDto {
     example: true,
   })
   sensitive?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'สัดส่วนของแถวที่ฟิลด์นี้ใช้บนฟอร์ม (สำหรับผู้เรียกที่วาดฟอร์มเอง) ไม่มี = ใช้ค่าเริ่มต้นของผู้เรียก',
+    enum: ['third', 'half', 'full'],
+    example: 'half',
+  })
+  width?: string;
 }
 
 /**
