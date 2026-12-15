@@ -5,7 +5,7 @@ import {
   ModuleMetadata,
 } from '@nestjs/common';
 import { MemoryStorage } from './memory.storage';
-import { MinioStorage } from './minio.storage';
+import { S3Storage } from './s3.storage';
 import {
   OBJECT_STORAGE,
   ObjectStorage,
@@ -44,13 +44,14 @@ export class StorageModule {
 export function createStorage(options: StorageOptions | undefined): ObjectStorage {
   const mode = options?.mode ?? 'memory';
   if (mode === 'memory') return new MemoryStorage();
-  if (mode === 'minio' && options) {
+  // `s3` and the older `minio` both mean any S3-compatible store (Huawei OBS on prod); deployed charts still say `minio`.
+  if ((mode === 's3' || mode === 'minio') && options) {
     const missing = (['endPoint', 'bucket', 'accessKey', 'secretKey'] as const)
-      .filter((key) => !options.minio[key]);
+      .filter((key) => !options.s3[key]);
     if (missing.length > 0) {
-      throw new Error(`STORAGE_MODE=minio แต่ขาดค่า: ${missing.join(', ')}`);
+      throw new Error(`STORAGE_MODE=${mode} แต่ขาดค่า: ${missing.join(', ')}`);
     }
-    return new MinioStorage(options.minio);
+    return new S3Storage(options.s3);
   }
-  throw new Error(`STORAGE_MODE=${mode} ไม่รู้จัก — ใช้ minio หรือ memory`);
+  throw new Error(`STORAGE_MODE=${mode} ไม่รู้จัก — ใช้ s3, minio หรือ memory`);
 }

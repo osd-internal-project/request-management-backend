@@ -19,20 +19,19 @@ export interface ObjectStorage {
   remove(key: string): Promise<void>;
 }
 
-export interface MinioOptions {
+export interface S3Options {
   readonly endPoint: string;
   readonly port: number;
   readonly useSSL: boolean;
   readonly accessKey: string;
   readonly secretKey: string;
   readonly bucket: string;
-  /** Set → no GetBucketLocation call. Huawei OBS needs it together with `pathStyle: false`. */
   readonly region?: string;
-  /** false → bucket in the host name (`<bucket>.obs…`); OBS rejects path-style. Default true (MinIO). */
-  readonly pathStyle?: boolean;
+  /** `false` for Huawei OBS (virtual-host URLs), `true` for a local MinIO. */
+  readonly pathStyle: boolean;
 }
 
 export interface StorageOptions {
   readonly mode: string;
-  readonly minio: MinioOptions;
+  readonly s3: S3Options;
 }

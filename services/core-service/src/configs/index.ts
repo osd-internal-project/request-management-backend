@@ -1,4 +1,4 @@
-import { keyringFromEnv } from '@request-management/share';
+import { keyringFromEnv, s3OptionsFromEnv } from '@request-management/share';
 import { parseCompanyDbs } from '../erp/sap-b1.config';
 
 export default () => ({
@@ -450,20 +450,11 @@ export default () => ({
   },
 
   /**
-   * ที่เก็บไฟล์แนบ (REQ-03) — `minio` ต่อ MinIO จริง · `memory` เก็บใน process
-   * ใช้ตอน dev/test ที่ไม่มี MinIO. S3 เจ้าอื่นในอนาคต = เพิ่ม mode ใหม่ใน libs/share.
+   * ที่เก็บไฟล์แนบ (REQ-03) — `s3` ต่อที่เก็บแบบ S3 (Huawei OBS, หรือ MinIO ตอน dev
+   * ด้วย `S3_PATH_STYLE=true`) · `memory` เก็บใน process ใช้ตอน dev/test.
    */
   storage: {
-    mode: process.env.STORAGE_MODE ?? 'minio',
-    minio: {
-      endPoint: process.env.MINIO_ENDPOINT ?? '',
-      port: Number(process.env.MINIO_PORT ?? 9000),
-      useSSL: process.env.MINIO_USE_SSL === 'true',
-      accessKey: process.env.MINIO_ACCESSKEY ?? '',
-      secretKey: process.env.MINIO_SECRETKEY ?? '',
-      bucket: process.env.MINIO_BUCKET ?? '',
-      region: process.env.MINIO_REGION || undefined,
-      pathStyle: process.env.MINIO_PATH_STYLE !== 'false',
-    },
+    mode: process.env.STORAGE_MODE ?? 's3',
+    s3: s3OptionsFromEnv(),
   },
 });
