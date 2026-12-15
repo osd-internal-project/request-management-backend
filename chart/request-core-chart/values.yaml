@@ -61,6 +61,11 @@ secrets:
   DCALL_WORKSPACE_KEY: ""
   DCALL_WIDGET_ID: ""
   DCALL_WIDGET_KEY: ""
+  # Notification email. Empty SMTP_HOST = nothing is sent; the pipeline sets these for prd only.
+  SMTP_HOST: ""
+  SMTP_PORT: ""
+  SMTP_SECURE: ""
+  SMTP_FROM: ""
 
 # The runtime image has no Prisma CLI, so there is no migration hook. Apply migrations by hand:
 #   DATABASE_URL=<url> yarn prisma:migrate:deploy

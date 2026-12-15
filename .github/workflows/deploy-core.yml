@@ -86,6 +86,8 @@ jobs:
       # Only the secrets THIS chart declares.
       # SECRET NAMES, not values — `secrets` cannot be read from a `with:`
       # block (see _deploy-service.yml's set_secrets description).
+      # SMTP on prd only: uat-osd has no SMTP secrets and an empty one fails the deploy.
+      # Elsewhere each SMTP line renders blank, which the deploy loop skips.
       set_secrets: |
         secrets.DATABASE_URL=DATABASE_URL
         secrets.MINIO_ACCESSKEY=MINIO_ACCESSKEY
@@ -97,4 +99,8 @@ jobs:
         secrets.DCALL_WORKSPACE_KEY=DCALL_WORKSPACE_KEY
         secrets.DCALL_WIDGET_ID=DCALL_WIDGET_ID
         secrets.DCALL_WIDGET_KEY=DCALL_WIDGET_KEY
+        ${{ inputs.deploy_env == 'prd' && 'secrets.SMTP_HOST=SMTP_HOST' || '' }}
+        ${{ inputs.deploy_env == 'prd' && 'secrets.SMTP_PORT=SMTP_PORT' || '' }}
+        ${{ inputs.deploy_env == 'prd' && 'secrets.SMTP_SECURE=SMTP_SECURE' || '' }}
+        ${{ inputs.deploy_env == 'prd' && 'secrets.SMTP_FROM=SMTP_FROM' || '' }}
     secrets: inherit
