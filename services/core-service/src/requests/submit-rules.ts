@@ -35,6 +35,16 @@ export interface FormSchemaProperty {
   'x-false-label'?: string;
   /** CD-80 — worked out by the system; see `computed-fields.ts`. */
   'x-computed'?: unknown;
+  /** How much of a form row the field takes; absent = the screen decides. */
+  'x-width'?: unknown;
+}
+
+/** `x-width` values the form grid knows; anything else would render as the default width. */
+export const FORM_FIELD_WIDTHS = ['third', 'half', 'full'] as const;
+export type FormFieldWidth = (typeof FORM_FIELD_WIDTHS)[number];
+
+export function isFormFieldWidth(value: unknown): value is FormFieldWidth {
+  return (FORM_FIELD_WIDTHS as readonly unknown[]).includes(value);
 }
 
 /** `format` values the renderers know; anything else would save and render as plain text. */
@@ -633,6 +643,16 @@ function unusableFields(
       !(FORM_FIELD_FORMATS as readonly string[]).includes(property.format)
     ) {
       details.push({ field, reason: `ไม่รู้จักรูปแบบ "${property.format}"` });
+    }
+
+    if (
+      property['x-width'] !== undefined &&
+      !isFormFieldWidth(property['x-width'])
+    ) {
+      details.push({
+        field,
+        reason: `x-width ต้องเป็น ${FORM_FIELD_WIDTHS.join(' / ')}`,
+      });
     }
 
     for (const key of ['x-true-label', 'x-false-label'] as const) {

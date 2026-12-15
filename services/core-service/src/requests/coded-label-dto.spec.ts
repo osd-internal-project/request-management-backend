@@ -164,3 +164,19 @@ describe('A2 SLA warning lead time is 1–168 whole hours, or cleared', () => {
     expect(rejects(value)).toEqual([['sla_warn_hours'], ['sla_warn_hours']]);
   });
 });
+
+describe('a request type description is optional plain text of at most 500 characters', () => {
+  const update = (description: unknown) =>
+    fieldsRejecting(plainToInstance(UpdateRequestTypeDto, { description }));
+
+  it('accepts text up to the limit, and null to clear it', () => {
+    expect(update('ใช้เมื่อต้องการเปลี่ยนค่าบนระบบจริง')).toEqual([]);
+    expect(update('ก'.repeat(500))).toEqual([]);
+    expect(update(null)).toEqual([]);
+  });
+
+  it('refuses 501 characters and anything that is not text', () => {
+    expect(update('ก'.repeat(501))).toEqual(['description']);
+    expect(update(42)).toEqual(['description']);
+  });
+});

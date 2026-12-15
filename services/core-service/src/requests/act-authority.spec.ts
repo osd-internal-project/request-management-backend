@@ -84,7 +84,7 @@ function serviceWith(request: Record<string, unknown> = ticket()) {
       pause: jest.fn(() => Promise.resolve()),
       resume: jest.fn(() => Promise.resolve()),
     } as never,
-    {} as never,
+    { requestCancelled: jest.fn(() => Promise.resolve()) } as never,
     { emit: jest.fn(() => Promise.resolve()) } as never,
     { record: jest.fn(() => Promise.resolve()) } as never,
     {

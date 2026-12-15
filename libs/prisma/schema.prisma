@@ -975,6 +975,9 @@ model RequestType {
   id                String  @id @default(uuid())
   code              String  @unique
   name              String
+  /// What this type is for, in the admin's words: shown where a requester picks
+  /// the type and behind the info button on a request. Plain text, null = none.
+  description       String?
   receiverOrgUnitId String?
   receiverUserId    String?
 
@@ -1001,11 +1004,11 @@ model RequestType {
   slaHours    Int?
   slaCoverage SlaCoverage @default(H24X7)
   slaStartsAt SlaStart    @default(RECEIVE)
+  /// Hours before `dueAt` the holder is nudged (wall clock). null = 4.
+  slaWarnHours Int?
 
   /// Whether ยื่นคำขอ demands `refId` — §16 marks it required, but only on the
   /// DSC mockup, and most types have no opportunity to point at. Per type rather than
-  /// Hours before `dueAt` the holder is nudged (wall clock). null = 4.
-  slaWarnHours Int?
   /// hard-coded on the screen, which is what it was until 1 ก.ย. 2569.
   refRequired Boolean @default(false)
 
