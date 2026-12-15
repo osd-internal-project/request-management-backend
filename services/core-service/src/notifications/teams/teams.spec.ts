@@ -196,6 +196,9 @@ describe('CD-51 NotificationsService queues Teams', () => {
       },
       user: { findUnique: jest.fn(() => Promise.resolve(null)) },
       company: { findUnique: jest.fn(() => Promise.resolve(null)) },
+      notificationEmailSetting: {
+        findMany: jest.fn(() => Promise.resolve([])),
+      },
     };
     const service = new NotificationsService(
       prisma as never,

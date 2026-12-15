@@ -2118,7 +2118,14 @@ export class NotificationsService {
 
       // CD-52: the email switch is honoured — before, it was recorded and
       // ignored. A held item's email goes with the digest.
-      if (!held && preference?.emailEnabled !== false && setting.email) {
+      if (
+        !held &&
+        preference?.emailEnabled !== false &&
+        setting.email &&
+        (await this.emailEnabledEvents(entry.companyId, [entry.eventType])).has(
+          entry.eventType,
+        )
+      ) {
         await this.deliverEmail(notification.id, entry);
       }
       // CD-51: queued, not sent here — TeamsDeliveryService sends it.
@@ -2131,6 +2138,21 @@ export class NotificationsService {
         error instanceof Error ? error.stack : undefined,
       );
     }
+  }
+
+  /**
+   * Which of these events the company's admin switched email on for.
+   * No row = off, so an event nobody touched sends no email.
+   */
+  async emailEnabledEvents(
+    companyId: string,
+    eventTypes: string[],
+  ): Promise<Set<string>> {
+    const rows = await this.prisma.notificationEmailSetting.findMany({
+      where: { companyId, eventType: { in: eventTypes }, enabled: true },
+      select: { eventType: true },
+    });
+    return new Set(rows.map((row) => row.eventType));
   }
 
   /**

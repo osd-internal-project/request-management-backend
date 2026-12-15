@@ -102,7 +102,10 @@ describe('CD-52 categories and the digest clock', () => {
 });
 
 /** Just enough Prisma for emit(): a preference row and the writes. */
-function emitHarness(preference: Record<string, unknown> | null) {
+function emitHarness(
+  preference: Record<string, unknown> | null,
+  emailSwitchedOn = true,
+) {
   const created: Record<string, unknown>[] = [];
   const logs: Record<string, unknown>[] = [];
   const prisma = {
@@ -124,6 +127,15 @@ function emitHarness(preference: Record<string, unknown> | null) {
     },
     user: {
       findUnique: jest.fn(() => Promise.resolve({ email: 'a@example.com' })),
+    },
+    notificationEmailSetting: {
+      findMany: jest.fn((args: { where: { eventType: { in: string[] } } }) =>
+        Promise.resolve(
+          emailSwitchedOn
+            ? args.where.eventType.in.map((eventType) => ({ eventType }))
+            : [],
+        ),
+      ),
     },
     // CD-54: no company wording → the standard; letterhead for the signature
     notificationTemplate: { findUnique: jest.fn(() => Promise.resolve(null)) },
@@ -179,6 +191,17 @@ describe('CD-52 NotificationsService.emit honours the person’s choice', () => 
       ['email', 'failed'], // no SMTP yet — recorded, not hidden
     ]);
     expect(email.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('admin has not switched the event’s email on: in the bell now, no email at all', async () => {
+    const { service, logs, email } = emitHarness(null, false);
+
+    await service.awaitingApproval(approvalCase, 'osd');
+
+    expect(logs.map((log) => [log.channel, log.status])).toEqual([
+      ['in_app', 'sent'],
+    ]);
+    expect(email.send).not.toHaveBeenCalled();
   });
 
   it('CD-52: switching email off is honoured — it used to be recorded and ignored', async () => {
@@ -283,6 +306,9 @@ describe('CD-52 NotificationDigestService.sweep', () => {
     const notifications = {
       deliverEmail: jest.fn(() => Promise.resolve()),
       queueTeams: jest.fn(() => Promise.resolve()),
+      emailEnabledEvents: jest.fn((_company: string, eventTypes: string[]) =>
+        Promise.resolve(new Set(eventTypes)),
+      ),
       render: jest.fn(
         (_company: string, _event: string, values: Record<string, string>) =>
           Promise.resolve({
@@ -374,6 +400,52 @@ describe('CD-52 NotificationDigestService.sweep', () => {
       held,
     });
     await service.sweep(MON_0800);
+    expect(notifications.deliverEmail).not.toHaveBeenCalled();
+  });
+
+  it('admin switched one event off: the digest email lists only the events left on', async () => {
+    const { service, notifications } = sweepHarness({
+      preference: {
+        ...preference,
+        categorySettings: {
+          approval: { email: true, frequency: 'daily' },
+          my_requests: { email: true, frequency: 'daily' },
+        },
+      },
+      held: [
+        held[0],
+        {
+          id: 'n-3',
+          eventType: 'request.handed_over',
+          title: 'ส่งต่อ',
+          body: 'C',
+        },
+      ],
+    });
+    notifications.emailEnabledEvents.mockResolvedValueOnce(
+      new Set(['approval.awaiting']),
+    );
+
+    await service.sweep(MON_0800);
+
+    expect(notifications.deliverEmail).toHaveBeenCalledWith('digest-1', {
+      userId: expect.any(String) as unknown,
+      companyId: expect.any(String) as unknown,
+      title: 'สรุปการแจ้งเตือนประจำวัน · 1 รายการ',
+      body: 'รออนุมัติจากคุณ 1\n• รออนุมัติ — A',
+    });
+  });
+
+  it('admin switched every held event off: no digest email, the bell digest still goes', async () => {
+    const { service, prisma, notifications } = sweepHarness({
+      preference,
+      held,
+    });
+    notifications.emailEnabledEvents.mockResolvedValueOnce(new Set());
+
+    await expect(service.sweep(MON_0800)).resolves.toBe(1);
+
+    expect(prisma.notification.create).toHaveBeenCalled();
     expect(notifications.deliverEmail).not.toHaveBeenCalled();
   });
 });
