@@ -511,6 +511,14 @@ export class CreateRequestTypeDto {
   })
   @IsOptional()
   @IsArray()
+  /** Hours before the deadline the holder is warned, by the wall clock. null = the default (4). */
+  @ApiPropertyOptional({ example: 8, nullable: true, minimum: 1, maximum: 168 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(168)
+  sla_warn_hours?: number | null;
+
   @IsString({ each: true })
   company_ids?: string[];
 
@@ -642,6 +650,14 @@ export class UpdateRequestTypeDto {
    */
   @ApiPropertyOptional({ default: false })
   @IsOptional()
+  /** Hours before the deadline the holder is warned, by the wall clock. null = the default (4). */
+  @ApiPropertyOptional({ example: 8, nullable: true, minimum: 1, maximum: 168 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(168)
+  sla_warn_hours?: number | null;
+
   @IsBoolean()
   ref_required?: boolean;
 

@@ -7,7 +7,12 @@ import {
 } from '@request-management/share';
 import type { PageQueryDto, Principal } from '@request-management/share';
 import type { ApprovalCase, ApprovalStep, Prisma } from '@prisma/client';
-import { LoggingEmailTransport } from './notification-transport';
+import { NotificationTransport } from './notification-transport';
+import {
+  handOverRecipients,
+  type HandOverAction,
+  type HandOverFacts,
+} from '../requests/request-hand-over';
 import { TEAMS_CLIENT, type TeamsClient } from './teams/teams-client';
 import {
   emailSignature,
@@ -27,6 +32,26 @@ import {
 type CaseWithSteps = ApprovalCase & { steps: ApprovalStep[] };
 
 /** CD-67 levels as the message reads them. */
+const HAND_OVER_ACTION_LABELS: Record<HandOverAction, string> = {
+  submit: 'ส่งคำขอ',
+  receive: 'รับเรื่อง',
+  assign: 'มอบหมายงาน',
+  advance: 'เลื่อนขั้นงาน',
+  complete: 'ดำเนินการเสร็จ',
+  return: 'ส่งกลับให้แก้ไข',
+  approval: 'อนุมัติ',
+};
+
+const REQUEST_STATUS_LABELS: Record<string, string> = {
+  draft: 'ร่าง',
+  returned: 'ส่งกลับให้แก้ไข',
+  submitted: 'ส่งแล้ว รอรับเรื่อง',
+  in_progress: 'กำลังดำเนินการ',
+  on_hold: 'พักงาน',
+  completed: 'ดำเนินการเสร็จ รอปิดคำขอ',
+  approved: 'อนุมัติแล้ว',
+};
+
 const SEVERITY_LABELS: Record<string, string> = {
   critical: 'วิกฤต',
   high: 'สูง',
@@ -70,7 +95,7 @@ export class NotificationsService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly email: LoggingEmailTransport,
+    private readonly email: NotificationTransport,
     @Optional()
     @Inject(TEAMS_CLIENT)
     private readonly teams: TeamsClient | null = null,
@@ -225,6 +250,79 @@ export class NotificationsService {
             .join(' · '),
           actor_name: actor.displayName,
           summary,
+        },
+        resourceType: 'request',
+        resourceId: request.id,
+      },
+    );
+  }
+
+  /**
+   * The work now sits with someone else: tell them once. `before` is null when
+   * nobody in particular held it (an approval step just decided).
+   */
+  async requestHandedOver(
+    requestId: string,
+    before: HandOverFacts | null,
+    actor: { userId: string; displayName: string },
+    action: HandOverAction,
+    reason?: string | null,
+  ): Promise<void> {
+    const request = await this.prisma.request.findUnique({
+      where: { id: requestId },
+      select: {
+        companyId: true,
+        requestNo: true,
+        status: true,
+        requesterId: true,
+        receiverUserId: true,
+        assigneeUserId: true,
+        stepHolderUserId: true,
+        requestType: { select: { name: true } },
+      },
+    });
+    if (!request) return;
+
+    await this.emitTo(handOverRecipients(before, request, actor.userId), {
+      companyId: request.companyId,
+      eventType: 'request.handed_over',
+      values: {
+        subject: [request.requestNo, request.requestType.name]
+          .filter(Boolean)
+          .join(' · '),
+        actor_name: actor.displayName,
+        action: HAND_OVER_ACTION_LABELS[action],
+        status: REQUEST_STATUS_LABELS[request.status] ?? request.status,
+        reason: reason ? ` (เหตุผล: ${reason})` : '',
+      },
+      resourceType: 'request',
+      resourceId: requestId,
+    });
+  }
+
+  /** A request was cancelled while somebody was holding it: they stop working on it. */
+  async requestCancelled(
+    request: {
+      id: string;
+      companyId: string;
+      requestNo: string | null;
+      typeName: string;
+    },
+    holders: readonly (string | null)[],
+    actor: { userId: string; displayName: string },
+    reason: string | null,
+  ): Promise<void> {
+    await this.emitTo(
+      [...new Set(holders)].filter((userId) => userId !== actor.userId),
+      {
+        companyId: request.companyId,
+        eventType: 'request.cancelled_notice',
+        values: {
+          subject: [request.requestNo, request.typeName]
+            .filter(Boolean)
+            .join(' · '),
+          actor_name: actor.displayName,
+          reason: reason ? ` (เหตุผล: ${reason})` : '',
         },
         resourceType: 'request',
         resourceId: request.id,
@@ -2069,24 +2167,33 @@ export class NotificationsService {
       ? `${entry.body}\n\n${emailSignature(company.name, company.crmConfig)}`
       : entry.body;
 
-    // Recorded as `failed` when there is no mail server, because that is what
-    // happened — reporting it as sent would make the gap invisible.
-    const configured = this.email.isConfigured;
-
-    await this.email.send({
-      to: user.email,
-      subject: entry.title,
-      body,
-    });
+    // Recorded as `failed` when there is no mail server or it refused, because
+    // that is what happened. A mail failure never fails the action that raised it.
+    let error: string | null = this.email.isConfigured
+      ? null
+      : 'SMTP not configured (SMTP_HOST is not set)';
+    try {
+      await this.email.send({
+        to: user.email,
+        subject: entry.title,
+        body,
+      });
+    } catch (cause) {
+      error = (cause instanceof Error ? cause.message : String(cause)).slice(
+        0,
+        500,
+      );
+      this.logger.warn(`email to ${user.email} failed: ${error}`);
+    }
 
     await this.prisma.notificationDeliveryLog.create({
       data: {
         notificationId,
         channel: 'email',
         target: user.email,
-        status: configured ? 'sent' : 'failed',
-        error: configured ? null : 'SMTP not configured (open question B)',
-        sentAt: configured ? new Date() : null,
+        status: error === null ? 'sent' : 'failed',
+        error,
+        sentAt: error === null ? new Date() : null,
       },
     });
   }
