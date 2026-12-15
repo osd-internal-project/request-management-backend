@@ -104,6 +104,30 @@ export const NOTIFICATION_TEMPLATES: readonly TemplateDefinition[] = [
     },
   },
   {
+    eventType: 'request.handed_over',
+    label: 'คำขอถูกส่งต่อ (ถึงคนที่ต้องดำเนินการต่อ)',
+    title: 'คำขอ {{subject}} ถูกส่งต่อถึงคุณ',
+    body: '{{actor_name}} {{action}} — สถานะ: {{status}}{{reason}}',
+    variables: {
+      subject: { label: 'คำขอ', sample: 'REQ-OSD-2609-0012 · ขอซื้ออุปกรณ์' },
+      actor_name: { label: 'ผู้ส่งต่อ', sample: 'สมชาย ใจดี' },
+      action: { label: 'สิ่งที่ทำ', sample: 'มอบหมายงาน' },
+      status: { label: 'สถานะตอนนี้', sample: 'กำลังดำเนินการ' },
+      reason: { label: 'เหตุผล (ถ้ามี)', sample: ' (เหตุผล: ข้อมูลไม่ครบ)' },
+    },
+  },
+  {
+    eventType: 'request.cancelled_notice',
+    label: 'คำขอถูกยกเลิก (ถึงคนที่ถืองานอยู่)',
+    title: 'คำขอ {{subject}} ถูกยกเลิก',
+    body: '{{actor_name}} ยกเลิกคำขอนี้{{reason}}',
+    variables: {
+      subject: { label: 'คำขอ', sample: 'REQ-OSD-2609-0012 · ขอซื้ออุปกรณ์' },
+      actor_name: { label: 'ผู้ยกเลิก', sample: 'สมชาย ใจดี' },
+      reason: { label: 'เหตุผล (ถ้ามี)', sample: ' (เหตุผล: ไม่ต้องการแล้ว)' },
+    },
+  },
+  {
     eventType: 'approval.overdue',
     label: 'รายการรออนุมัติเกินเวลา (ถึงผู้อนุมัติ)',
     title: 'รายการรออนุมัติเกินเวลาที่ตั้งไว้',

@@ -717,7 +717,9 @@ export class ApprovalsService {
       .filter((row) => !row.retired)
       // Levels are checked by `assertValidLevels` before a version is published.
       .flatMap((row) =>
-        Array.isArray(row.levels) ? (row.levels as unknown as MatrixLevel[]) : [],
+        Array.isArray(row.levels)
+          ? (row.levels as unknown as MatrixLevel[])
+          : [],
       )
       .map((level) => level.condition?.field)
       .filter((field): field is string => typeof field === 'string');
@@ -1136,6 +1138,18 @@ export class ApprovalsService {
     if (outcome.event) await this.domainEvents.emit(outcome.event);
     if (outcome.v2From) {
       await this.flows.announceV2(outcome.v2From.requestId, outcome.v2From);
+      // The step after an approval belongs to someone: tell them it is theirs now.
+      // A return or refusal already reaches the requester as `approval.*`.
+      if (dto.decision === 'approve')
+        await this.notifications.requestHandedOver(
+          outcome.v2From.requestId,
+          null,
+          {
+            userId: actor.userId,
+            displayName: actor.displayName || actor.username,
+          },
+          'approval',
+        );
     }
 
     if (outcome.nextCaseFor)

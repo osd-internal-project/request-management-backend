@@ -138,6 +138,17 @@ export default () => ({
     /** ตอนเริ่ม ย้อนดู inbox กี่ชั่วโมง. */
     pollLookbackHours: Number(process.env.MAIL_POLL_LOOKBACK_HOURS ?? 24),
   },
+  notifications: {
+    /** Notification email. No SMTP_HOST = nothing is sent (logged, recorded `failed`). */
+    smtp: {
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT ?? 587),
+      secure: process.env.SMTP_SECURE === 'true',
+      user: process.env.SMTP_USER,
+      pass: process.env.SMTP_PASS,
+      from: process.env.SMTP_FROM,
+    },
+  },
   teams: {
     mode: process.env.TEAMS_MODE ?? 'off',
     bot: {

@@ -1,4 +1,4 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { createHash, randomBytes } from 'crypto';
 import {
   AppError,
@@ -66,6 +66,7 @@ import {
   type FlowStep,
 } from './request-flow';
 import { holderOf, isSubmitMove, roleOf, scopeOf } from './request-flow-v2';
+import type { HandOverAction } from './request-hand-over';
 import {
   RequestFlowService,
   type V2Request,
@@ -145,6 +146,8 @@ export type RequestGuard = (
 
 @Injectable()
 export class RequestsService {
+  private readonly logger = new Logger(RequestsService.name);
+
   /**
    * CD-239 — checks another module holds on a request before it moves: a
    * service work order may not start before it is decided in-contract or
@@ -336,6 +339,7 @@ export class RequestsService {
           slaCoverage: dto.sla_coverage ?? 'H24X7',
           slaStartsAt: dto.sla_starts_at ?? 'RECEIVE',
           refRequired: dto.ref_required ?? false,
+          slaWarnHours: dto.sla_warn_hours ?? null,
           active: dto.active ?? false,
           createdBy: actor.userId,
           updatedBy: actor.userId,
@@ -492,6 +496,9 @@ export class RequestsService {
             ? { slaCoverage: dto.sla_coverage }
             : {}),
           ...(dto.ref_required !== undefined
+          ...(dto.sla_warn_hours !== undefined
+            ? { slaWarnHours: dto.sla_warn_hours }
+            : {}),
             ? { refRequired: dto.ref_required }
             : {}),
           ...(dto.active !== undefined ? { active: dto.active } : {}),
@@ -568,6 +575,7 @@ export class RequestsService {
             ...(dto.severity_targets !== undefined
               ? { severityTargets: severityBefore as Prisma.InputJsonValue }
               : {}),
+            slaWarnHours: before.slaWarnHours,
           },
           after: {
             name: updated.name,
@@ -580,6 +588,7 @@ export class RequestsService {
               ? {
                   severityTargets: readSeverityTargets(
                     dto.severity_targets,
+            slaWarnHours: updated.slaWarnHours,
                   ) as unknown as Prisma.InputJsonValue,
                 }
               : {}),
@@ -1031,7 +1040,10 @@ export class RequestsService {
       side === 'requester'
         ? [found.receiverUserId, found.assigneeUserId]
         : [found.requesterId],
-      { userId: actor.userId, displayName: actor.displayName || actor.username },
+      {
+        userId: actor.userId,
+        displayName: actor.displayName || actor.username,
+      },
       summary,
     );
   }
@@ -1130,7 +1142,11 @@ export class RequestsService {
    * the caller carries the work (`complete`'s authority) and it is still theirs to change.
    */
   async requireWorkEditable(id: string, actor: Principal, action: string) {
-    return this.assertWorkEditable(await this.require(id, actor), actor, action);
+    return this.assertWorkEditable(
+      await this.require(id, actor),
+      actor,
+      action,
+    );
   }
 
   private assertWorkEditable(
@@ -1153,11 +1169,7 @@ export class RequestsService {
    * The receiver's form saved without finishing: a draft while working, a correction
    * once completed. A completed form must stay complete, and the requester is told.
    */
-  async saveReceiverForm(
-    id: string,
-    dto: ReceiverFormDto,
-    actor: Principal,
-  ) {
+  async saveReceiverForm(id: string, dto: ReceiverFormDto, actor: Principal) {
     const found = await this.requireWorkEditable(id, actor, 'บันทึกผลงาน');
     assertNotFlowV2(found);
 
@@ -1239,7 +1251,10 @@ export class RequestsService {
     actor: Principal,
     authorization: string,
     /** The API key that called; its `companyId` null = an unbound key. */
-    key: Pick<ApiKeyContext, 'id' | 'prefix' | 'name' | 'companyId'> | null = null,
+    key: Pick<
+      ApiKeyContext,
+      'id' | 'prefix' | 'name' | 'companyId'
+    > | null = null,
   ) {
     const keyCompanyId = key?.companyId ?? null;
     // CD-66 fix: a key bound to one company must not raise work in another by
@@ -1254,8 +1269,7 @@ export class RequestsService {
     const companyId = resolveTargetCompany(actor, dto.company_id);
     const type = await this.requireType(dto.type_code, companyId);
     const requesterId =
-      dto.requester_user_id ??
-      (await this.systemRequesterFor(key, companyId));
+      dto.requester_user_id ?? (await this.systemRequesterFor(key, companyId));
     // SCOPE-02 — the requester's group at submit, as the screen path snapshots it;
     // null left the request reachable only by the people named on it.
     const requesterOrgUnitId = await this.orgUnits.unitOfMember(
@@ -1330,7 +1344,8 @@ export class RequestsService {
           displayName,
           status: 'SUSPENDED',
           suspendedAt: new Date(),
-          suspendReason: 'บัญชีระบบของ API key — ใช้เป็นผู้ยื่นคำขอจากระบบภายนอก',
+          suspendReason:
+            'บัญชีระบบของ API key — ใช้เป็นผู้ยื่นคำขอจากระบบภายนอก',
         },
         select: { id: true },
       });
@@ -1706,6 +1721,12 @@ export class RequestsService {
       throw new AppError(
         'FORBIDDEN',
         'รับเรื่องได้เฉพาะผู้ที่ถูกระบุเป็นผู้รับเรื่อง',
+    return this.announcingHandOver(id, actor, 'receive', () =>
+      this.receiveAction(id, actor),
+    );
+  }
+
+  private async receiveAction(id: string, actor: Principal) {
       );
     }
     await this.runGuards('receive', before);
@@ -1783,6 +1804,16 @@ export class RequestsService {
     this.assertMayAct(before, actor, 'assign', 'มอบหมายงาน');
 
     if (!OPEN_STATUSES.includes(before.status)) {
+    return this.announcingHandOver(id, actor, 'assign', () =>
+      this.assignAction(id, dto, actor),
+    );
+  }
+
+  private async assignAction(
+    id: string,
+    dto: AssignRequestDto,
+    actor: Principal,
+  ) {
       throw new AppError('REQ_STATE_INVALID', 'มอบหมายงานที่ปิดไปแล้วไม่ได้', [
         { field: 'status', reason: before.status },
       ]);
@@ -1989,6 +2020,17 @@ export class RequestsService {
     // The work is finished by whoever did it. An approver signs it off later;
     // a bystander does neither.
     this.assertMayAct(before, actor, 'complete', 'แจ้งงานเสร็จ');
+  ) {
+    return this.announcingHandOver(id, actor, 'complete', () =>
+      this.completeAction(id, actor, authorization, dto),
+    );
+  }
+
+  private async completeAction(
+    id: string,
+    actor: Principal,
+    authorization: string,
+    dto: CompleteRequestDto,
     assertNotFlowV2(before);
     await this.runGuards('complete', before);
 
@@ -2299,9 +2341,7 @@ export class RequestsService {
     if (flowV2)
       return this.requireRequesterStepHolder(found, flowV2, actor, action);
 
-    if (
-      !['draft', 'returned', ...REQUESTER_LIVE_EDIT].includes(found.status)
-    ) {
+    if (!['draft', 'returned', ...REQUESTER_LIVE_EDIT].includes(found.status)) {
       throw new AppError(
         'REQ_STATE_INVALID',
         `${action}ไม่ได้ระหว่างรออนุมัติหรือหลังงานเสร็จ`,
@@ -2375,6 +2415,18 @@ export class RequestsService {
     /**
      * `forRequester` — a machine submitting on the named requester's behalf
      * (the integration and customer-channel paths, which create the draft
+    id: string,
+    actor: Principal,
+    authorization: string,
+    options: Parameters<RequestsService['submitAction']>[3] = {},
+  ) {
+    return this.announcingHandOver(id, actor, 'submit', () =>
+      this.submitAction(id, actor, authorization, options),
+    );
+  }
+
+  /** Public only so `submit` can name its options type; call `submit`. */
+  async submitAction(
      * themselves just before). Only the owner check is skipped; every rule of
      * the submit still applies. Before this existed the integration path
      * failed here every time: a service account is never the requester.
@@ -2609,6 +2661,20 @@ export class RequestsService {
       checked only `request.return` and that the request was in the caller's
       company, so any holder of that permission could send back anybody's
       ticket. Every neighbouring verb — receive, hold, complete, cancel — has
+    return this.announcingHandOver(
+      id,
+      actor,
+      'return',
+      () => this.returnToRequesterAction(id, dto, actor),
+      dto.note,
+    );
+  }
+
+  private async returnToRequesterAction(
+    id: string,
+    dto: ReturnRequestDto,
+    actor: Principal,
+  ) {
       always asked who you are to this request; this one was missed.
 
       Found while giving the external API a list of actions it may offer: the
@@ -2754,6 +2820,23 @@ export class RequestsService {
       payload: {
         company_id: before.companyId,
         request_id: id,
+    // A draft was never in anyone else's hands.
+    if (before.status !== 'draft') {
+      await this.notifications.requestCancelled(
+        {
+          id,
+          companyId: before.companyId,
+          requestNo: before.requestNo,
+          typeName: before.requestType.name,
+        },
+        [before.receiverUserId, before.assigneeUserId],
+        {
+          userId: actor.userId,
+          displayName: actor.displayName || actor.username,
+        },
+        dto.reason ?? null,
+      );
+    }
         request_no: before.requestNo,
         type_code: before.typeCode,
         requester_id: before.requesterId,
@@ -2781,6 +2864,17 @@ export class RequestsService {
     if (flowV2) return this.advanceV2(before, flowV2, dto.to_step, actor);
 
     this.assertMayAct(before, actor, 'advance', 'ไปขั้นถัดไป');
+  ) {
+    return this.announcingHandOver(id, actor, 'advance', () =>
+      this.advanceAction(id, dto, actor, authorization),
+    );
+  }
+
+  private async advanceAction(
+    id: string,
+    dto: AdvanceRequestDto,
+    actor: Principal,
+    authorization: string,
 
     if (before.status !== 'in_progress' || !before.flowVersionId) {
       throw new AppError(
@@ -3478,7 +3572,9 @@ export class RequestsService {
       this.requests.countWhere(where),
     ]);
 
-    const judged = await Promise.all(rows.map((row) => this.withSlaFigures(row)));
+    const judged = await Promise.all(
+      rows.map((row) => this.withSlaFigures(row)),
+    );
     return paginated(
       judged.map((row) => this.withAvailableActions(row, actor, covering)),
       query,
@@ -3974,6 +4070,38 @@ export class RequestsService {
     const found = await this.requests.findWithType(id);
 
     if (!found || found.companyId !== actor.activeCompanyId) {
+  /**
+   * Runs an action, then tells whoever the work passed to (never the actor).
+   * A failed notice is logged: the action itself has already committed.
+   */
+  private async announcingHandOver<T>(
+    id: string,
+    actor: Principal,
+    action: HandOverAction,
+    work: () => Promise<T>,
+    reason?: string | null,
+  ): Promise<T> {
+    const before = await this.requests.findWithType(id);
+    const result = await work();
+    try {
+      await this.notifications.requestHandedOver(
+        id,
+        before,
+        {
+          userId: actor.userId,
+          displayName: actor.displayName || actor.username,
+        },
+        action,
+        reason,
+      );
+    } catch (cause) {
+      this.logger.warn(
+        `request.handed_over for ${id} not sent: ${cause instanceof Error ? cause.message : String(cause)}`,
+      );
+    }
+    return result;
+  }
+
       throw new AppError('NOT_FOUND', 'ไม่พบคำขอที่ระบุ');
     }
 
