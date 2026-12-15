@@ -1,4 +1,4 @@
-import { keyringFromEnv } from '@request-management/share';
+import { keyringFromEnv, s3OptionsFromEnv, storageEndpointSet } from '@request-management/share';
 import { parseCompanyDbs } from '@request-management/core-service';
 
 export default () => ({
@@ -65,17 +65,10 @@ export default () => ({
    * download answers `STORAGE_UNAVAILABLE` (`documents/document-storage.ts`).
    */
   storage:
-    process.env.MINIO_ENDPOINT || process.env.STORAGE_MODE === 'memory'
+    storageEndpointSet() || process.env.STORAGE_MODE === 'memory'
       ? {
-          mode: process.env.STORAGE_MODE ?? 'minio',
-          minio: {
-            endPoint: process.env.MINIO_ENDPOINT ?? '',
-            port: Number(process.env.MINIO_PORT ?? 9000),
-            useSSL: process.env.MINIO_USE_SSL === 'true',
-            accessKey: process.env.MINIO_ACCESSKEY ?? '',
-            secretKey: process.env.MINIO_SECRETKEY ?? '',
-            bucket: process.env.MINIO_BUCKET ?? '',
-          },
+          mode: process.env.STORAGE_MODE ?? 's3',
+          s3: s3OptionsFromEnv(),
         }
       : undefined,
 

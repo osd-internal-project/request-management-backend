@@ -14,7 +14,7 @@ const refuse = (): Promise<never> =>
   Promise.reject(
     new AppError(
       'STORAGE_UNAVAILABLE',
-      'ยังไม่ได้ตั้งค่าที่เก็บไฟล์ (MINIO_*) — ไฟล์บน Lead ใช้ไม่ได้',
+      'ยังไม่ได้ตั้งค่าที่เก็บไฟล์ (S3_*) — ไฟล์บน Lead ใช้ไม่ได้',
     ),
   );
 
@@ -23,7 +23,7 @@ const refuse = (): Promise<never> =>
  * storage: imported by core's screens (`LeadFilesHttpModule`), by the sales
  * mail (the proposal it attaches) and by external-service, where Vuvagent
  * uploads and the thank-you email is sent. External-service has storage only
- * when `MINIO_*` is set; without it the port still boots and these files
+ * when `S3_*` is set; without it the port still boots and these files
  * answer `STORAGE_UNAVAILABLE`, as company documents do.
  */
 @Module({
