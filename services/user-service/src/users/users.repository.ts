@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import {
+  AppError,
   BaseRepository,
   PrismaService,
   TQueryClient,
@@ -17,6 +18,13 @@ export interface KeycloakUserClaims {
   lastName?: string | null;
   /** Realm roles on the token, cached for display on screen A3. */
   keycloakRoles?: readonly string[];
+}
+
+/** Which claim found the existing row at login. */
+export type IdentityMatch = 'keycloakId' | 'username' | 'email';
+
+function sameText(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase();
 }
 
 /** What the user directory prints beside a realm account (see below). */
@@ -80,11 +88,19 @@ export class UsersRepository extends BaseRepository<PrismaService['user']> {
    * INSERT and die on the username constraint, locking them out of a system
    * they are perfectly entitled to use. Adopting the new id keeps their org
    * placement, roles, and history intact.
+   *
+   * The fallback ignores letter case and also tries `email` (15 Dec 2026, user
+   * decision: `email_verified` is not required). Two rows answering is a
+   * conflict, never a guess.
    */
   async upsertFromClaims(
     claims: KeycloakUserClaims,
     option?: TxOption,
-  ): Promise<{ user: User; relinkedFrom: string | null }> {
+  ): Promise<{
+    user: User;
+    relinkedFrom: string | null;
+    matchedBy: IdentityMatch | null;
+  }> {
     const now = new Date();
 
     const profile = {
@@ -97,9 +113,15 @@ export class UsersRepository extends BaseRepository<PrismaService['user']> {
       lastLoginAt: now,
     };
 
-    const existing =
-      (await this.findByKeycloakId(claims.keycloakId, option)) ??
-      (await this.findUnique({ where: { username: claims.username } }, option));
+    const sameSubject = await this.findByKeycloakId(claims.keycloakId, option);
+    const existing = sameSubject ?? (await this.findByNameOrEmail(claims, option));
+    const matchedBy: IdentityMatch | null = sameSubject
+      ? 'keycloakId'
+      : existing
+        ? sameText(existing.username, claims.username)
+          ? 'username'
+          : 'email'
+        : null;
 
     if (existing) {
       // A Thai name comes from the HR register; the shared id24 realm only holds the English one.
@@ -122,7 +144,7 @@ export class UsersRepository extends BaseRepository<PrismaService['user']> {
       );
       const relinkedFrom =
         existing.keycloakId === claims.keycloakId ? null : existing.keycloakId;
-      return { user, relinkedFrom };
+      return { user, relinkedFrom, matchedBy };
     }
 
     const user = await this.create(
@@ -135,7 +157,40 @@ export class UsersRepository extends BaseRepository<PrismaService['user']> {
       },
       option,
     );
-    return { user, relinkedFrom: null };
+    return { user, relinkedFrom: null, matchedBy: null };
+  }
+
+  /** The one row this login's username or email names; two rows is a conflict. */
+  private async findByNameOrEmail(
+    claims: KeycloakUserClaims,
+    option?: TxOption,
+  ): Promise<User | null> {
+    const rows: User[] = await this.findMany(
+      {
+        where: {
+          OR: [
+            { username: { equals: claims.username, mode: 'insensitive' } },
+            ...(claims.email
+              ? [{ email: { equals: claims.email, mode: 'insensitive' as const } }]
+              : []),
+          ],
+        },
+        take: 2,
+      },
+      option,
+    );
+
+    if (rows.length > 1) {
+      throw new AppError(
+        'USER_IDENTITY_CONFLICT',
+        'บัญชีนี้ตรงกับผู้ใช้มากกว่าหนึ่งคนในระบบ กรุณาติดต่อผู้ดูแลระบบ',
+        [
+          { field: 'username', reason: 'ตรงกับผู้ใช้มากกว่าหนึ่งคน' },
+          { field: 'email', reason: 'ตรงกับผู้ใช้มากกว่าหนึ่งคน' },
+        ],
+      );
+    }
+    return rows[0] ?? null;
   }
 
   /** Members of one org unit, with the supervisor A3 prints beside each name. */
