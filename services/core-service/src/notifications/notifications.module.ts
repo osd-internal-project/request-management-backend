@@ -70,6 +70,10 @@ import { TeamsDeliveryService } from './teams/teams-delivery.service';
     },
     TeamsDeliveryService,
   ],
-  exports: [NotificationsService, NotificationRulesService],
+  exports: [
+    NotificationsService,
+    NotificationRulesService,
+    NotificationTransport,
+  ],
 })
 export class NotificationsModule {}

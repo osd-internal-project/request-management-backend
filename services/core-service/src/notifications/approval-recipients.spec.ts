@@ -57,6 +57,7 @@ function serviceWith(delegates: string[] = []) {
     notificationPreference: {
       findUnique: jest.fn(() => Promise.resolve(null)),
     },
+    notificationEmailSetting: { findMany: jest.fn(() => Promise.resolve([])) },
   };
   const service = new NotificationsService(
     prisma as never,

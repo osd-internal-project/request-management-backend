@@ -64,6 +64,13 @@ describe('CD-54 NotificationsService renders the company’s own wording', () =>
       notificationPreference: {
         findUnique: jest.fn(() => Promise.resolve(null)),
       },
+      notificationEmailSetting: {
+        findMany: jest.fn((args: { where: { eventType: { in: string[] } } }) =>
+          Promise.resolve(
+            args.where.eventType.in.map((eventType) => ({ eventType })),
+          ),
+        ),
+      },
       notification: {
         create: jest.fn((args: { data: Record<string, unknown> }) => {
           created.push(args.data);

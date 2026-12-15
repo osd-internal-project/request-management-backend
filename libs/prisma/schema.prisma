@@ -430,6 +430,7 @@ model Company {
   notificationPreferences NotificationPreference[]
   notificationTemplates   NotificationTemplate[]
   notificationRules       NotificationRule[]
+  notificationEmailSettings NotificationEmailSetting[]
   intakeChannels          RequestIntakeChannel[]
   targetAccounts          TargetAccount[]
   customers               Customer[]
@@ -1891,6 +1892,24 @@ model NotificationTemplate {
 
   @@unique([companyId, eventType])
   @@map("notification_templates")
+}
+
+/// The admin's email switch for one notification event, per company. No row =
+/// off: that event's email is not sent (the bell and Teams are unaffected).
+model NotificationEmailSetting {
+  id        String  @id @default(uuid())
+  companyId String
+  eventType String
+  enabled   Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  updatedBy String?
+
+  company Company @relation(fields: [companyId], references: [id])
+
+  @@unique([companyId, eventType])
+  @@map("notification_email_settings")
 }
 
 /// CD-53 — a company's setting for one reminder rule (contract renewal, overdue
