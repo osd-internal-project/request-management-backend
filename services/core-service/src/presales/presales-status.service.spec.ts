@@ -32,6 +32,7 @@ interface State {
   pendingAction: string | null;
   pendingActionAt: Date | null;
   triggers: { typeCodes: string[] }[];
+  startedInstance: { instanceId: string } | null;
 }
 
 interface RowData {
@@ -56,6 +57,7 @@ function build(over: Partial<State> = {}) {
     pendingAction: null,
     pendingActionAt: null,
     triggers: [{ typeCodes: [] }],
+    startedInstance: null,
     ...over,
   };
   const written: EventData[] = [];
@@ -143,6 +145,11 @@ function build(over: Partial<State> = {}) {
   const triggers = {
     findMany: jest.fn(() => Promise.resolve(state.triggers)),
   };
+  const starts = {
+    findFirst: jest.fn((_args: { where: { resourceId: string } }) =>
+      Promise.resolve(state.startedInstance),
+    ),
+  };
   const domainEvents = {
     emit: jest.fn((_event: { payload: unknown }) => {
       order.push('emit');
@@ -157,9 +164,19 @@ function build(over: Partial<State> = {}) {
     audit as never,
     transactions as never,
     triggers as never,
+    starts as never,
     domainEvents as never,
   );
-  return { service, state, written, order, events, index, domainEvents };
+  return {
+    service,
+    state,
+    written,
+    order,
+    events,
+    index,
+    domainEvents,
+    starts,
+  };
 }
 
 describe('CD-298 gates recorded for OSD Workflow', () => {
@@ -222,6 +239,22 @@ describe('CD-298 gates recorded for OSD Workflow', () => {
       expect(written).toHaveLength(0);
     },
   );
+
+  it('keeps the run we started for the press when the workflow does not name its own', async () => {
+    const { service, state, written, starts } = build();
+    state.startedInstance = { instanceId: 'run-from-start' };
+    // OSD Workflow sends "-" for an input it has no value for
+    await service.applyGate(
+      REQUEST_ID,
+      { gate: 'IN_PROGRESS', instance_id: '-', event_id: 'press-1' },
+      robot,
+    );
+    expect(starts.findFirst.mock.calls[0][0].where).toMatchObject({
+      resourceType: 'presales_action',
+      resourceId: 'press-1',
+    });
+    expect(JSON.stringify(written)).toContain('run-from-start');
+  });
 
   it('answers 404 for a request of another company (SCOPE-03)', async () => {
     const { service } = build();
