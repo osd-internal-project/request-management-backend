@@ -10,7 +10,7 @@ import type { ObjectStorage } from '@request-management/share';
  * `OBJECT_STORAGE`. The routes this service serves from them only read rows —
  * no upload, no download — and external-service deliberately boots without
  * storage configuration (see `CrmHttpModule`'s comment on the visit photos).
- * Wiring the real `StorageModule` here would make MinIO credentials a boot
+ * Wiring the real `StorageModule` here would make S3 credentials a boot
  * requirement of the external port for bytes it never moves.
  *
  * So the token resolves to a store that refuses. If a route here ever reaches

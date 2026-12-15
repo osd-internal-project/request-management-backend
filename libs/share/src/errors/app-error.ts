@@ -89,7 +89,7 @@ export const ErrorCatalog = {
   LLM_QUOTA_EXCEEDED: HttpStatus.TOO_MANY_REQUESTS,
   /** CD-275 — an AI task switched off in the LLM settings. */
   LLM_TASK_DISABLED: HttpStatus.CONFLICT,
-  /** Object storage (MinIO/S3) is unreachable or refused the call. */
+  /** Object storage (S3 / Huawei OBS) is unreachable or refused the call. */
   STORAGE_UNAVAILABLE: HttpStatus.BAD_GATEWAY,
   /** REQ-03: the attachment row predates file storage and has no bytes behind it. */
   ATTACHMENT_NO_FILE: HttpStatus.NOT_FOUND,

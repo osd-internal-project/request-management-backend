@@ -22,7 +22,7 @@ import { KbPortalService } from './kb-portal.service';
 import { KbReviewService } from './kb-review.service';
 import { KbService } from './kb.service';
 
-/** CD-22 KBMS — คลังความรู้ (images and files of articles live in MinIO). */
+/** CD-22 KBMS — คลังความรู้ (images and files of articles live in object storage). */
 @Module({
   imports: [
     // CD-265 — the AI log for knowledge owners
