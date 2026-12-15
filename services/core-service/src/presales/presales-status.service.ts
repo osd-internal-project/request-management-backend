@@ -12,7 +12,10 @@ import { PresalesRequestsService } from './presales-requests.service';
 import { DOMAIN_EVENTS } from '../events/event-catalog';
 import { DomainEventsService } from '../events/domain-events.service';
 import { matchesTypes } from '../workflow-trigger/workflow-trigger-rules';
-import { WorkflowTriggerRepository } from '../workflow-trigger/workflow-trigger.repository';
+import {
+  WorkflowStartRepository,
+  WorkflowTriggerRepository,
+} from '../workflow-trigger/workflow-trigger.repository';
 import type {
   ApplyPresalesGateDto,
   RequestPresalesActionDto,
@@ -100,6 +103,7 @@ export class PresalesStatusService {
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
     private readonly triggers: WorkflowTriggerRepository,
+    private readonly starts: WorkflowStartRepository,
     private readonly domainEvents: DomainEventsService,
   ) {}
 
@@ -169,7 +173,10 @@ export class PresalesStatusService {
       return { ...this.view(row), changed: false };
     }
 
-    const instanceId = dto.instance_id ?? row.workflowInstanceId;
+    const instanceId =
+      given(dto.instance_id) ??
+      (await this.startedInstance(row.companyId, dto.event_id)) ??
+      row.workflowInstanceId;
     await this.transactions.execute(async (prisma) => {
       await this.rows.update(
         {
@@ -196,7 +203,7 @@ export class PresalesStatusService {
             source: 'workflow',
             actorUserId: actor.isServiceAccount ? null : actor.userId,
             actorLabel: given(dto.actor_email),
-            workflowInstanceId: dto.instance_id ?? null,
+            workflowInstanceId: instanceId,
             eventId: dto.event_id ?? null,
           },
         },
@@ -212,7 +219,7 @@ export class PresalesStatusService {
           before: { gate: row.gate },
           after: {
             gate: dto.gate,
-            instanceId: dto.instance_id ?? null,
+            instanceId,
             actorEmail: dto.actor_email ?? null,
           },
         },
@@ -388,6 +395,28 @@ export class PresalesStatusService {
       ...this.view({ ...row, pendingAction: dto.action, pendingActionAt: now }),
       action_id: event.id,
     };
+  }
+
+  /**
+   * The run a button press started. OSD Workflow does not hand a run its own
+   * id, so it is read from what we kept when we started it (`workflow_starts`).
+   */
+  private async startedInstance(
+    companyId: string,
+    eventId: string | undefined,
+  ): Promise<string | null> {
+    if (!eventId) return null;
+    const start = (await this.starts.findFirst({
+      where: {
+        companyId,
+        resourceType: 'presales_action',
+        resourceId: eventId,
+        instanceId: { not: null },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { instanceId: true },
+    })) as { instanceId: string | null } | null;
+    return start?.instanceId ?? null;
   }
 
   private async require(ref: string, companyId: string): Promise<Row> {
