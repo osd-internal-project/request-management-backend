@@ -279,7 +279,7 @@ export class PrincipalService {
     payload: KeycloakJwtPayload,
     keycloakRoles: readonly string[],
   ): Promise<User> {
-    const { user, relinkedFrom } = await this.users.upsertFromClaims({
+    const { user, relinkedFrom, matchedBy } = await this.users.upsertFromClaims({
       keycloakRoles,
       keycloakId: payload.sub,
       username: payload.preferred_username,
@@ -304,7 +304,7 @@ export class PrincipalService {
         resourceType: 'user',
         resourceId: user.id,
         before: { keycloakId: relinkedFrom },
-        after: { keycloakId: user.keycloakId },
+        after: { keycloakId: user.keycloakId, matchedBy },
       });
     }
 
