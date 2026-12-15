@@ -230,6 +230,7 @@ describe('CD-67 SlaMonitorService — response overdue', () => {
       },
       // The sweep's other passes, and the row lock `nextRequestEventSeq` takes.
       approvalStep: { findMany: jest.fn(() => Promise.resolve([])) },
+      requestType: { findMany: jest.fn(() => Promise.resolve([])) },
       $queryRaw: jest.fn(() => Promise.resolve([])),
       $transaction: jest.fn((work: (client: unknown) => unknown) =>
         work(prisma),

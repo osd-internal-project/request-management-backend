@@ -21,6 +21,8 @@ const DEFAULT_INTERVAL_MS = 60_000;
 const SWEEP_BATCH = 200;
 
 const DEFAULT_TIERS = [100, 150];
+/** Lead time for a type that sets no `slaWarnHours`. */
+const DEFAULT_WARN_HOURS = 4;
 
 type BreachedClock = Prisma.SlaClockGetPayload<{
   include: {
@@ -98,9 +100,7 @@ export class SlaMonitorService implements OnModuleInit, OnModuleDestroy {
    * One pass over the clocks. Public so a test — or an operator — can run it
    * on demand instead of waiting for the interval.
    */
-  async sweep(
-    at = new Date(),
-  ): Promise<{
+  async sweep(at = new Date()): Promise<{
     breached: number;
     warned: number;
     approvals: number;
@@ -287,7 +287,8 @@ export class SlaMonitorService implements OnModuleInit, OnModuleDestroy {
     // Tier k reaches the head k levels above the holder: 100% their team head, 150% the next.
     const heads: string[] = [];
     for (let tier = clock.escalationLevel + 1; tier <= reached; tier += 1) {
-      if (holder) heads.push(...(await this.headAbove(holder, tier, request.companyId)));
+      if (holder)
+        heads.push(...(await this.headAbove(holder, tier, request.companyId)));
     }
 
     const recipients = [
@@ -409,7 +410,9 @@ export class SlaMonitorService implements OnModuleInit, OnModuleDestroy {
     const heads: string[] = [];
     if (reached >= 2) {
       for (const candidate of candidates)
-        heads.push(...(await this.headAbove(candidate, 1, step.case.companyId)));
+        heads.push(
+          ...(await this.headAbove(candidate, 1, step.case.companyId)),
+        );
     }
 
     await this.prisma.approvalStep.update({
@@ -443,7 +446,11 @@ export class SlaMonitorService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** The head `up` levels above where this person sits; empty when the chart runs out. */
-  private async headAbove(userId: string, up: number, companyId: string): Promise<string[]> {
+  private async headAbove(
+    userId: string,
+    up: number,
+    companyId: string,
+  ): Promise<string[]> {
     const membership = await this.prisma.userCompany.findFirst({
       where: { userId, companyId },
       select: { orgUnitId: true },
@@ -457,7 +464,26 @@ export class SlaMonitorService implements OnModuleInit, OnModuleDestroy {
 
   /** Approaching the deadline — a nudge to whoever holds the work, before it is a breach. */
   private async warnNearDue(at: Date): Promise<number> {
-    const horizon = new Date(at.getTime() + 4 * 3_600_000);
+    const custom = await this.prisma.requestType.findMany({
+      where: { slaWarnHours: { not: null } },
+      distinct: ['slaWarnHours'],
+      select: { slaWarnHours: true },
+    });
+
+    // One pass per distinct lead time; null is every type left on the default.
+    let total = await this.warnWithin(at, null);
+    for (const { slaWarnHours } of custom) {
+      total += await this.warnWithin(at, slaWarnHours);
+    }
+    return total;
+  }
+
+  private async warnWithin(
+    at: Date,
+    warnHours: number | null,
+  ): Promise<number> {
+    const hours = warnHours ?? DEFAULT_WARN_HOURS;
+    const horizon = new Date(at.getTime() + hours * 3_600_000);
     let total = 0;
 
     for (;;) {
@@ -466,6 +492,7 @@ export class SlaMonitorService implements OnModuleInit, OnModuleDestroy {
           state: 'running',
           dueAt: { gte: at, lt: horizon },
           warnedAt: null,
+          request: { requestType: { slaWarnHours: warnHours } },
         },
         include: { request: true },
         take: SWEEP_BATCH,

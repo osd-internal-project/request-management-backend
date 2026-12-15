@@ -1,7 +1,12 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NotificationsService } from './notifications.service';
-import { LoggingEmailTransport } from './notification-transport';
+import {
+  LoggingEmailTransport,
+  NotificationTransport,
+  SmtpEmailTransport,
+  type SmtpSettings,
+} from './notification-transport';
 import { NotificationRulesService } from './notification-rules.service';
 import { MockTeamsClient } from './teams/mock-teams.client';
 import {
@@ -15,7 +20,22 @@ import { TeamsDeliveryService } from './teams/teams-delivery.service';
 @Module({
   providers: [
     NotificationsService,
-    LoggingEmailTransport,
+    {
+      // No SMTP_HOST = the logging stand-in; a host with half a config fails at boot.
+      provide: NotificationTransport,
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => {
+        const smtp = config.get<SmtpSettings>('notifications.smtp');
+        if (!smtp?.host) return new LoggingEmailTransport();
+        const missing = SmtpEmailTransport.missingSettings(smtp);
+        if (missing.length) {
+          throw new Error(
+            `ตั้ง SMTP_HOST แล้วแต่ยังไม่ได้ตั้ง ${missing.join(', ')}`,
+          );
+        }
+        return SmtpEmailTransport.fromSettings(smtp);
+      },
+    },
     NotificationRulesService,
     MockTeamsClient,
     BotFrameworkTeamsClient,
