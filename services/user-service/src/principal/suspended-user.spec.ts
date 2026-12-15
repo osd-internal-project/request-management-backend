@@ -104,7 +104,7 @@ describe('identity.relinked — a username match that takes a row is on the reco
       {
         upsertFromClaims: jest
           .fn()
-          .mockResolvedValue({ user, relinkedFrom: 'kc-old' }),
+          .mockResolvedValue({ user, relinkedFrom: 'kc-old', matchedBy: 'email' }),
       } as never,
       { companiesForUser: jest.fn().mockResolvedValue([]) } as never,
       { systemPermissionsOf: jest.fn().mockResolvedValue([]) } as never,
@@ -123,7 +123,7 @@ describe('identity.relinked — a username match that takes a row is on the reco
         eventType: 'identity.relinked',
         resourceId: 'u-1',
         before: { keycloakId: 'kc-old' },
-        after: { keycloakId: 'kc-new' },
+        after: { keycloakId: 'kc-new', matchedBy: 'email' },
       }),
     );
   });
