@@ -206,3 +206,24 @@ describe('date-time and boolean labels', () => {
     expect(at.trueLabel).toBeUndefined();
   });
 });
+
+describe('the width an admin set for a field', () => {
+  const [wide, narrow, unset, junk] = toFormFields({
+    properties: {
+      wide: { type: 'string', 'x-order': 1, 'x-width': 'full' },
+      narrow: { type: 'number', 'x-order': 2, 'x-width': 'third' },
+      unset: { type: 'string', 'x-order': 3 },
+      junk: { type: 'string', 'x-order': 4, 'x-width': 'quarter' },
+    },
+  });
+
+  it('is carried as `width`', () => {
+    expect(wide.width).toBe('full');
+    expect(narrow.width).toBe('third');
+  });
+
+  it('is absent when unset or unknown, so the caller falls back to its default', () => {
+    expect('width' in unset).toBe(false);
+    expect('width' in junk).toBe(false);
+  });
+});

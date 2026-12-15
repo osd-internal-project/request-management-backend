@@ -424,6 +424,13 @@ export class CreateRequestTypeDto {
   @MaxLength(255)
   name!: string;
 
+  /** What the type is for, shown to whoever picks or opens it. Plain text. */
+  @ApiPropertyOptional({ nullable: true, maxLength: 500 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  description?: string | null;
+
   @ApiPropertyOptional({ description: 'Team that receives this type.' })
   @IsOptional()
   @IsString()
@@ -504,13 +511,6 @@ export class CreateRequestTypeDto {
   @IsEnum(SlaStart)
   sla_starts_at?: SlaStart;
 
-  @ApiPropertyOptional({
-    description:
-      'Companies this type is enabled for. Defaults to the active one.',
-    isArray: true,
-  })
-  @IsOptional()
-  @IsArray()
   /** Hours before the deadline the holder is warned, by the wall clock. null = the default (4). */
   @ApiPropertyOptional({ example: 8, nullable: true, minimum: 1, maximum: 168 })
   @IsOptional()
@@ -519,6 +519,13 @@ export class CreateRequestTypeDto {
   @Max(168)
   sla_warn_hours?: number | null;
 
+  @ApiPropertyOptional({
+    description:
+      'Companies this type is enabled for. Defaults to the active one.',
+    isArray: true,
+  })
+  @IsOptional()
+  @IsArray()
   @IsString({ each: true })
   company_ids?: string[];
 
@@ -556,6 +563,13 @@ export class UpdateRequestTypeDto {
   @IsNotEmpty()
   @MaxLength(255)
   name?: string;
+
+  /** Absent leaves it alone; null or blank clears it. */
+  @ApiPropertyOptional({ nullable: true, maxLength: 500 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  description?: string | null;
 
   /**
    * `null` clears the type's ทีมผู้รับ — a type may legitimately have none.
@@ -636,6 +650,14 @@ export class UpdateRequestTypeDto {
   @IsEnum(SlaStart)
   sla_starts_at?: SlaStart;
 
+  /** Hours before the deadline the holder is warned, by the wall clock. null = the default (4). */
+  @ApiPropertyOptional({ example: 8, nullable: true, minimum: 1, maximum: 168 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(168)
+  sla_warn_hours?: number | null;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsBoolean()
@@ -650,14 +672,6 @@ export class UpdateRequestTypeDto {
    */
   @ApiPropertyOptional({ default: false })
   @IsOptional()
-  /** Hours before the deadline the holder is warned, by the wall clock. null = the default (4). */
-  @ApiPropertyOptional({ example: 8, nullable: true, minimum: 1, maximum: 168 })
-  @IsOptional()
-  @IsInt()
-  @Min(1)
-  @Max(168)
-  sla_warn_hours?: number | null;
-
   @IsBoolean()
   ref_required?: boolean;
 

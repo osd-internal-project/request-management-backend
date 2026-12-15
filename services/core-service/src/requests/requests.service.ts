@@ -323,6 +323,7 @@ export class RequestsService {
         data: {
           code: dto.code,
           name: dto.name,
+          description: dto.description?.trim() || null,
           receiverOrgUnitId: dto.receiver_org_unit_id ?? null,
           receiverUserId: dto.receiver_user_id ?? null,
           formSchema: dto.form_schema as Prisma.InputJsonValue,
@@ -338,8 +339,8 @@ export class RequestsService {
           slaHours: dto.sla_hours ?? null,
           slaCoverage: dto.sla_coverage ?? 'H24X7',
           slaStartsAt: dto.sla_starts_at ?? 'RECEIVE',
-          refRequired: dto.ref_required ?? false,
           slaWarnHours: dto.sla_warn_hours ?? null,
+          refRequired: dto.ref_required ?? false,
           active: dto.active ?? false,
           createdBy: actor.userId,
           updatedBy: actor.userId,
@@ -448,6 +449,9 @@ export class RequestsService {
         where: { code },
         data: {
           ...(dto.name !== undefined ? { name: dto.name } : {}),
+          ...(dto.description !== undefined
+            ? { description: dto.description?.trim() || null }
+            : {}),
           ...(dto.receiver_org_unit_id !== undefined
             ? { receiverOrgUnitId: dto.receiver_org_unit_id }
             : {}),
@@ -492,13 +496,13 @@ export class RequestsService {
           ...(dto.sla_starts_at !== undefined
             ? { slaStartsAt: dto.sla_starts_at }
             : {}),
+          ...(dto.sla_warn_hours !== undefined
+            ? { slaWarnHours: dto.sla_warn_hours }
+            : {}),
           ...(dto.sla_coverage !== undefined
             ? { slaCoverage: dto.sla_coverage }
             : {}),
           ...(dto.ref_required !== undefined
-          ...(dto.sla_warn_hours !== undefined
-            ? { slaWarnHours: dto.sla_warn_hours }
-            : {}),
             ? { refRequired: dto.ref_required }
             : {}),
           ...(dto.active !== undefined ? { active: dto.active } : {}),
@@ -567,28 +571,30 @@ export class RequestsService {
           resourceId: updated.id,
           before: {
             name: before.name,
+            description: before.description,
             active: before.active,
             slaHours: before.slaHours,
             slaStartsAt: before.slaStartsAt,
+            slaWarnHours: before.slaWarnHours,
             formSchema: before.formSchema as Prisma.InputJsonValue,
             subRequestTypes: before.subRequestTypes as Prisma.InputJsonValue,
             ...(dto.severity_targets !== undefined
               ? { severityTargets: severityBefore as Prisma.InputJsonValue }
               : {}),
-            slaWarnHours: before.slaWarnHours,
           },
           after: {
             name: updated.name,
+            description: updated.description,
             active: updated.active,
             slaHours: updated.slaHours,
             slaStartsAt: updated.slaStartsAt,
+            slaWarnHours: updated.slaWarnHours,
             formSchema: updated.formSchema as Prisma.InputJsonValue,
             subRequestTypes: updated.subRequestTypes as Prisma.InputJsonValue,
             ...(dto.severity_targets !== undefined
               ? {
                   severityTargets: readSeverityTargets(
                     dto.severity_targets,
-            slaWarnHours: updated.slaWarnHours,
                   ) as unknown as Prisma.InputJsonValue,
                 }
               : {}),
@@ -1715,18 +1721,18 @@ export class RequestsService {
    * ticket recorded as somebody's while sitting in someone else's hands.
    */
   async receive(id: string, actor: Principal) {
-    const before = await this.require(id, actor);
-
-    if (before.receiverUserId !== actor.userId) {
-      throw new AppError(
-        'FORBIDDEN',
-        'รับเรื่องได้เฉพาะผู้ที่ถูกระบุเป็นผู้รับเรื่อง',
     return this.announcingHandOver(id, actor, 'receive', () =>
       this.receiveAction(id, actor),
     );
   }
 
   private async receiveAction(id: string, actor: Principal) {
+    const before = await this.require(id, actor);
+
+    if (before.receiverUserId !== actor.userId) {
+      throw new AppError(
+        'FORBIDDEN',
+        'รับเรื่องได้เฉพาะผู้ที่ถูกระบุเป็นผู้รับเรื่อง',
       );
     }
     await this.runGuards('receive', before);
@@ -1798,12 +1804,6 @@ export class RequestsService {
    * changed hands at all.
    */
   async assign(id: string, dto: AssignRequestDto, actor: Principal) {
-    const before = await this.require(id, actor);
-
-    // Handing work on is the prerogative of whoever is holding it.
-    this.assertMayAct(before, actor, 'assign', 'มอบหมายงาน');
-
-    if (!OPEN_STATUSES.includes(before.status)) {
     return this.announcingHandOver(id, actor, 'assign', () =>
       this.assignAction(id, dto, actor),
     );
@@ -1814,6 +1814,12 @@ export class RequestsService {
     dto: AssignRequestDto,
     actor: Principal,
   ) {
+    const before = await this.require(id, actor);
+
+    // Handing work on is the prerogative of whoever is holding it.
+    this.assertMayAct(before, actor, 'assign', 'มอบหมายงาน');
+
+    if (!OPEN_STATUSES.includes(before.status)) {
       throw new AppError('REQ_STATE_INVALID', 'มอบหมายงานที่ปิดไปแล้วไม่ได้', [
         { field: 'status', reason: before.status },
       ]);
@@ -2015,12 +2021,6 @@ export class RequestsService {
     authorization: string,
     dto: CompleteRequestDto = {},
   ) {
-    const before = await this.require(id, actor);
-
-    // The work is finished by whoever did it. An approver signs it off later;
-    // a bystander does neither.
-    this.assertMayAct(before, actor, 'complete', 'แจ้งงานเสร็จ');
-  ) {
     return this.announcingHandOver(id, actor, 'complete', () =>
       this.completeAction(id, actor, authorization, dto),
     );
@@ -2031,6 +2031,12 @@ export class RequestsService {
     actor: Principal,
     authorization: string,
     dto: CompleteRequestDto,
+  ) {
+    const before = await this.require(id, actor);
+
+    // The work is finished by whoever did it. An approver signs it off later;
+    // a bystander does neither.
+    this.assertMayAct(before, actor, 'complete', 'แจ้งงานเสร็จ');
     assertNotFlowV2(before);
     await this.runGuards('complete', before);
 
@@ -2412,12 +2418,6 @@ export class RequestsService {
     id: string,
     actor: Principal,
     authorization: string,
-    /**
-     * `forRequester` — a machine submitting on the named requester's behalf
-     * (the integration and customer-channel paths, which create the draft
-    id: string,
-    actor: Principal,
-    authorization: string,
     options: Parameters<RequestsService['submitAction']>[3] = {},
   ) {
     return this.announcingHandOver(id, actor, 'submit', () =>
@@ -2427,6 +2427,12 @@ export class RequestsService {
 
   /** Public only so `submit` can name its options type; call `submit`. */
   async submitAction(
+    id: string,
+    actor: Principal,
+    authorization: string,
+    /**
+     * `forRequester` — a machine submitting on the named requester's behalf
+     * (the integration and customer-channel paths, which create the draft
      * themselves just before). Only the owner check is skipped; every rule of
      * the submit still applies. Before this existed the integration path
      * failed here every time: a service account is never the requester.
@@ -2632,6 +2638,7 @@ export class RequestsService {
     return {
       code: before.requestType.code,
       name: before.requestType.name,
+      description: before.requestType.description,
       formSchema: before.requestType.formSchema,
       // The receiver's form is snapshotted for the same reason as the
       // requester's: a type edited mid-flight must not change what
@@ -2654,13 +2661,6 @@ export class RequestsService {
 
   /** REQ-04: bounced back to the requester, with a countable reason. */
   async returnToRequester(id: string, dto: ReturnRequestDto, actor: Principal) {
-    const before = await this.require(id, actor);
-
-    /*
-      Added 3 ก.ย. 2569, and it is a **narrowing**: until now this endpoint
-      checked only `request.return` and that the request was in the caller's
-      company, so any holder of that permission could send back anybody's
-      ticket. Every neighbouring verb — receive, hold, complete, cancel — has
     return this.announcingHandOver(
       id,
       actor,
@@ -2675,6 +2675,13 @@ export class RequestsService {
     dto: ReturnRequestDto,
     actor: Principal,
   ) {
+    const before = await this.require(id, actor);
+
+    /*
+      Added 3 ก.ย. 2569, and it is a **narrowing**: until now this endpoint
+      checked only `request.return` and that the request was in the caller's
+      company, so any holder of that permission could send back anybody's
+      ticket. Every neighbouring verb — receive, hold, complete, cancel — has
       always asked who you are to this request; this one was missed.
 
       Found while giving the external API a list of actions it may offer: the
@@ -2813,13 +2820,6 @@ export class RequestsService {
     if (before.status === 'pending_approval') {
       await this.notifications.approvalWithdrawn(id, before.companyId);
     }
-
-    // §11.8 — after the commit, so a subscriber reads the state it was told of.
-    await this.domainEvents.emit({
-      name: DOMAIN_EVENTS.requestCancelled,
-      payload: {
-        company_id: before.companyId,
-        request_id: id,
     // A draft was never in anyone else's hands.
     if (before.status !== 'draft') {
       await this.notifications.requestCancelled(
@@ -2837,6 +2837,13 @@ export class RequestsService {
         dto.reason ?? null,
       );
     }
+
+    // §11.8 — after the commit, so a subscriber reads the state it was told of.
+    await this.domainEvents.emit({
+      name: DOMAIN_EVENTS.requestCancelled,
+      payload: {
+        company_id: before.companyId,
+        request_id: id,
         request_no: before.requestNo,
         type_code: before.typeCode,
         requester_id: before.requesterId,
@@ -2858,13 +2865,6 @@ export class RequestsService {
     actor: Principal,
     authorization: string,
   ) {
-    const before = await this.require(id, actor);
-
-    const flowV2 = await this.flowV2Of(before);
-    if (flowV2) return this.advanceV2(before, flowV2, dto.to_step, actor);
-
-    this.assertMayAct(before, actor, 'advance', 'ไปขั้นถัดไป');
-  ) {
     return this.announcingHandOver(id, actor, 'advance', () =>
       this.advanceAction(id, dto, actor, authorization),
     );
@@ -2875,6 +2875,13 @@ export class RequestsService {
     dto: AdvanceRequestDto,
     actor: Principal,
     authorization: string,
+  ) {
+    const before = await this.require(id, actor);
+
+    const flowV2 = await this.flowV2Of(before);
+    if (flowV2) return this.advanceV2(before, flowV2, dto.to_step, actor);
+
+    this.assertMayAct(before, actor, 'advance', 'ไปขั้นถัดไป');
 
     if (before.status !== 'in_progress' || !before.flowVersionId) {
       throw new AppError(
@@ -4063,13 +4070,6 @@ export class RequestsService {
     );
   }
 
-  private async require(
-    id: string,
-    actor: Principal,
-  ): Promise<RequestWithType> {
-    const found = await this.requests.findWithType(id);
-
-    if (!found || found.companyId !== actor.activeCompanyId) {
   /**
    * Runs an action, then tells whoever the work passed to (never the actor).
    * A failed notice is logged: the action itself has already committed.
@@ -4102,6 +4102,13 @@ export class RequestsService {
     return result;
   }
 
+  private async require(
+    id: string,
+    actor: Principal,
+  ): Promise<RequestWithType> {
+    const found = await this.requests.findWithType(id);
+
+    if (!found || found.companyId !== actor.activeCompanyId) {
       throw new AppError('NOT_FOUND', 'ไม่พบคำขอที่ระบุ');
     }
 

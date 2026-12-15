@@ -758,6 +758,26 @@ describe('REQ-01 — choices, formats and boolean labels an admin saves', () => 
       reasonsOf({ ok: { type: 'boolean', 'x-true-label': true } })[0],
     ).toContain('x-true-label');
   });
+
+  it('accepts the three widths and a field with none', () => {
+    expect(
+      reasonsOf({
+        a: { type: 'string', 'x-width': 'third' },
+        b: { type: 'string', 'x-width': 'half' },
+        c: { type: 'string', 'x-width': 'full' },
+        d: { type: 'string' },
+      }),
+    ).toEqual([]);
+  });
+
+  it('refuses a width the form grid does not know', () => {
+    expect(reasonsOf({ a: { type: 'string', 'x-width': 'quarter' } })).toEqual([
+      'x-width ต้องเป็น third / half / full',
+    ]);
+    expect(reasonsOf({ a: { type: 'string', 'x-width': 2 } })).toEqual([
+      'x-width ต้องเป็น third / half / full',
+    ]);
+  });
 });
 
 describe('REQ-03 optional documents', () => {
