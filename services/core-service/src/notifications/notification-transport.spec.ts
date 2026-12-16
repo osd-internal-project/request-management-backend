@@ -1,6 +1,8 @@
 import { createTransport } from 'nodemailer';
 import { NotificationsService } from './notifications.service';
 import {
+  DEFAULT_SMTP_HELO,
+  DEFAULT_SMTP_TLS_SERVERNAME,
   LoggingEmailTransport,
   SmtpEmailTransport,
 } from './notification-transport';
@@ -35,6 +37,63 @@ describe('SUP-03 SmtpEmailTransport', () => {
     await expect(
       transport.send({ to: 'a@example.com', subject: 's', body: 'b' }),
     ).rejects.toThrow('550 mailbox unavailable');
+  });
+
+  /** What `fromSettings` handed nodemailer. */
+  function optionsOf(transport: SmtpEmailTransport) {
+    const transporter = Reflect.get(transport, 'transporter') as {
+      options: Record<string, unknown>;
+    };
+    return transporter.options;
+  }
+
+  it('a host given as an IP: the certificate is checked against SMTP_TLS_SERVERNAME, and EHLO says SMTP_HELO', () => {
+    const transport = SmtpEmailTransport.fromSettings({
+      host: '203.0.113.10',
+      port: 25,
+      secure: false,
+      from: 'f@x.co',
+      tlsServername: 'relay.example.com',
+      helo: 'example.com',
+    });
+
+    expect(optionsOf(transport)).toMatchObject({
+      host: '203.0.113.10',
+      tls: { servername: 'relay.example.com' },
+      name: 'example.com',
+    });
+  });
+
+  it('a host given as an IP with neither set (an empty value is unset): OSD’s defaults apply', () => {
+    const options = optionsOf(
+      SmtpEmailTransport.fromSettings({
+        host: '203.0.113.10',
+        port: 25,
+        secure: false,
+        from: 'f@x.co',
+        tlsServername: '',
+        helo: '',
+      }),
+    );
+
+    expect(options).toMatchObject({
+      tls: { servername: DEFAULT_SMTP_TLS_SERVERNAME },
+      name: DEFAULT_SMTP_HELO,
+    });
+  });
+
+  it('a host given by name is verified as itself: no certificate name is forced on it', () => {
+    const options = optionsOf(
+      SmtpEmailTransport.fromSettings({
+        host: 'smtp.example.com',
+        port: 587,
+        secure: false,
+        from: 'f@x.co',
+      }),
+    );
+
+    expect(options).not.toHaveProperty('tls');
+    expect(options).toMatchObject({ name: DEFAULT_SMTP_HELO });
   });
 
   it.each([

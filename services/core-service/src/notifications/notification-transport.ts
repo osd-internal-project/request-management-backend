@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { Injectable, Logger } from '@nestjs/common';
 import { createTransport, type Transporter } from 'nodemailer';
 
@@ -28,7 +29,20 @@ export interface SmtpSettings {
   readonly user?: string;
   readonly pass?: string;
   readonly from?: string;
+  /** The name on the server's certificate, for a `host` that is an IP (SMTP_TLS_SERVERNAME). */
+  readonly tlsServername?: string;
+  /** The name given in EHLO/HELO (SMTP_HELO). */
+  readonly helo?: string;
 }
+
+/**
+ * OSD's mail relay is an IP in front of Microsoft 365, so the certificate it
+ * shows is Microsoft's. Used when SMTP_HOST is an IP and SMTP_TLS_SERVERNAME is unset.
+ */
+export const DEFAULT_SMTP_TLS_SERVERNAME =
+  'osd-co-th.mail.protection.outlook.com';
+/** Used when SMTP_HELO is unset. */
+export const DEFAULT_SMTP_HELO = 'osd.co.th';
 
 /** Real delivery through the company mail server (SMTP_* env). Rejects when the server does. */
 export class SmtpEmailTransport extends NotificationTransport {
@@ -54,6 +68,11 @@ export class SmtpEmailTransport extends NotificationTransport {
   }
 
   static fromSettings(settings: SmtpSettings): SmtpEmailTransport {
+    // A relay reached by IP shows a certificate for its real name: verify that
+    // name, not the IP. A host given by name is verified as itself.
+    const servername =
+      settings.tlsServername ||
+      (isIP(settings.host ?? '') ? DEFAULT_SMTP_TLS_SERVERNAME : undefined);
     return new SmtpEmailTransport(
       settings.from ?? '',
       createTransport({
@@ -63,6 +82,8 @@ export class SmtpEmailTransport extends NotificationTransport {
         ...(settings.user
           ? { auth: { user: settings.user, pass: settings.pass } }
           : {}),
+        ...(servername ? { tls: { servername } } : {}),
+        name: settings.helo || DEFAULT_SMTP_HELO,
         // A send runs inside the action that raised it: a dead server must not hang it.
         connectionTimeout: 10_000,
         greetingTimeout: 10_000,
