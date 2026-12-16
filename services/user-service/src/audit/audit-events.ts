@@ -31,6 +31,8 @@ export const AuditEvent = {
   /** Which groups this group may see — SCOPE-01's replacement. */
   ORG_UNIT_SCOPES_REPLACED: 'org.unit.scopes.replaced',
   ORG_USER_ASSIGNED: 'org.user.assigned',
+  /** โปรไฟล์ของฉัน — a person changed their own contact numbers. */
+  USER_PROFILE_UPDATED: 'user.profile.updated',
 
   // SCOPE-01 / SCOPE-04 / SCOPE-05
   SENSITIVE_FIELD_RULE_UPDATED: 'scope.sensitive_field_rule.updated',
