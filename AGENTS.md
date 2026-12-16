@@ -398,6 +398,8 @@ Quickest check that the database is genuinely wired up:
 health endpoint is static and will say `ok` either way. That distinction is how
 the Prisma failure went unnoticed.
 
+**A new env var is done only when every deploy path delivers it.** Adding `process.env.X` means, in the same piece of work: the chart's `configmap:`/`secrets:` and the `set_secrets` list in `deploy-<service>.yml` on `deploy-osd-internal-prod` / `deploy-osd-uat` (a GitHub secret nobody lists never reaches the pod), and `.env.labs.example` for labs. `SMTP_*` shipped in code only and prd reported "email not configured" with all four secrets set (2026-12-16).
+
 ## Adding an endpoint
 
 1. Declare its permission with `@Permissions('module.action')`. If the
