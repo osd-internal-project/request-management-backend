@@ -30,6 +30,7 @@ import {
   CreateDelegationDto,
   DecideDto,
   PreviewChainDto,
+  PreviewFlowChainDto,
   PublishMatrixDto,
   RetireMatrixDto,
 } from './dto/approval.dto';
@@ -77,6 +78,21 @@ export class ApprovalsController {
     @Headers('authorization') authorization: string,
   ) {
     return this.approvals.previewChain(dto, principal, authorization);
+  }
+
+  /**
+   * APV-02 for a type on a v2 flow, whose approval ladders sit on the flow's
+   * steps and in no matrix `preview` could be asked about. A type without a
+   * v2 flow answers `flow_v2: false` and the caller falls back to `preview`.
+   */
+  @Post('preview/flow')
+  @Permissions('request.create')
+  @HttpCode(HttpStatus.OK)
+  previewFlow(
+    @Body() dto: PreviewFlowChainDto,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.approvals.previewFlowChain(dto, principal);
   }
 
   // Declared before ':caseId' so the literal path is not swallowed by the
