@@ -577,6 +577,7 @@ model User {
   ownedCustomers          Customer[]               @relation("CustomerAccountOwner")
   careConversations       CareConversation[]       @relation("CareAgent")
   lineAccounts            UserLineAccount[]
+  avatar                  UserAvatar?
 
   @@index([orgUnitId])
   @@index([supervisorUserId])
@@ -9846,6 +9847,22 @@ model UserLineAccount {
   @@unique([userId, companyId])
   @@unique([companyId, lineUserId])
   @@map("user_line_accounts")
+}
+
+/// A person's profile picture. One per person, shared by every company they
+/// work in (unlike LINE, which is per company). A new upload replaces the
+/// stored object; removing deletes the row and the audit log keeps the event.
+model UserAvatar {
+  userId     String   @id
+  storageKey String
+  mimeType   String
+  sizeBytes  Int
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_avatars")
 }
 
 // ---------------------------------------------------------------------------
