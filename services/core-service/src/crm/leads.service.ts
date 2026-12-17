@@ -16,6 +16,7 @@ import { DomainEventsService } from '../events/domain-events.service';
 import type { LeadEventPayload } from '../events/event-catalog';
 import { RunNumberClient } from '../run-number/run-number.client';
 import { LeadStatusService } from './lead-status.service';
+import { leadSourcesOf, type LeadSourceOption } from './lead-sources';
 import { LeadActivityRepository, LeadRepository } from './sales.repositories';
 import { contactsOf, type LeadContactRow } from './lead-contact-rules';
 import { CampaignsService } from './campaigns.service';
@@ -207,6 +208,16 @@ export class LeadsService {
     private readonly events: DomainEventsService,
     private readonly runNumbers: RunNumberClient,
   ) {}
+
+  /** ตัวเลือก "แหล่งที่มา" ของบริษัท (ตั้งค่า CRM) — ยังไม่เคยตั้ง = ชุดตั้งต้น. */
+  async listSources(actor: Principal): Promise<LeadSourceOption[]> {
+    const config = await this.configs.findFirst({
+      where: { companyId: actor.activeCompanyId },
+      select: { leadSources: true },
+    });
+
+    return leadSourcesOf(config?.leadSources);
+  }
 
   async list(actor: Principal, query: ListLeadsQueryDto) {
     const { skip, take } = toSkipTake(query);
