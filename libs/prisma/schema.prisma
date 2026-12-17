@@ -2731,6 +2731,11 @@ model CrmCompanyConfig {
   /// `[]` = ยังไม่เคยตั้ง → ใช้ชุดตั้งต้น (`DEFAULT_LEAD_SOURCES`).
   leadSources Json @default("[]")
 
+  /// ตัวเลือก Product Group / Sub Product ของ Lead
+  /// `[{name, active, solution, subProducts: [{name, active}]}]` — แก้จากหน้า
+  /// ตั้งค่า Product Group. `[]` = ชุดตั้งต้น (`DEFAULT_LEAD_PRODUCT_GROUPS`).
+  leadProductGroups Json @default("[]")
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   updatedBy String?

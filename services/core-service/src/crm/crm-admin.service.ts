@@ -27,6 +27,10 @@ import { KycProductRuleRepository } from './kyc-product.repository';
 import { ProductCatalogService } from './product-catalog.service';
 import { CustomerApprovalService } from './customer-approval.service';
 import { cleanMinMargins, WORK_TYPES } from './quotation-math';
+import {
+  cleanLeadProductGroups,
+  leadProductGroupsOf,
+} from './lead-product-groups';
 import { cleanLeadSources, leadSourcesOf } from './lead-sources';
 import {
   cleanDocumentsSetting,
@@ -203,6 +207,7 @@ export class CrmAdminService {
       ...saved,
       deliveryDocuments: documentsByType(saved.deliveryDocuments),
       leadSources: leadSourcesOf(saved.leadSources),
+      leadProductGroups: leadProductGroupsOf(saved.leadProductGroups),
     };
 
     // Defaults are visible before the first save, so the admin screen never
@@ -285,6 +290,7 @@ export class CrmAdminService {
         discoveryRequired: false,
         healthNoContactDays: 60,
         leadSources: leadSourcesOf([]),
+        leadProductGroups: leadProductGroupsOf([]),
         ...EMPTY_LETTERHEAD,
       }
     );
@@ -399,6 +405,13 @@ export class CrmAdminService {
         : (cleanLeadSources(
             dto.lead_sources,
           ) as unknown as Prisma.InputJsonValue);
+    // Product Group / Sub Product ของ Lead — the whole list, checked the same way.
+    const leadProductGroups =
+      dto.product_groups === undefined
+        ? undefined
+        : (cleanLeadProductGroups(
+            dto.product_groups,
+          ) as unknown as Prisma.InputJsonValue);
     const approvalTypes =
       dto.customer_approval_types === undefined
         ? undefined
@@ -491,6 +504,7 @@ export class CrmAdminService {
               discoveryRequired: dto.discovery_required ?? false,
               healthNoContactDays: dto.health_no_contact_days ?? 60,
               leadSources: leadSources ?? [],
+              leadProductGroups: leadProductGroups ?? [],
               ...letterheadColumns(dto),
               updatedBy: actor.userId,
             },
@@ -628,6 +642,7 @@ export class CrmAdminService {
               discoveryRequired: dto.discovery_required,
               healthNoContactDays: dto.health_no_contact_days,
               leadSources,
+              leadProductGroups,
               ...letterheadColumns(dto),
               updatedBy: actor.userId,
             },
