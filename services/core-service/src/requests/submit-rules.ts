@@ -455,19 +455,47 @@ function asDoc(value: unknown): RequiredDoc | null {
  *
  * Accepting an arbitrary code would defeat the purpose — the list exists so
  * bounce causes can be counted, and a free-form code is a category of one.
+ *
+ * A type that declares no list (17 ธ.ค. 2569) may still be returned: the code
+ * is then not asked for, and the remark carries the reason instead. Until then
+ * such a type could not be returned at all — the dialog showed an empty picker
+ * and the server refused every code — which left the receiver no way to send
+ * an incomplete request back.
+ *
+ * Returns the code to record, or `null` when the type has no list.
  */
 export function assertKnownReturnReason(
   returnReasonCodes: unknown,
-  code: string,
-): void {
+  code: string | undefined | null,
+  note?: string | null,
+): string | null {
   const known = Array.isArray(returnReasonCodes)
     ? (returnReasonCodes as unknown[])
         .map(asDoc)
         .filter((reason): reason is RequiredDoc => reason !== null)
         .map((reason) => reason.code)
     : [];
+  const given = code?.trim() ? code.trim() : null;
 
-  if (known.includes(code)) return;
+  if (!known.length) {
+    if (given) {
+      throw new AppError('VALIDATION_FAILED', 'เหตุผลการตีกลับไม่ถูกต้อง', [
+        {
+          field: 'reason_code',
+          reason: 'ประเภทคำขอนี้ไม่ได้ตั้งเหตุผลตีกลับ — ไม่ต้องส่ง reason_code',
+        },
+      ]);
+    }
+    // No code to count, so the remark is the only "why" the requester gets.
+    if (!note?.trim()) {
+      throw new AppError('VALIDATION_FAILED', 'ต้องระบุเหตุผลการตีกลับ', [
+        { field: 'note', reason: 'required' },
+      ]);
+    }
+    return null;
+  }
+
+  if (given && known.includes(given)) return given;
 
   throw new AppError('VALIDATION_FAILED', 'เหตุผลการตีกลับไม่ถูกต้อง', [
     { field: 'reason_code', reason: `ต้องเป็นหนึ่งใน: ${known.join(', ')}` },

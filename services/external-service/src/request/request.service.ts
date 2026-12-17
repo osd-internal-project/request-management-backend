@@ -436,7 +436,8 @@ export class RequestApiService {
         return this.requests.returnToRequester(
           id,
           {
-            reason_code: required(dto.reason_code, 'reason_code'),
+            // Required only when the type declares a list — core decides.
+            reason_code: dto.reason_code,
             note: dto.note,
           },
           actor,
