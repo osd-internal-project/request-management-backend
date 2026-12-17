@@ -9,6 +9,8 @@
  *
  * เลขที่เอกสาร, วันที่ขอ and ผู้ขอ are on the screen but not here: they are
  * `requestNo`, `submittedAt` and `requesterId`, issued by the system at submit.
+ * แผนก and Cost Center (header and per line) were dropped on 17 Dec 2026 at the
+ * user's request: the form asks for neither.
  * Repeating them in the form would let a caller send a document number that
  * disagrees with the one the counter hands out.
  *
@@ -20,8 +22,6 @@
 export const FI05_FORM_SCHEMA = {
   type: 'object',
   required: [
-    'requester_department',
-    'cost_center',
     'payee',
     'needed_by',
     'clear_by',
@@ -29,18 +29,6 @@ export const FI05_FORM_SCHEMA = {
     'expense_items',
   ],
   properties: {
-    requester_department: {
-      type: 'string',
-      title: 'แผนก',
-      maxLength: 120,
-      'x-order': 10,
-    },
-    cost_center: {
-      type: 'string',
-      title: 'Cost Center',
-      maxLength: 60,
-      'x-order': 20,
-    },
     payee: {
       type: 'string',
       title: 'ผู้รับเงิน',
@@ -102,7 +90,7 @@ export const FI05_FORM_SCHEMA = {
       "รายละเอียดค่าใช้จ่ายโดยประมาณ" — the table that produces the amount.
 
       A table rather than a single `amount` field because the screen totals the
-      rows and the accountant checks each line against its cost centre. The
+      rows and the accountant checks each line. The
       total itself is not stored: it is the sum of `amount`, and a stored copy
       is one edit away from disagreeing with the rows it claims to total.
 
@@ -117,19 +105,13 @@ export const FI05_FORM_SCHEMA = {
       'x-order': 120,
       items: {
         type: 'object',
-        required: ['description', 'cost_center', 'amount'],
+        required: ['description', 'amount'],
         properties: {
           description: {
             type: 'string',
             title: 'รายการค่าใช้จ่าย',
             maxLength: 200,
             'x-order': 10,
-          },
-          cost_center: {
-            type: 'string',
-            title: 'Cost Center',
-            maxLength: 60,
-            'x-order': 20,
           },
           amount: {
             type: 'number',
@@ -215,14 +197,8 @@ export const FI05_RETURN_REASON_CODES = [
 // The money was already spent: every row is a receipt, and accounting pays it back.
 export const FI06_FORM_SCHEMA = {
   type: 'object',
-  required: ['cost_center', 'payee', 'purpose', 'expense_items'],
+  required: ['payee', 'purpose', 'expense_items'],
   properties: {
-    cost_center: {
-      type: 'string',
-      title: 'Cost Center',
-      maxLength: 60,
-      'x-order': 20,
-    },
     payee: {
       type: 'string',
       title: 'ผู้รับเงิน',
@@ -283,12 +259,6 @@ export const FI06_FORM_SCHEMA = {
             title: 'รายการค่าใช้จ่าย',
             maxLength: 200,
             'x-order': 20,
-          },
-          cost_center: {
-            type: 'string',
-            title: 'Cost Center',
-            maxLength: 60,
-            'x-order': 30,
           },
           amount: { type: 'number', title: 'จำนวนเงิน (บาท)', 'x-order': 40 },
           note: {

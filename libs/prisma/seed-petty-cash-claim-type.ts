@@ -2,7 +2,7 @@
  * `FI06` ขอเบิกเงินสดย่อย, and the company's disbursement settings (FI05 → ADVANCE,
  * FI06 → PETTY_CASH). `yarn petty-claim:seed` — idempotent. docs/features/disbursement.md
  */
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import {
   FI06_FORM_SCHEMA as FORM_SCHEMA,
   FI06_RECEIVER_FORM_SCHEMA as RECEIVER_FORM_SCHEMA,
@@ -10,6 +10,7 @@ import {
   PETTY_TYPES,
   preApprovalMatrix,
 } from './petty-cash-types';
+import { withDisbursementBindings } from './disbursement-flows';
 
 const prisma = new PrismaClient();
 
@@ -43,7 +44,7 @@ async function seedPettyCashClaimType(): Promise<void> {
   const data = {
     name: PETTY_TYPES.FI06.name,
     receiverOrgUnitId: receiverUnit?.id ?? null,
-    formSchema: FORM_SCHEMA,
+    formSchema: withDisbursementBindings(FORM_SCHEMA) as Prisma.InputJsonValue,
     receiverFormSchema: RECEIVER_FORM_SCHEMA,
     // Receipts are attached on the request, but the external API cannot attach files.
     requiredDocs: [],
