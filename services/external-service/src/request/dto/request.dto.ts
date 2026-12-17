@@ -315,7 +315,8 @@ export class ExternalActionDto {
   @ApiPropertyOptional({
     description:
       '**`return`** — ต้องเป็นรหัสจาก `return_reason_codes` ของประเภทนั้น ' +
-      'รหัสนอกรายการถูกปฏิเสธ (REQ-04) — รายการมีไว้ให้นับสาเหตุการตีกลับได้',
+      'รหัสนอกรายการถูกปฏิเสธ (REQ-04) — รายการมีไว้ให้นับสาเหตุการตีกลับได้ · ' +
+      'ถ้าประเภทนั้นไม่มี `return_reason_codes` ไม่ต้องส่ง แต่ต้องส่ง `note` แทน',
     example: 'INFO_INCOMPLETE',
   })
   @IsOptional()

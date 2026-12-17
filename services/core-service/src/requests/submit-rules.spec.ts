@@ -187,8 +187,37 @@ describe('REQ-04 return reasons must come from the type list', () => {
     );
   });
 
-  it('refuses anything when the type declares no reasons', () => {
-    expect(() => assertKnownReturnReason([], 'DOC_INCOMPLETE')).toThrow();
+  it('returns the code it accepted', () => {
+    expect(assertKnownReturnReason(REASONS, 'DOC_INCOMPLETE')).toBe(
+      'DOC_INCOMPLETE',
+    );
+  });
+
+  it('asks for a code when the type declares a list', () => {
+    expect(() => assertKnownReturnReason(REASONS, undefined, 'ขาดเอกสาร')).toThrow(
+      expect.objectContaining({ code: 'VALIDATION_FAILED' }),
+    );
+  });
+
+  /**
+   * 17 ธ.ค. 2569: a type without a list can still be returned — the code is
+   * not asked for, and the remark carries the reason.
+   */
+  it('returns without a code when the type declares no reasons', () => {
+    expect(assertKnownReturnReason([], undefined, 'แนบใบเสนอราคาไม่ครบ')).toBeNull();
+    expect(assertKnownReturnReason(undefined, '', 'แนบใบเสนอราคาไม่ครบ')).toBeNull();
+  });
+
+  it('still wants a remark when there is no code to record', () => {
+    expect(() => assertKnownReturnReason([], undefined, '  ')).toThrow(
+      expect.objectContaining({ code: 'VALIDATION_FAILED' }),
+    );
+  });
+
+  it('refuses a code when the type declares no reasons', () => {
+    expect(() =>
+      assertKnownReturnReason([], 'DOC_INCOMPLETE', 'ขาดเอกสาร'),
+    ).toThrow(expect.objectContaining({ code: 'VALIDATION_FAILED' }));
   });
 
   /**

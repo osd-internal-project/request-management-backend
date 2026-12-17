@@ -92,18 +92,34 @@ describe('REQ-04 return names one code, not a list', () => {
     expect(fieldsRejecting(dto)).toEqual([]);
   });
 
-  it('refuses the plural field the screen used to send', () => {
+  /**
+   * 17 ธ.ค. 2569: whether a code is needed depends on the type's list, which
+   * only the service can read. The DTO lets a missing or empty code through and
+   * `assertKnownReturnReason` refuses it when the type declares a list
+   * (submit-rules.spec.ts).
+   */
+  it('leaves a missing code to the service — the plural field is still not a code', () => {
     const dto = plainToInstance(ReturnRequestDto, {
       reason_codes: [],
       note: 'ขาดใบเสนอราคา',
     });
 
-    expect(fieldsRejecting(dto)).toContain('reason_code');
+    expect(fieldsRejecting(dto)).toEqual([]);
+    expect(dto.reason_code).toBeUndefined();
   });
 
-  it('refuses an empty code', () => {
+  it('leaves an empty code to the service', () => {
     const dto = plainToInstance(ReturnRequestDto, {
       reason_code: '',
+      note: 'ขาดใบเสนอราคา',
+    });
+
+    expect(fieldsRejecting(dto)).toEqual([]);
+  });
+
+  it('refuses a code that is not a string', () => {
+    const dto = plainToInstance(ReturnRequestDto, {
+      reason_code: ['DOC_INCOMPLETE'],
       note: 'ขาดใบเสนอราคา',
     });
 
