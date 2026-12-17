@@ -5,4 +5,5 @@ CREATE TYPE "ReceiveMode" AS ENUM ('POOL', 'AUTO');
 
 ALTER TABLE "request_types" ADD COLUMN "receiveMode" "ReceiveMode" NOT NULL DEFAULT 'POOL';
 
- 
+-- ทุกแถวที่มีอยู่ตอนรันไฟล์นี้คือประเภทเดิม: คงให้ระบบเลือกคนเหมือนก่อน
+UPDATE "request_types" SET "receiveMode" = 'AUTO';
