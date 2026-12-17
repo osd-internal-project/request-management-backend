@@ -383,3 +383,67 @@ describe('approval actions follow the configuration, not a hard-coded list', () 
     ]);
   });
 });
+
+describe('a team queue and its head (17 ธ.ค. 2569)', () => {
+  const TEAM = 'unit-team';
+  const queued = request({
+    status: 'submitted',
+    receiverUserId: null,
+    assigneeUserId: null,
+    receiverOrgUnitId: TEAM,
+  });
+  const member = actor('user-member', {
+    memberUnitIds: [TEAM, 'unit-company'],
+  });
+  const teamHead = actor('user-team-head', { ledUnitIds: [TEAM] });
+
+  it('offers รับเรื่อง to every member while nobody is named', () => {
+    expect(names(availableActions(queued, member))).toContain('receive');
+    expect(names(availableActions(queued, teamHead))).toContain('receive');
+  });
+
+  it('offers it to nobody outside the team', () => {
+    expect(names(availableActions(queued, actor(STRANGER)))).not.toContain(
+      'receive',
+    );
+  });
+
+  it('stops offering it to the team once somebody is named', () => {
+    const named = { ...queued, receiverUserId: RECEIVER };
+
+    expect(names(availableActions(named, member))).not.toContain('receive');
+    expect(names(availableActions(named, actor(RECEIVER)))).toContain(
+      'receive',
+    );
+  });
+
+  it('offers transfer to the head of the receiving team and nobody else', () => {
+    expect(names(availableActions(queued, teamHead))).toContain('transfer');
+    expect(names(availableActions(queued, member))).not.toContain('transfer');
+    // Heading the group the request came *from* is not heading the team.
+    expect(names(availableActions(queued, head))).not.toContain('transfer');
+  });
+
+  it('offers transfer while the work is being done, not once it is over', () => {
+    const working = {
+      ...queued,
+      status: 'in_progress' as RequestStatus,
+      receiverUserId: RECEIVER,
+    };
+
+    expect(names(availableActions(working, teamHead))).toContain('transfer');
+    expect(
+      names(availableActions({ ...working, status: 'completed' }, teamHead)),
+    ).not.toContain('transfer');
+  });
+
+  it('is never reached by a scope grant — leading the team is the authority', () => {
+    const granted = actor(STRANGER, {
+      scopedByPermission: {
+        'request.complete': { unitIds: [TEAM], userIds: [] },
+      },
+    });
+
+    expect(hasAuthority('team_lead', queued, granted, false, null)).toBe(false);
+  });
+});

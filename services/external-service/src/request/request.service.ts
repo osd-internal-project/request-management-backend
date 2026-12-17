@@ -401,6 +401,18 @@ export class RequestApiService {
           },
           actor,
         );
+      case 'transfer':
+        return this.requests.transfer(
+          id,
+          {
+            assignee_user_id: required(
+              dto.assignee_user_id,
+              'assignee_user_id',
+            ),
+            note: dto.note,
+          },
+          actor,
+        );
       case 'hold':
         return this.requests.hold(
           id,

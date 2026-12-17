@@ -87,6 +87,10 @@ describe('auto-receive: a request with a receiving team and no receiver', () => 
     ['the requester named someone', draft({ receiverUserId: 'u-named' })],
     ['the type fixes a receiver', draft({ requestType: { receiverUserId: 'u-fixed' } } as never)],
     ['there is no receiving team', draft({ receiverOrgUnitId: null })],
+    [
+      'the type queues for its team (POOL, 17 ธ.ค. 2569)',
+      draft({ requestType: { receiverUserId: null, receiveMode: 'POOL' } } as never),
+    ],
   ])('changes nothing when %s', async (_, request) => {
     const { fill, updates } = serviceWith(['u-a'], {});
 

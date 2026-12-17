@@ -30,6 +30,7 @@ describe('a person placed in several companies', () => {
       ),
       ledUnitIdsOf: jest.fn().mockResolvedValue([]),
       levelUnitIdsOf: jest.fn().mockResolvedValue([]),
+      memberUnitIdsOf: jest.fn().mockResolvedValue([]),
       scopedAccessOf: jest.fn().mockResolvedValue({
         readUnits: [], actUnits: [], readUsers: [], actUsers: [], byPermission: {},
       }),
@@ -67,6 +68,8 @@ describe('a person placed in several companies', () => {
     expect(inDcall.orgUnitId).toBe('rnd-dcall');
     // the level visibility climbs D CALL's chart, not OSD's
     expect(org.levelUnitIdsOf).toHaveBeenLastCalledWith('rnd-dcall', 'dcall', []);
+    // and so does the team queue they are in (17 ธ.ค. 2569)
+    expect(org.memberUnitIdsOf).toHaveBeenLastCalledWith('rnd-dcall', 'dcall');
   });
 
   it('has no unit in a company that has not placed them, yet is not locked out', async () => {
