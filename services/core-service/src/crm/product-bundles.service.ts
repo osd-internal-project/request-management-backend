@@ -6,6 +6,7 @@ import {
   Principal,
   PrismaTransactionService,
 } from '@request-management/share';
+import { splitSubProducts } from './lead-product-groups';
 import { ProductCatalogService } from './product-catalog.service';
 import { ProductBundleRepository } from './product.repositories';
 import { QuotationsService } from './quotations.service';
@@ -245,11 +246,17 @@ export class ProductBundlesService {
     if (listed.length) return { source: 'lead', product, items: listed };
     // how many the customer asked for by email (13 พ.ย. 2569); unknown = one
     const units = told.quantity ?? 1;
+    // a Solution Lead holds several Sub Products in one column (17 ธ.ค. 2569)
+    const subProducts = splitSubProducts(lead?.subProduct);
     const names = [
       ...new Set(
-        [bundleNameOfLead(lead), product, told.product].filter(
-          (name): name is string => !!name,
-        ),
+        [
+          bundleNameOfLead(lead),
+          ...(subProducts.length > 1 && product === lead?.subProduct?.trim()
+            ? subProducts
+            : [product]),
+          told.product,
+        ].filter((name): name is string => !!name),
       ),
     ];
     if (names.length) {
@@ -268,14 +275,16 @@ export class ProductBundlesService {
         }
       }
     }
-    const code = lead?.subProduct?.trim();
     const missed = names.length ? { bundle_not_found: names[0] } : {};
-    return code
+    return subProducts.length
       ? {
           source: 'sub_product',
           product,
           ...missed,
-          items: [{ product_code: code, quantity: units }],
+          items: subProducts.map((code) => ({
+            product_code: code,
+            quantity: units,
+          })),
         }
       : { source: 'none', product, ...missed, items: [] };
   }

@@ -120,6 +120,19 @@ export class LeadsController {
   }
 
   @ApiOperation({
+    summary: 'ตัวเลือก Product Group และ Sub Product ของ Lead',
+    description:
+      'name คือค่าที่ลง product_group / sub_product; ส่งรวมที่ปิดใช้งาน. ' +
+      'กลุ่มที่ solution = true ไม่มี Sub Product ของตัวเอง: Lead เลือกได้หลายรายการ ' +
+      'จากทุกกลุ่ม แล้วลง sub_product คั่นด้วยจุลภาค',
+  })
+  @Get('product-groups')
+  @Permissions('crm.lead.read')
+  listProductGroups(@CurrentPrincipal() principal: Principal) {
+    return this.leads.listProductGroups(principal);
+  }
+
+  @ApiOperation({
     summary: 'ค้นรายชื่อ Lead',
     description:
       'view=mine|all|unassigned — unassigned คือกองกลางที่ยังไม่มีเจ้าของ',

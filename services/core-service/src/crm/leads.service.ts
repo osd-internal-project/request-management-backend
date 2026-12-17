@@ -16,6 +16,10 @@ import { DomainEventsService } from '../events/domain-events.service';
 import type { LeadEventPayload } from '../events/event-catalog';
 import { RunNumberClient } from '../run-number/run-number.client';
 import { LeadStatusService } from './lead-status.service';
+import {
+  leadProductGroupsOf,
+  type LeadProductGroupOption,
+} from './lead-product-groups';
 import { leadSourcesOf, type LeadSourceOption } from './lead-sources';
 import { LeadActivityRepository, LeadRepository } from './sales.repositories';
 import { contactsOf, type LeadContactRow } from './lead-contact-rules';
@@ -217,6 +221,16 @@ export class LeadsService {
     });
 
     return leadSourcesOf(config?.leadSources);
+  }
+
+  /** Product Group / Sub Product ของบริษัท (ตั้งค่า Product Group) — ยังไม่เคยตั้ง = ชุดตั้งต้น. */
+  async listProductGroups(actor: Principal): Promise<LeadProductGroupOption[]> {
+    const config = await this.configs.findFirst({
+      where: { companyId: actor.activeCompanyId },
+      select: { leadProductGroups: true },
+    });
+
+    return leadProductGroupsOf(config?.leadProductGroups);
   }
 
   async list(actor: Principal, query: ListLeadsQueryDto) {
