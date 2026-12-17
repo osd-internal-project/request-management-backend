@@ -42,6 +42,7 @@ import {
   HoldRequestDto,
   ListRequestsQueryDto,
   AssignRequestDto,
+  TransferRequestDto,
   ResumeRequestDto,
   ReturnRequestDto,
   UpdateRequestDto,
@@ -352,6 +353,20 @@ export class RequestsController {
     @CurrentPrincipal() principal: Principal,
   ) {
     return this.requests.assign(id, dto, principal);
+  }
+
+  /**
+   * A head hands the team's request to one of the team (17 ธ.ค. 2569):
+   * as its receiver before anyone has received it, as its assignee after.
+   */
+  @Post('requests/:id/transfer')
+  @Permissions('request.transfer')
+  transfer(
+    @Param('id') id: string,
+    @Body() dto: TransferRequestDto,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.requests.transfer(id, dto, principal);
   }
 
   /**

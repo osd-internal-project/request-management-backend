@@ -1,6 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { PageQueryDto } from '@request-management/share';
-import { RequestSeverity, SlaCoverage, SlaStart } from '@prisma/client';
+import {
+  ReceiveMode,
+  RequestSeverity,
+  SlaCoverage,
+  SlaStart,
+} from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import { MatrixLevelDto } from '../../approvals/dto/approval.dto';
 import { SCOPE_STATUSES, type ScopeStatus } from '../request-flow-v2';
@@ -89,6 +94,13 @@ export class AssignRequestDto {
   @IsString()
   note?: string;
 }
+
+/**
+ * A head hands a team's request to one of the team (17 ธ.ค. 2569). Same body as
+ * `assign` so a caller of both sends one shape; a class of its own so the API
+ * reference names it.
+ */
+export class TransferRequestDto extends AssignRequestDto {}
 
 export class UpdateRequestDto {
   @ApiPropertyOptional({ type: Object })
@@ -278,11 +290,35 @@ export class ListRequestsQueryDto extends PageQueryDto {
    * nothing, because "งานทั้งหมด" is precisely everything the caller may open.
    */
   @ApiPropertyOptional({
-    enum: ['involved', 'created', 'incoming', 'approver', 'awaiting', 'led'],
+    enum: [
+      'involved',
+      'created',
+      'incoming',
+      'approver',
+      'awaiting',
+      'led',
+      'team_pool',
+    ],
   })
   @IsOptional()
-  @IsIn(['involved', 'created', 'incoming', 'approver', 'awaiting', 'led'])
-  view?: 'involved' | 'created' | 'incoming' | 'approver' | 'awaiting' | 'led';
+  @IsIn([
+    'involved',
+    'created',
+    'incoming',
+    'approver',
+    'awaiting',
+    'led',
+    'team_pool',
+  ])
+  view?:
+    | 'involved'
+    | 'created'
+    | 'incoming'
+    | 'approver'
+    | 'awaiting'
+    | 'led'
+    /** 17 ธ.ค. 2569 — waiting in the queue of a team I am in or lead. */
+    | 'team_pool';
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -511,6 +547,15 @@ export class CreateRequestTypeDto {
   @IsEnum(SlaStart)
   sla_starts_at?: SlaStart;
 
+  /**
+   * A request sent to the team alone: `POOL` waits for a member to take it or
+   * a head to transfer it; `AUTO` goes to the member with the least open work.
+   */
+  @ApiPropertyOptional({ enum: ReceiveMode, example: ReceiveMode.POOL })
+  @IsOptional()
+  @IsEnum(ReceiveMode)
+  receive_mode?: ReceiveMode;
+
   /** Hours before the deadline the holder is warned, by the wall clock. null = the default (4). */
   @ApiPropertyOptional({ example: 8, nullable: true, minimum: 1, maximum: 168 })
   @IsOptional()
@@ -649,6 +694,15 @@ export class UpdateRequestTypeDto {
   @IsOptional()
   @IsEnum(SlaStart)
   sla_starts_at?: SlaStart;
+
+  /**
+   * A request sent to the team alone: `POOL` waits for a member to take it or
+   * a head to transfer it; `AUTO` goes to the member with the least open work.
+   */
+  @ApiPropertyOptional({ enum: ReceiveMode, example: ReceiveMode.POOL })
+  @IsOptional()
+  @IsEnum(ReceiveMode)
+  receive_mode?: ReceiveMode;
 
   /** Hours before the deadline the holder is warned, by the wall clock. null = the default (4). */
   @ApiPropertyOptional({ example: 8, nullable: true, minimum: 1, maximum: 168 })

@@ -51,6 +51,12 @@ export interface AccessSubject {
    */
   readonly levelUnitIds: readonly string[];
   /**
+   * The caller's own unit and every unit above it — the teams whose queue
+   * they are in (17 ธ.ค. 2569). Optional so the CRM subjects and older
+   * fixtures need not carry it; absent reads as "in no team's queue".
+   */
+  readonly memberUnitIds?: readonly string[];
+  /**
    * Groups reachable through an `OrgUnitScope` grant — "กลุ่มนี้เห็นงานของกลุ่ม
    * นั้น", set on the admin screen.
    *
@@ -150,6 +156,8 @@ export function visibleRequestsWhere(subject: AccessSubject): AccessWhere {
     unconditionally would make every `where` this file produces harder to read
     in a query log, which is where visibility bugs get diagnosed.
   */
+  involved.push(...teamQueueBranches(subject));
+
   const people = subject.scopedUserIds ?? [];
 
   if (people.length) {
@@ -161,6 +169,33 @@ export function visibleRequestsWhere(subject: AccessSubject): AccessWhere {
   }
 
   return { ...company, OR: involved };
+}
+
+/**
+ * Requests waiting in the queue of a team the caller belongs to (17 ธ.ค. 2569).
+ *
+ * Only while nobody holds them: `submitted` with no receiver named. Once a
+ * member takes one — or a head transfers it — it is that person's, and the rest
+ * of the team reads it only through the ordinary rules (leading the group, a
+ * role's visibility level, a grant). A queue is an offer of work, not a second
+ * standing way into everything the team receives.
+ *
+ * Also the "รอทีมรับ" view, so the tab and the rows it opens cannot disagree.
+ */
+export function teamQueueBranches(subject: {
+  readonly memberUnitIds?: readonly string[];
+}): AccessWhere[] {
+  const teams = subject.memberUnitIds ?? [];
+
+  if (!teams.length) return [];
+
+  return [
+    {
+      status: 'submitted',
+      receiverUserId: null,
+      receiverOrgUnitId: { in: teams },
+    },
+  ];
 }
 
 /**

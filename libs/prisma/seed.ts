@@ -116,6 +116,8 @@ const SEED_ROLES: {
       'request.read',
       'request.cancel.own',
       'request.return',
+      // 17 ธ.ค. 2569 — a head hands the team's requests to a member.
+      'request.transfer',
       'approval.decide',
       'approval.delegate',
       'notification.read',
@@ -138,6 +140,7 @@ const SEED_ROLES: {
       'request.read',
       'request.cancel.any',
       'request.return',
+      'request.transfer',
       'request.sensitive.read',
       'approval.decide',
       'approval.delegate',

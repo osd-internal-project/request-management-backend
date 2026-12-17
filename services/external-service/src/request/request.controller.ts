@@ -358,6 +358,7 @@ export class RequestController {
       '|---|---|\n' +
       '| `receive` | — |\n' +
       '| `assign` | `assignee_user_id` (uuid) |\n' +
+      '| `transfer` | `assignee_user_id` (uuid) คนในทีมผู้รับ + `note` (ไม่บังคับ) — หัวหน้าทีมเท่านั้น |\n' +
       '| `hold`, `cancel` | `reason` |\n' +
       '| `resume`, `close` | `note` (ไม่บังคับ) |\n' +
       '| `complete` | `receiver_form_data` — **คนละฟอร์มกับตอนเปิดคำขอ** |\n' +
@@ -408,6 +409,7 @@ export class RequestController {
     'integration.request.create',
     'integration.request.read',
     'integration.request.complete',
+    'integration.request.transfer',
     'integration.request.hold',
     'integration.request.return',
     'integration.request.cancel.own',

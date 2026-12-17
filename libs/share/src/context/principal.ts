@@ -72,6 +72,19 @@ export interface Principal {
    */
   readonly levelUnitIds: readonly string[];
   /**
+   * The caller's own unit and every unit above it (17 ธ.ค. 2569).
+   *
+   * A team's queue is the requests sent to a unit with nobody named; its
+   * members are everybody in that unit's subtree, so "is X a team I belong
+   * to" is "is X one of my ancestors". Resolved from `OrgClosure` with the
+   * rest, so neither a list nor a claim walks the chart.
+   *
+   * Optional because core-service builds its principal from user-service's
+   * JSON: during a rolling deploy the older service answers without it, and
+   * no team queue is the answer the system gave the day before.
+   */
+  readonly memberUnitIds?: readonly string[];
+  /**
    * Groups this caller may see through an `OrgUnitScope` grant.
    *
    * The other way into another group's work, beside leading one. Resolved from
@@ -204,6 +217,7 @@ export function accessSubject(
     activeCompanyId: principal.activeCompanyId,
     ledUnitIds: principal.ledUnitIds,
     levelUnitIds: principal.levelUnitIds ?? [],
+    memberUnitIds: principal.memberUnitIds ?? [],
     scopedUnitIds: principal.scopedUnitIds,
     scopedActUnitIds: principal.scopedActUnitIds,
     /*

@@ -117,6 +117,28 @@ export const NOTIFICATION_TEMPLATES: readonly TemplateDefinition[] = [
     },
   },
   {
+    eventType: 'request.team_queued',
+    label: 'คำขอเข้าคิวทีม รอคนในทีมกดรับ (ถึงสมาชิกทีม)',
+    title: 'คำขอ {{subject}} รอทีม {{team}} รับ',
+    body: '{{requester_name}} ส่งคำขอถึงทีม {{team}} — ยังไม่มีผู้รับ กดรับเรื่องได้ที่หน้าคำขอ',
+    variables: {
+      subject: { label: 'คำขอ', sample: 'REQ-OSD-2609-0012 · ขอซื้ออุปกรณ์' },
+      team: { label: 'ทีมผู้รับ', sample: 'ฝ่ายไอที' },
+      requester_name: { label: 'ผู้ขอ', sample: 'สมชาย ใจดี' },
+    },
+  },
+  {
+    eventType: 'request.team_queued_lead',
+    label: 'คำขอเข้าคิวทีม รอคนในทีมกดรับ (ถึงหัวหน้าทีม)',
+    title: 'คำขอ {{subject}} รอทีม {{team}} รับ',
+    body: '{{requester_name}} ส่งคำขอถึงทีม {{team}} — ยังไม่มีผู้รับ หัวหน้าโอนงานให้คนในทีมได้ที่หน้าคำขอ',
+    variables: {
+      subject: { label: 'คำขอ', sample: 'REQ-OSD-2609-0012 · ขอซื้ออุปกรณ์' },
+      team: { label: 'ทีมผู้รับ', sample: 'ฝ่ายไอที' },
+      requester_name: { label: 'ผู้ขอ', sample: 'สมชาย ใจดี' },
+    },
+  },
+  {
     eventType: 'request.cancelled_notice',
     label: 'คำขอถูกยกเลิก (ถึงคนที่ถืองานอยู่)',
     title: 'คำขอ {{subject}} ถูกยกเลิก',

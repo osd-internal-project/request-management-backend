@@ -10,6 +10,7 @@ import {
   inApprovalRouteWhere,
   involvedRequestsWhere,
   visibleRequestsWhere,
+  teamQueueBranches,
   resolveTargetCompany,
   paginated,
   toSkipTake,
@@ -30,6 +31,7 @@ import {
   availableActions,
   hasAuthority,
   specFor,
+  waitsForTeamOf,
   type RequestAction,
   type ActionableRequest,
 } from './available-actions';
@@ -45,6 +47,7 @@ import {
   missingRequiredSubRequests,
   receiverFor,
   pickReceiver,
+  QUEUE_UNIT_KINDS,
   type SubRequestTypeRule,
 } from './submit-rules';
 import {
@@ -108,6 +111,7 @@ import {
   HoldRequestDto,
   ListRequestsQueryDto,
   AssignRequestDto,
+  TransferRequestDto,
   ResumeRequestDto,
   ReturnRequestDto,
   UpdateRequestDto,
@@ -339,6 +343,7 @@ export class RequestsService {
           slaHours: dto.sla_hours ?? null,
           slaCoverage: dto.sla_coverage ?? 'H24X7',
           slaStartsAt: dto.sla_starts_at ?? 'RECEIVE',
+          receiveMode: dto.receive_mode ?? 'POOL',
           slaWarnHours: dto.sla_warn_hours ?? null,
           refRequired: dto.ref_required ?? false,
           active: dto.active ?? false,
@@ -496,6 +501,9 @@ export class RequestsService {
           ...(dto.sla_starts_at !== undefined
             ? { slaStartsAt: dto.sla_starts_at }
             : {}),
+          ...(dto.receive_mode !== undefined
+            ? { receiveMode: dto.receive_mode }
+            : {}),
           ...(dto.sla_warn_hours !== undefined
             ? { slaWarnHours: dto.sla_warn_hours }
             : {}),
@@ -575,6 +583,7 @@ export class RequestsService {
             active: before.active,
             slaHours: before.slaHours,
             slaStartsAt: before.slaStartsAt,
+            receiveMode: before.receiveMode,
             slaWarnHours: before.slaWarnHours,
             formSchema: before.formSchema as Prisma.InputJsonValue,
             subRequestTypes: before.subRequestTypes as Prisma.InputJsonValue,
@@ -588,6 +597,7 @@ export class RequestsService {
             active: updated.active,
             slaHours: updated.slaHours,
             slaStartsAt: updated.slaStartsAt,
+            receiveMode: updated.receiveMode,
             slaWarnHours: updated.slaWarnHours,
             formSchema: updated.formSchema as Prisma.InputJsonValue,
             subRequestTypes: updated.subRequestTypes as Prisma.InputJsonValue,
@@ -1538,6 +1548,10 @@ export class RequestsService {
    * No receiver named and none fixed by the type, but a receiving team: hand it
    * to the team member holding the least open work, or to the team's manager
    * when it has no members (17 Nov 2026, user decision).
+   *
+   * Only for a type set to `AUTO` since 17 ธ.ค. 2569; a `POOL` type leaves the
+   * request in the team's queue (`assertQueueable`). Members are the team's
+   * whole subtree (A6).
    * Written before the submit's own checks, so a submit that fails later keeps
    * the receiver on the draft — the next submit sees the same person.
    */
@@ -1548,7 +1562,8 @@ export class RequestsService {
     if (
       request.receiverUserId ||
       request.requestType.receiverUserId ||
-      !request.receiverOrgUnitId
+      !request.receiverOrgUnitId ||
+      request.requestType.receiveMode === 'POOL'
     ) {
       return request;
     }
@@ -1597,12 +1612,10 @@ export class RequestsService {
    * belonging to a whole department is a queue nobody is answerable for.
    */
   private async assertReceivable(request: RequestWithType): Promise<void> {
+    // 17 ธ.ค. 2569 — a team alone is enough when the type queues (`POOL`).
     if (!request.receiverUserId) {
-      throw new AppError(
-        'VALIDATION_FAILED',
-        'ต้องระบุผู้รับเรื่องก่อนยื่นคำขอ',
-        [{ field: 'receiver_user_id', reason: 'required' }],
-      );
+      await this.assertQueueable(request);
+      return;
     }
 
     const receiver = await this.requests.findReceiver(
@@ -1620,6 +1633,71 @@ export class RequestsService {
 
     // A draft saved before the admin fixed the receiver must not slip past it.
     receiverFor(request.requestType, request.receiverUserId);
+
+    // D7 (17 ธ.ค. 2569): a person named beside a team is one of that team —
+    // its subtree, or its head. A type's fixed receiver is the admin's choice
+    // and stands as configured.
+    const team = request.receiverOrgUnitId;
+    if (team && !request.requestType.receiverUserId) {
+      const inTeam =
+        (await this.requests.isTeamMember(
+          request.companyId,
+          team,
+          request.receiverUserId,
+        )) ||
+        (await this.requests.activeManagerOf(request.companyId, team)) ===
+          request.receiverUserId;
+      if (!inTeam) {
+        throw new AppError(
+          'VALIDATION_FAILED',
+          'ผู้รับเรื่องต้องอยู่ในทีมผู้รับที่เลือก',
+          [{ field: 'receiver_user_id', reason: 'not_in_team' }],
+        );
+      }
+    }
+  }
+
+  /**
+   * A request with a team and nobody named may wait in that team's queue
+   * (17 ธ.ค. 2569): when its type queues, the team is a แผนก or ทีม (D8), and
+   * somebody is there to take it. Anything else is the requester's to fix by
+   * naming a receiver — each case says which, rather than one generic refusal.
+   */
+  private async assertQueueable(request: RequestWithType): Promise<void> {
+    const team = request.receiverOrgUnitId;
+    const refuse = (message: string, reason: string): never => {
+      throw new AppError('VALIDATION_FAILED', message, [
+        { field: 'receiver_user_id', reason },
+      ]);
+    };
+
+    if (!team) {
+      refuse(
+        'ระบุทีมผู้รับหรือผู้รับเรื่องอย่างน้อยหนึ่งอย่าง',
+        'required_or_team',
+      );
+      return;
+    }
+    // `AUTO` that found nobody: the error a team-only submit always gave.
+    if (request.requestType.receiveMode !== 'POOL') {
+      refuse('ต้องระบุผู้รับเรื่องก่อนยื่นคำขอ', 'required');
+    }
+
+    const kind = await this.requests.unitKindOf(request.companyId, team);
+    if (!kind || !QUEUE_UNIT_KINDS.includes(kind)) {
+      refuse(
+        'ทีมผู้รับระดับนี้รับงานแบบคิวไม่ได้ — ระบุผู้รับเรื่อง',
+        'team_kind_needs_receiver',
+      );
+    }
+
+    const members = await this.requests.teamMemberIds(request.companyId, team);
+    if (
+      !members.length &&
+      !(await this.requests.activeManagerOf(request.companyId, team))
+    ) {
+      refuse('ทีมผู้รับยังไม่มีสมาชิก — ระบุผู้รับเรื่อง', 'team_empty');
+    }
   }
 
   /** The parent's type checklist plus, on a flow, its current step's. */
@@ -1727,13 +1805,17 @@ export class RequestsService {
   }
 
   private async receiveAction(id: string, actor: Principal) {
-    const before = await this.require(id, actor);
+    let before = await this.require(id, actor);
 
     if (before.receiverUserId !== actor.userId) {
-      throw new AppError(
-        'FORBIDDEN',
-        'รับเรื่องได้เฉพาะผู้ที่ถูกระบุเป็นผู้รับเรื่อง',
-      );
+      // 17 ธ.ค. 2569 — waiting in a team's queue: a member takes it first.
+      if (!waitsForTeamOf(before, actor)) {
+        throw new AppError(
+          'FORBIDDEN',
+          'รับเรื่องได้เฉพาะผู้ที่ถูกระบุเป็นผู้รับเรื่อง',
+        );
+      }
+      before = await this.claimFromTeam(before, actor);
     }
     await this.runGuards('receive', before);
 
@@ -1840,10 +1922,20 @@ export class RequestsService {
       return this.handOnV2(before, dto, actor);
     }
 
+    /*
+      A1 (17 ธ.ค. 2569): before anyone has received it, the person it is handed
+      to becomes the receiver — only the receiver can accept, so naming an
+      assignee here left the ticket stuck with somebody who could not start it.
+      A v2 flow already did this (`HOLDER_COLUMN`).
+    */
+    const column =
+      before.status === 'submitted' ? 'receiverUserId' : 'assigneeUserId';
+    const from = before[column];
+
     return this.transactions.execute(async (prisma) => {
       const updated = await prisma.request.update({
         where: { id },
-        data: { assigneeUserId: dto.assignee_user_id, updatedBy: actor.userId },
+        data: { [column]: dto.assignee_user_id, updatedBy: actor.userId },
       });
 
       // SLA counts from the first assignment; no-op when already running.
@@ -1856,10 +1948,10 @@ export class RequestsService {
       await this.recordEvent(prisma, {
         requestId: id,
         // `HANDOVER` when it was already somebody's, `ASSIGNED` the first time.
-        type: before.assigneeUserId ? 'HANDOVER' : 'ASSIGNED',
+        type: from ? 'HANDOVER' : 'ASSIGNED',
         actor,
         data: {
-          from: before.assigneeUserId,
+          from,
           to: dto.assignee_user_id,
           note: dto.note ?? null,
         },
@@ -1872,13 +1964,163 @@ export class RequestsService {
           ...auditActor(actor),
           resourceType: 'request',
           resourceId: id,
-          before: { assigneeUserId: before.assigneeUserId },
-          after: { assigneeUserId: dto.assignee_user_id },
+          before: { [column]: from },
+          after: { [column]: dto.assignee_user_id },
         },
         { prisma },
       );
 
       return updated;
+    });
+  }
+
+  /**
+   * Takes a request off its team's queue: the taker becomes its named receiver
+   * (17 ธ.ค. 2569).
+   *
+   * Conditional on nobody having taken it first. Two members pressing
+   * รับเรื่อง together get one success and one 409 — never two holders, and
+   * never the second silently overwriting the first.
+   */
+  private async claimFromTeam(
+    before: RequestWithType,
+    actor: Principal,
+  ): Promise<RequestWithType> {
+    await this.transactions.execute(async (prisma) => {
+      const taken = await prisma.request.updateMany({
+        where: { id: before.id, status: 'submitted', receiverUserId: null },
+        data: { receiverUserId: actor.userId, updatedBy: actor.userId },
+      });
+      if (taken.count !== 1) {
+        throw new AppError(
+          'CONFLICT',
+          'มีผู้รับเรื่องนี้ไปแล้ว — โหลดหน้าใหม่',
+          [{ field: 'receiver_user_id', reason: 'taken' }],
+        );
+      }
+
+      await this.recordEvent(prisma, {
+        requestId: before.id,
+        type: 'request.claimed',
+        actor,
+        data: { org_unit_id: before.receiverOrgUnitId },
+      });
+      await this.audit.record(
+        {
+          eventType: 'request.claimed',
+          companyId: before.companyId,
+          ...auditActor(actor),
+          resourceType: 'request',
+          resourceId: before.id,
+          before: { receiverUserId: null },
+          after: { receiverUserId: actor.userId },
+        },
+        { prisma },
+      );
+    });
+
+    return { ...before, receiverUserId: actor.userId };
+  }
+
+  /**
+   * A head hands the team's request to one of the team (17 ธ.ค. 2569).
+   *
+   * Assign's twin with a different owner: assign is the holder passing work
+   * on; transfer is whoever leads the receiving team deciding who holds it.
+   * Before anyone has received it the chosen person becomes the receiver and
+   * still accepts it themselves (D4); once it is being worked they become the
+   * assignee.
+   */
+  async transfer(id: string, dto: TransferRequestDto, actor: Principal) {
+    return this.announcingHandOver(id, actor, 'transfer', () =>
+      this.transferAction(id, dto, actor),
+    );
+  }
+
+  private async transferAction(
+    id: string,
+    dto: TransferRequestDto,
+    actor: Principal,
+  ) {
+    const before = await this.require(id, actor);
+
+    this.assertMayAct(before, actor, 'transfer', 'โอนงาน');
+
+    if (!specFor('transfer').from.includes(before.status)) {
+      throw new AppError(
+        'REQ_STATE_INVALID',
+        'โอนงานได้เฉพาะคำขอที่รอรับหรือกำลังดำเนินการ',
+        [{ field: 'status', reason: before.status }],
+      );
+    }
+
+    // `team_lead` already needs a receiving team; read it once more as a value.
+    const team = before.receiverOrgUnitId as string;
+    const target = dto.assignee_user_id;
+    const inTeam =
+      (await this.requests.isTeamMember(before.companyId, team, target)) ||
+      (await this.requests.activeManagerOf(before.companyId, team)) === target;
+    if (!inTeam) {
+      throw new AppError('VALIDATION_FAILED', 'โอนงานได้เฉพาะคนในทีมผู้รับ', [
+        { field: 'assignee_user_id', reason: 'not_in_team' },
+      ]);
+    }
+
+    const column =
+      before.status === 'submitted' ? 'receiverUserId' : 'assigneeUserId';
+    const from = before[column];
+    if (from === target) {
+      throw new AppError('VALIDATION_FAILED', 'งานนี้อยู่กับคนนี้อยู่แล้ว', [
+        { field: 'assignee_user_id', reason: 'unchanged' },
+      ]);
+    }
+
+    return this.transactions.execute(async (prisma) => {
+      // Conditional, like a claim: a member taking it from the queue while the
+      // head is choosing must not be overwritten.
+      const moved = await prisma.request.updateMany({
+        where: { id, status: before.status, [column]: from },
+        data: { [column]: target, updatedBy: actor.userId },
+      });
+      if (moved.count !== 1) {
+        throw new AppError('CONFLICT', 'คำขอนี้เปลี่ยนไปแล้ว — โหลดหน้าใหม่', [
+          { field: column, reason: 'changed' },
+        ]);
+      }
+
+      // D9: a RECEIVE type counts from the first รับ/มอบหมาย — a transfer is
+      // one. Not while on hold: that clock is paused for its own reason.
+      if (before.status === 'submitted' || before.status === 'in_progress') {
+        await this.sla.resume(prisma, id);
+        await this.sla.markResponded(id, new Date(), prisma);
+      }
+
+      await this.recordEvent(prisma, {
+        requestId: id,
+        type: 'TRANSFERRED',
+        actor,
+        data: {
+          from,
+          to: target,
+          as: column === 'receiverUserId' ? 'receiver' : 'assignee',
+          note: dto.note ?? null,
+        },
+      });
+
+      await this.audit.record(
+        {
+          eventType: 'request.transferred',
+          companyId: before.companyId,
+          ...auditActor(actor),
+          resourceType: 'request',
+          resourceId: id,
+          before: { [column]: from },
+          after: { [column]: target },
+        },
+        { prisma },
+      );
+
+      return prisma.request.findUniqueOrThrow({ where: { id } });
     });
   }
 
@@ -2653,6 +2895,8 @@ export class RequestsService {
       // it is what makes "did the requester send this somewhere else?"
       // answerable later, after the type has been edited.
       receiverOrgUnitId: before.requestType.receiverOrgUnitId,
+      // Whether a team-only request queued or was auto-assigned at submit.
+      receiveMode: before.requestType.receiveMode,
       subRequestTypes,
     };
   }
@@ -3939,6 +4183,22 @@ export class RequestsService {
     */
     if (query.view === 'awaiting') {
       narrowing.push(awaitingDecisionWhere(subject));
+    }
+
+    /*
+      17 ธ.ค. 2569 — "รอทีมรับ": waiting in the queue of a team this person is
+      in, or heads. The same branch the base rule admits them through, so the
+      tab and the rows it opens cannot disagree.
+    */
+    if (query.view === 'team_pool') {
+      narrowing.push({
+        OR: teamQueueBranches({
+          memberUnitIds: [
+            ...(subject.memberUnitIds ?? []),
+            ...subject.ledUnitIds,
+          ],
+        }),
+      });
     }
 
     /*

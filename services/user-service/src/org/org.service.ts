@@ -730,6 +730,39 @@ export class OrgService {
     return [...new Set(subtrees.flat())];
   }
 
+  /**
+   * The person's own unit and every active unit above it in this company —
+   * the teams whose queue they are in (17 ธ.ค. 2569).
+   *
+   * A request sent to a team with nobody named waits for any member of that
+   * team's subtree; somebody at a position under RND is in RND's queue. Asking
+   * "is X above me" is one closure read here, instead of a subtree walk per
+   * queued request later.
+   *
+   * `companyId` pins the units read (SCOPE-03), as in `levelUnitIdsOf`.
+   */
+  async memberUnitIdsOf(
+    orgUnitId: string | null,
+    companyId: string,
+  ): Promise<string[]> {
+    if (!orgUnitId) return [];
+
+    const ancestors = await this.closure.ancestorsOf(orgUnitId);
+
+    if (!ancestors.length) return [];
+
+    const units = await this.orgUnits.findMany({
+      where: {
+        id: { in: ancestors.map((row) => row.ancestorId) },
+        companyId,
+        active: true,
+      },
+      select: { id: true },
+    });
+
+    return units.map((unit) => unit.id);
+  }
+
   // --- which groups may see which (SCOPE-01's replacement) ----------------
 
   /** The grants written on one group, as the admin screen lists them. */

@@ -147,6 +147,15 @@ export function receiverFor(
 }
 
 /**
+ * The units a request can wait in as a team's queue (D8, 17 ธ.ค. 2569).
+ *
+ * A ฝ่าย or the company as a queue would put a request in front of everybody
+ * in it, and "everybody" answers for nothing — a request sent that high must
+ * name its receiver. A ตำแหน่ง is a seat, not a team.
+ */
+export const QUEUE_UNIT_KINDS: readonly string[] = ['DEPARTMENT', 'TEAM'];
+
+/**
  * The receiving team's member holding the least open work; a tie goes to the
  * lowest id so the same data always picks the same person. No member = null.
  */

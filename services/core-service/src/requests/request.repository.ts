@@ -6,6 +6,7 @@ import {
   TxOption,
 } from '@request-management/share';
 import type {
+  OrgUnitKind,
   Prisma,
   Request,
   RequestAttachment,
@@ -347,21 +348,74 @@ export class RequestRepository extends BaseRepository<
     const client = option?.prisma ?? this.prisma;
 
     return client.user.findFirst({
-      where: { id: userId, companies: { some: { companyId } } },
+      // A4 (17 ธ.ค. 2569): a suspended account is nobody to hand work to.
+      where: {
+        id: userId,
+        status: 'ACTIVE',
+        companies: { some: { companyId } },
+      },
       select: { id: true },
     });
   }
 
-  /** Active people of the company whose own unit is exactly this one (no sub-units). */
+  /**
+   * Active people of the company who sit in this unit **or anywhere under it**.
+   *
+   * A6 (17 ธ.ค. 2569): this used to read the unit alone, while the screen's
+   * receiver list read the subtree. A receiving team is usually a แผนก and its
+   * people sit at ตำแหน่ง beneath it, so the auto-pick found nobody and handed
+   * nearly every team's work to its manager.
+   */
   async teamMemberIds(companyId: string, orgUnitId: string): Promise<string[]> {
+    const units = await this.teamUnitIds(orgUnitId);
     const rows = await this.prisma.user.findMany({
       where: {
         status: 'ACTIVE',
-        companies: { some: { companyId, orgUnitId } },
+        companies: { some: { companyId, orgUnitId: { in: units } } },
       },
       select: { id: true },
     });
     return rows.map((row) => row.id);
+  }
+
+  /** Whether this person is an active member of the team (the unit's subtree). */
+  async isTeamMember(
+    companyId: string,
+    orgUnitId: string,
+    userId: string,
+  ): Promise<boolean> {
+    const units = await this.teamUnitIds(orgUnitId);
+    const found = await this.prisma.user.findFirst({
+      where: {
+        id: userId,
+        status: 'ACTIVE',
+        companies: { some: { companyId, orgUnitId: { in: units } } },
+      },
+      select: { id: true },
+    });
+    return Boolean(found);
+  }
+
+  /** The unit's kind, for the rule that only a แผนก or ทีม is a queue (D8). */
+  async unitKindOf(
+    companyId: string,
+    orgUnitId: string,
+  ): Promise<OrgUnitKind | null> {
+    const unit = await this.prisma.orgUnit.findFirst({
+      where: { id: orgUnitId, companyId },
+      select: { kind: true },
+    });
+    return unit?.kind ?? null;
+  }
+
+  /** The unit and everything beneath it, from the closure (it includes depth 0). */
+  private async teamUnitIds(orgUnitId: string): Promise<string[]> {
+    const rows = await this.prisma.orgClosure.findMany({
+      where: { ancestorId: orgUnitId },
+      select: { descendantId: true },
+    });
+    // A unit missing from the closure is still its own team.
+    return [...new Set([orgUnitId, ...rows.map((row) => row.descendantId)])];
   }
 
   /** The unit's manager, when still active in the company — who takes an empty team's work. */
