@@ -27,6 +27,7 @@ import { KycProductRuleRepository } from './kyc-product.repository';
 import { ProductCatalogService } from './product-catalog.service';
 import { CustomerApprovalService } from './customer-approval.service';
 import { cleanMinMargins, WORK_TYPES } from './quotation-math';
+import { cleanLeadSources, leadSourcesOf } from './lead-sources';
 import {
   cleanDocumentsSetting,
   documentsByType,
@@ -201,6 +202,7 @@ export class CrmAdminService {
     const found = saved && {
       ...saved,
       deliveryDocuments: documentsByType(saved.deliveryDocuments),
+      leadSources: leadSourcesOf(saved.leadSources),
     };
 
     // Defaults are visible before the first save, so the admin screen never
@@ -282,6 +284,7 @@ export class CrmAdminService {
         staleOpportunityDays: 14,
         discoveryRequired: false,
         healthNoContactDays: 60,
+        leadSources: leadSourcesOf([]),
         ...EMPTY_LETTERHEAD,
       }
     );
@@ -389,6 +392,13 @@ export class CrmAdminService {
                 .filter(Boolean),
             ),
           ];
+    // แหล่งที่มาของ Lead — the whole list, checked before anything is written.
+    const leadSources =
+      dto.lead_sources === undefined
+        ? undefined
+        : (cleanLeadSources(
+            dto.lead_sources,
+          ) as unknown as Prisma.InputJsonValue);
     const approvalTypes =
       dto.customer_approval_types === undefined
         ? undefined
@@ -480,6 +490,7 @@ export class CrmAdminService {
               kycReviewMonthsLow: dto.kyc_review_months_low ?? 36,
               discoveryRequired: dto.discovery_required ?? false,
               healthNoContactDays: dto.health_no_contact_days ?? 60,
+              leadSources: leadSources ?? [],
               ...letterheadColumns(dto),
               updatedBy: actor.userId,
             },
@@ -616,6 +627,7 @@ export class CrmAdminService {
               kycReviewMonthsLow: dto.kyc_review_months_low,
               discoveryRequired: dto.discovery_required,
               healthNoContactDays: dto.health_no_contact_days,
+              leadSources,
               ...letterheadColumns(dto),
               updatedBy: actor.userId,
             },

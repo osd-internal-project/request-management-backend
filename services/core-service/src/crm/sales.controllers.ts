@@ -103,6 +103,22 @@ export class LeadsController {
     return this.statuses.listAll(principal.activeCompanyId);
   }
 
+  /**
+   * ตัวเลือก "แหล่งที่มา" ที่ฟอร์ม Lead ใช้ — ตั้งได้ต่อบริษัทที่หน้าตั้งค่า CRM.
+   * ส่งรวมที่ปิดใช้งาน เพราะ Lead เดิมยังต้องมีชื่อให้แสดง. ประกาศก่อน `:id`.
+   */
+  @ApiOperation({
+    summary: 'ตัวเลือกแหล่งที่มาของ Lead',
+    description:
+      'code คือค่าที่ลง source_code; ส่งรวมที่ปิดใช้งาน — หน้าจอกรอง active เอง. ' +
+      'เป็นรายการให้เลือก ไม่ใช่ enum: ช่องทางรับเข้าอื่นยังลงรหัสของตัวเองได้',
+  })
+  @Get('sources')
+  @Permissions('crm.lead.read')
+  listSources(@CurrentPrincipal() principal: Principal) {
+    return this.leads.listSources(principal);
+  }
+
   @ApiOperation({
     summary: 'ค้นรายชื่อ Lead',
     description:
