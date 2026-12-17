@@ -198,10 +198,14 @@ export class CreateLeadDto {
   @MaxLength(120)
   product_group?: string;
 
-  @ApiPropertyOptional({ example: 'Finance' })
+  @ApiPropertyOptional({
+    example: 'Finance',
+    description:
+      'Product Group ที่เป็น Solution เลือกได้หลายรายการ คั่นด้วยจุลภาค เช่น "Router, Switch"',
+  })
   @IsOptional()
   @IsString()
-  @MaxLength(120)
+  @MaxLength(1000)
   sub_product?: string;
 
   @ApiPropertyOptional({
