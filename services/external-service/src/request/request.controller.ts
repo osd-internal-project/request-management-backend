@@ -362,7 +362,7 @@ export class RequestController {
       '| `hold`, `cancel` | `reason` |\n' +
       '| `resume`, `close` | `note` (ไม่บังคับ) |\n' +
       '| `complete` | `receiver_form_data` — **คนละฟอร์มกับตอนเปิดคำขอ** |\n' +
-      '| `return` | `reason_code` จาก `return_reason_codes` ของประเภทนั้น + `note` |\n' +
+      '| `return` | `reason_code` จาก `return_reason_codes` ของประเภทนั้น + `note` (ประเภทที่ไม่มีรายการ: `note` อย่างเดียว) |\n' +
       '| `resubmit` | `form_data` **ทั้งใบ** ระบบแทนที่ทั้งก้อนแล้วตรวจ required ใหม่ |\n' +
       '| `approve` | `note` |\n' +
       '| `reject`, `send_back` | `note` **บังคับ** ว่างแล้วได้ `400 VALIDATION_FAILED` |\n' +

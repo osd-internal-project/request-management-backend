@@ -294,7 +294,9 @@ export const ACTIONS: readonly ActionSpec[] = [
     authority: 'carrier_or_lead',
     scopePermission: 'request.return',
     fields: [
-      { name: 'reason_code', required: true, source: 'return_reason' },
+      // Required when the type declares `return_reason_codes`; without a list
+      // the code is not asked for and `note` carries the reason instead.
+      { name: 'reason_code', required: false, source: 'return_reason' },
       { name: 'note', required: false },
     ],
   },

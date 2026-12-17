@@ -217,14 +217,22 @@ export class ReturnRequestDto {
    * REQ-04: from the type's `returnReasonCodes`.
    *
    * A standard code is what makes "why do requests bounce?" answerable — free
-   * text alone cannot be counted.
+   * text alone cannot be counted. Required only when the type declares a list;
+   * a type without one is returned on `note` alone.
    */
-  @ApiProperty({ example: 'DOC_INCOMPLETE' })
+  @ApiPropertyOptional({
+    example: 'DOC_INCOMPLETE',
+    description:
+      'บังคับเมื่อประเภทคำขอตั้ง `return_reason_codes` ไว้ · ถ้าไม่มีรายการ ไม่ต้องส่ง แต่ต้องมี `note`',
+  })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  reason_code!: string;
+  reason_code?: string;
 
-  @ApiPropertyOptional({ maxLength: 2000 })
+  @ApiPropertyOptional({
+    maxLength: 2000,
+    description: 'บังคับเมื่อประเภทคำขอไม่มี `return_reason_codes`',
+  })
   @IsOptional()
   @IsString()
   @MaxLength(2000)
