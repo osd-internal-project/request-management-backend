@@ -573,3 +573,61 @@ describe('submit with form_data', () => {
     expect(submit).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('transfer — a head hands a team request to a member (17 ธ.ค. 2569)', () => {
+  const REF = '11111111-2222-3333-4444-555555555555';
+
+  it('dispatches with the chosen member and the note', async () => {
+    const { service, requests } = build();
+    const transfer = jest.fn<Promise<{ id: string }>, unknown[]>();
+    transfer.mockResolvedValue({ id: 'req-1' });
+    (requests as unknown as { transfer: typeof transfer }).transfer = transfer;
+    const head = principal({ permissions: ['request.transfer'] });
+
+    await service.perform(
+      REF,
+      'transfer',
+      { assignee_user_id: 'u-member', note: 'ช่วยดูต่อ' },
+      head,
+      'Bearer token',
+      ['integration.request.transfer'],
+    );
+
+    expect(transfer).toHaveBeenCalledWith(
+      REF,
+      { assignee_user_id: 'u-member', note: 'ช่วยดูต่อ' },
+      head,
+    );
+  });
+
+  it('needs request.transfer — request.complete is not enough', async () => {
+    const { service } = build();
+
+    await expect(
+      service.perform(
+        REF,
+        'transfer',
+        { assignee_user_id: 'u-member' },
+        principal({ permissions: ['request.complete'] }),
+        'Bearer token',
+        undefined,
+      ),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('asks for the member when none is sent', async () => {
+    const { service, requests } = build();
+    (requests as unknown as { transfer: jest.Mock }).transfer = jest.fn();
+
+    await expect(
+      service.perform(
+        REF,
+        'transfer',
+        {},
+        principal({ permissions: ['request.transfer'] }),
+        'Bearer token',
+        undefined,
+      ),
+    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  });
+});

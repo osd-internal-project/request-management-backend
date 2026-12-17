@@ -23,6 +23,12 @@ export const PERMISSIONS = {
     'request.cancel.own',
     'request.cancel.any',
     'request.complete',
+    /**
+     * A head hands a team's request to one of the team (17 ธ.ค. 2569): queued
+     * work to a named receiver, or work in hand to another member. Its own
+     * permission rather than `request.complete`, which every employee holds.
+     */
+    'request.transfer',
     'request.return',
     /** §7.1 amendment: park / resume work waiting on an external factor. */
     'request.hold',
@@ -413,6 +419,7 @@ export const PERMISSIONS = {
     'integration.request.create',
     'integration.request.read',
     'integration.request.complete',
+    'integration.request.transfer',
     'integration.request.hold',
     'integration.request.return',
     'integration.request.cancel.own',

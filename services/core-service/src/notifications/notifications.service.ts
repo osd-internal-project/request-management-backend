@@ -36,6 +36,7 @@ const HAND_OVER_ACTION_LABELS: Record<HandOverAction, string> = {
   submit: 'ส่งคำขอ',
   receive: 'รับเรื่อง',
   assign: 'มอบหมายงาน',
+  transfer: 'โอนงาน',
   advance: 'เลื่อนขั้นงาน',
   complete: 'ดำเนินการเสร็จ',
   return: 'ส่งกลับให้แก้ไข',
@@ -278,10 +279,25 @@ export class NotificationsService {
         receiverUserId: true,
         assigneeUserId: true,
         stepHolderUserId: true,
+        receiverOrgUnitId: true,
         requestType: { select: { name: true } },
       },
     });
     if (!request) return;
+
+    // 17 ธ.ค. 2569 — nobody holds it yet: the team is told instead.
+    const queued =
+      request.status === 'submitted' &&
+      !request.receiverUserId &&
+      request.receiverOrgUnitId !== null;
+    const wasQueued = before?.status === 'submitted' && !before.receiverUserId;
+    if (queued && !wasQueued) {
+      await this.requestQueuedToTeam(
+        requestId,
+        { ...request, receiverOrgUnitId: request.receiverOrgUnitId as string },
+        actor,
+      );
+    }
 
     await this.emitTo(handOverRecipients(before, request, actor.userId), {
       companyId: request.companyId,
@@ -298,6 +314,122 @@ export class NotificationsService {
       resourceType: 'request',
       resourceId: requestId,
     });
+  }
+
+  /**
+   * Tells the team when this request is waiting in its queue right now, and
+   * does nothing otherwise — for callers that do not know whether the step
+   * they just took left it there (an approval granted before the work).
+   */
+  async requestQueuedIfWaiting(
+    requestId: string,
+    actor: { userId: string },
+  ): Promise<void> {
+    const request = await this.prisma.request.findUnique({
+      where: { id: requestId },
+      select: {
+        companyId: true,
+        requestNo: true,
+        status: true,
+        requesterId: true,
+        receiverUserId: true,
+        receiverOrgUnitId: true,
+        requestType: { select: { name: true } },
+      },
+    });
+    if (
+      request?.status !== 'submitted' ||
+      request.receiverUserId ||
+      !request.receiverOrgUnitId
+    ) {
+      return;
+    }
+    await this.requestQueuedToTeam(
+      requestId,
+      { ...request, receiverOrgUnitId: request.receiverOrgUnitId },
+      actor,
+    );
+  }
+
+  /**
+   * A request went into a team's queue (17 ธ.ค. 2569): every member hears in
+   * the app; the team's head also by email and Teams, as their settings allow.
+   *
+   * Members in-app only because a แผนก can be large, and a queue offered to
+   * thirty people by mail is thirty people deciding it is someone else's. The
+   * head is the one person answerable for it sitting there.
+   */
+  private async requestQueuedToTeam(
+    requestId: string,
+    request: {
+      companyId: string;
+      requestNo: string | null;
+      requesterId: string;
+      receiverOrgUnitId: string;
+      requestType: { name: string };
+    },
+    actor: { userId: string },
+  ): Promise<void> {
+    const companyId = request.companyId;
+    const team = await this.prisma.orgUnit.findFirst({
+      where: { id: request.receiverOrgUnitId, companyId },
+      select: { name: true, managerUserId: true },
+    });
+    if (!team) return;
+
+    const units = (
+      await this.prisma.orgClosure.findMany({
+        where: { ancestorId: request.receiverOrgUnitId },
+        select: { descendantId: true },
+      })
+    ).map((row) => row.descendantId);
+    const members = await this.prisma.user.findMany({
+      where: {
+        status: 'ACTIVE',
+        companies: {
+          some: {
+            companyId,
+            orgUnitId: { in: [request.receiverOrgUnitId, ...units] },
+          },
+        },
+      },
+      select: { id: true },
+    });
+    const requester = await this.prisma.user.findUnique({
+      where: { id: request.requesterId },
+      select: { displayName: true, username: true },
+    });
+
+    const skip = new Set([actor.userId, request.requesterId]);
+    const lead = team.managerUserId;
+    const values = {
+      subject: [request.requestNo, request.requestType.name]
+        .filter(Boolean)
+        .join(' · '),
+      team: team.name,
+      requester_name: requester?.displayName || requester?.username || '',
+    };
+    const base = {
+      companyId,
+      values,
+      resourceType: 'request',
+      resourceId: requestId,
+    };
+
+    for (const { id } of members) {
+      if (skip.has(id) || id === lead) continue;
+      await this.emit(
+        { ...base, userId: id, eventType: 'request.team_queued' },
+        { inAppOnly: true },
+      );
+    }
+    if (lead && !skip.has(lead)) {
+      await this.emit({
+        ...base,
+        userId: lead,
+        eventType: 'request.team_queued_lead',
+      });
+    }
   }
 
   /** A request was cancelled while somebody was holding it: they stop working on it. */
@@ -2065,14 +2197,18 @@ export class NotificationsService {
     };
   }
 
-  private async emit(event: {
-    userId: string;
-    companyId: string;
-    eventType: string;
-    values: Record<string, string>;
-    resourceType: string | null;
-    resourceId: string | null;
-  }): Promise<void> {
+  private async emit(
+    event: {
+      userId: string;
+      companyId: string;
+      eventType: string;
+      values: Record<string, string>;
+      resourceType: string | null;
+      resourceId: string | null;
+    },
+    /** In the app and nowhere else — no email, no Teams (17 ธ.ค. 2569). */
+    options: { inAppOnly?: boolean } = {},
+  ): Promise<void> {
     const { values, ...rest } = event;
     try {
       const entry = {
@@ -2098,7 +2234,8 @@ export class NotificationsService {
         preference?.categorySettings,
         categoryOf(entry.eventType),
       );
-      const held = setting.frequency === 'daily';
+      // An in-app-only notice is never held: the digest would mail it.
+      const held = !options.inAppOnly && setting.frequency === 'daily';
 
       const notification = await this.prisma.notification.create({
         data: { ...entry, heldForDigest: held },
@@ -2115,6 +2252,8 @@ export class NotificationsService {
           sentAt: held ? null : new Date(),
         },
       });
+
+      if (options.inAppOnly) return;
 
       // CD-52: the email switch is honoured — before, it was recorded and
       // ignored. A held item's email goes with the digest.

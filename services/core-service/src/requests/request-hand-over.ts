@@ -13,6 +13,7 @@ export type HandOverAction =
   | 'submit'
   | 'receive'
   | 'assign'
+  | 'transfer'
   | 'advance'
   | 'complete'
   | 'return'

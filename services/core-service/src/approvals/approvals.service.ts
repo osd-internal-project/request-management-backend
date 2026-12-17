@@ -1280,6 +1280,15 @@ export class ApprovalsService {
         );
     }
 
+    // 17 ธ.ค. 2569 — permission before the work was granted and the request
+    // now waits in a team's queue with nobody named: tell the team. A v2 flow
+    // is told above through the hand-over; anything else is a no-op there.
+    if (dto.decision === 'approve' && decided.requestId && !outcome.v2From) {
+      await this.notifications.requestQueuedIfWaiting(decided.requestId, {
+        userId: actor.userId,
+      });
+    }
+
     if (outcome.nextCaseFor)
       await this.openStepCaseV2(outcome.nextCaseFor, actor);
 
