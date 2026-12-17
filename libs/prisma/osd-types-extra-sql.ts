@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Prisma } from '@prisma/client';
-import { disbursementFlow, WORK_STEP, WORK_STEPS } from './disbursement-flows';
+import { disbursementFlow, withDisbursementBindings, WORK_STEP, WORK_STEPS } from './disbursement-flows';
 import { stepRows, transitionRows } from './disbursement-flow-rows';
 import { ACTOR as TYPES_ACTOR, typesSql } from './osd-request-types-sql';
 import { SNAPSHOT_PATH, type OsdSnapshot, type Row } from './osd-snapshot';
@@ -97,7 +97,8 @@ export function extraTypesSql(snapshot: OsdSnapshot, ps01: CatalogType, now: str
     name: PETTY_TYPES[t.code].name,
     // FI06's seed matches `FAC` exactly and misses the imported chart's `FAC · …`; FI05's finds it.
     receiverOrgUnitId: fac,
-    formSchema: t.form,
+    // The same tagged form as the flow's REQUEST step: the requester's screen and the A2 save read this one.
+    formSchema: withDisbursementBindings(t.form),
     receiverFormSchema: t.receiverForm,
     requiredDocs: JSON.stringify(t.requiredDocs),
     returnReasonCodes: JSON.stringify(t.returnReasons),

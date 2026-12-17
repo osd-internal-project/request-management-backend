@@ -27,7 +27,7 @@
  * after-work ladder and is deliberately **not** published here: adding it is
  * publishing a matrix for `request:FI05`, no code change.
  */
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import {
   FI05_FORM_SCHEMA as FORM_SCHEMA,
   FI05_RECEIVER_FORM_SCHEMA as RECEIVER_FORM_SCHEMA,
@@ -36,6 +36,7 @@ import {
   PETTY_TYPES,
   preApprovalMatrix,
 } from './petty-cash-types';
+import { withDisbursementBindings } from './disbursement-flows';
 
 const prisma = new PrismaClient();
 
@@ -95,7 +96,7 @@ async function seedPettyCashType(): Promise<void> {
   const data = {
     name: PETTY_TYPES.FI05.name,
     receiverOrgUnitId: receiverUnit?.id ?? null,
-    formSchema: FORM_SCHEMA,
+    formSchema: withDisbursementBindings(FORM_SCHEMA) as Prisma.InputJsonValue,
     receiverFormSchema: RECEIVER_FORM_SCHEMA,
     requiredDocs: REQUIRED_DOCS,
     returnReasonCodes: RETURN_REASON_CODES,
