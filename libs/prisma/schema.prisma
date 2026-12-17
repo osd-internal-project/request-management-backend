@@ -2727,6 +2727,15 @@ model CrmCompanyConfig {
   /// เกินสองเท่า = แดง). 0 = ไม่ใช้สัญญาณนี้.
   healthNoContactDays Int @default(60)
 
+  /// ตัวเลือก "แหล่งที่มา" ของ Lead `[{code, label, active}]` — แก้จากหน้าตั้งค่า CRM.
+  /// `[]` = ยังไม่เคยตั้ง → ใช้ชุดตั้งต้น (`DEFAULT_LEAD_SOURCES`).
+  leadSources Json @default("[]")
+
+  /// ตัวเลือก Product Group / Sub Product ของ Lead
+  /// `[{name, active, solution, subProducts: [{name, active}]}]` — แก้จากหน้า
+  /// ตั้งค่า Product Group. `[]` = ชุดตั้งต้น (`DEFAULT_LEAD_PRODUCT_GROUPS`).
+  leadProductGroups Json @default("[]")
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   updatedBy String?
