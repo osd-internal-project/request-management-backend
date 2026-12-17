@@ -161,9 +161,13 @@ permissions" from "waiting for an admin".
 > `GET/POST /admin/approval-matrix` (publish-only; no update path), and
 > `POST /integrations/approval-cases` (service account only).
 | `POST /requests` | `request.create` | draft; no number yet | ✅ |
-| `PATCH /requests/{id}` | `request.create` | draft/returned only, else `409 REQ_STATE_INVALID` | ✅ |
+| `PATCH /requests/{id}` | `request.create` | requester only. draft/returned: every field. submitted/in_progress/on_hold: `form_data` only; a field another module reads (`x-bind` or its legacy name) or a ladder / flow exit tests → `422 VALIDATION_FAILED` naming it. Other statuses → `409 REQ_STATE_INVALID`. `expected_updated_at` that no longer matches → `409 REQ_STALE`. After submit writes `request.edited` (field, before, after; `x-sensitive` by name only) and notifies receiver + assignee | ✅ |
+| `POST /requests/{id}/edits/ack` | `request.read` | the other side has seen the edits: requester, receiver or assignee; writes `request.edit_acknowledged` `{side}` | ✅ |
 | `POST /requests/{id}/attachments` | `request.create` | REQ-03 | ✅ |
-| `DELETE /requests/{id}/attachments/{attachmentId}` | `request.create` | draft/returned only | ✅ |
+| `DELETE /requests/{id}/attachments/{attachmentId}` | `request.create` | the same statuses as `PATCH`; after submit only files the requester attached | ✅ |
+| `POST /requests/{id}/work-attachments` | `request.complete` | a file of the work (multipart `file`, no doc code) by whoever carries it (receiver, assignee, scope grant) in in_progress / on_hold / completed, else `409 REQ_STATE_INVALID`; after completed the requester is notified | ✅ |
+| `DELETE /requests/{id}/work-attachments/{attachmentId}` | `request.complete` | same statuses; only a file the caller attached | ✅ |
+| `PATCH /requests/{id}/receiver-form` | `request.complete` | `{data, expected_updated_at?}` merged into the receiver form without finishing. in_progress / on_hold: a draft, completeness not checked. completed: must stay complete (`422 REQ_FIELD_MISSING`), writes `request.edited` and notifies the requester. Not for flow v2 (`409 REQ_STEP_INVALID`) | ✅ |
 | `POST /requests/{id}/submit` | `request.create` | issues the number, starts the clock, creates the approval case. Missing docs → `422 REQ_DOC_MISSING`; no supervisor → `422 ORG_SUPERVISOR_MISSING` | ✅ |
 | `GET /requests?view=mine\|involved` | `request.read` | REQ-08 | ✅ |
 | `GET /requests/{id}` | `request.read` | masked per SCOPE-04; out of scope → 404 | ✅ |
@@ -288,6 +292,7 @@ single request.
 | `REQ_FIELD_MISSING` | 422 | required form fields missing (listed in `details`) |
 | `REQ_DOC_MISSING` | 422 | required attachments missing |
 | `REQ_STATE_INVALID` | 409 | action does not match the current status |
+| `REQ_STALE` | 409 | the request was saved after the caller loaded it — reload, then edit |
 | `REQ_TYPE_INACTIVE` | 422 | request type disabled for this company |
 | `ORG_SUPERVISOR_MISSING` | 422 | requester has no supervisor — contact an admin |
 | `APV_NOT_YOUR_TURN` | 409 | not the current step, or already decided |

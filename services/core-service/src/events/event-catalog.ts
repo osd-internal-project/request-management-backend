@@ -65,6 +65,12 @@ export const DOMAIN_EVENTS = {
    * so a workflow trigger starts once per reply.
    */
   crmEmailReceived: 'crm.email.received',
+  /**
+   * CD-298 — somebody pressed a gate button on a Pre-Sales request. Core only
+   * says who asked for what; OSD Workflow decides the gate and records it
+   * through `POST presales/requests/{ref}/gate`. One event per press.
+   */
+  presalesActionRequested: 'presales.request.action_requested',
 } as const;
 
 export type DomainEventName =
@@ -138,6 +144,17 @@ export interface CrmEmailEventPayload extends BasePayload {
   intent: string;
 }
 
+export interface PresalesActionEventPayload extends BasePayload {
+  action_id: string;
+  /** one of `PRESALES_ACTIONS` */
+  action: string;
+  request_id: string;
+  request_no: string | null;
+  actor_user_id: string;
+  actor_email: string | null;
+  note: string | null;
+}
+
 /** Discriminated by name so a subscriber cannot read the wrong shape. */
 export type DomainEvent =
   | { name: 'request.submitted'; payload: RequestEventPayload }
@@ -161,4 +178,8 @@ export type DomainEvent =
   | { name: 'lead.status_changed'; payload: LeadEventPayload }
   | { name: 'lead.intake_updated'; payload: LeadEventPayload }
   | { name: 'lead.converted'; payload: LeadEventPayload }
-  | { name: 'crm.email.received'; payload: CrmEmailEventPayload };
+  | { name: 'crm.email.received'; payload: CrmEmailEventPayload }
+  | {
+      name: 'presales.request.action_requested';
+      payload: PresalesActionEventPayload;
+    };

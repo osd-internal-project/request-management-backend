@@ -8,6 +8,7 @@
  */
 import { DOMAIN_EVENTS, type DomainEvent } from '../events/event-catalog';
 import { EMAIL_INTENTS } from '../mail/mail-rules';
+import { PRESALES_ACTIONS } from '../presales/presales-status-rules';
 
 export { nextAttemptDelayMs } from '../webhook/webhook-rules';
 
@@ -39,7 +40,8 @@ interface TriggerEventSpec {
  * lead status codes from CRM settings (`qualified`) — configuration, so the
  * screen offers whatever codes exist and nothing here names one.
  */
-export type TriggerFilterKind = 'request_type' | 'lead_status' | 'email_intent';
+export type TriggerFilterKind =
+  'request_type' | 'lead_status' | 'email_intent' | 'presales_action';
 
 interface TriggerFilter {
   kind: TriggerFilterKind;
@@ -67,6 +69,13 @@ const EMAIL_INTENT_FILTER: TriggerFilter = {
   kind: 'email_intent',
   field: 'intent',
   pattern: new RegExp(`^(${EMAIL_INTENTS.join('|')})$`),
+};
+
+/** CD-298 — which gate button was pressed — `PRESALES_ACTIONS`, fixed in code. */
+const PRESALES_ACTION_FILTER: TriggerFilter = {
+  kind: 'presales_action',
+  field: 'action',
+  pattern: new RegExp(`^(${PRESALES_ACTIONS.join('|')})$`),
 };
 
 /** `-` is what a workflow template reads as "none" (see process-refs.dto). */
@@ -166,6 +175,36 @@ export const WORKFLOW_TRIGGER_EVENTS: Readonly<
       leadId: text(p.lead_id),
       opportunityId: text(p.opportunity_id),
       quotationId: text(p.quotation_id),
+      companyId: text(p.company_id),
+    }),
+  },
+  /*
+    CD-298 — a gate button on a Pre-Sales request. The resource is the press
+    itself, so every press starts the workflow that decides the gate.
+  */
+  [DOMAIN_EVENTS.presalesActionRequested]: {
+    label: 'กดปุ่มด่านของคำขอ Pre-Sales',
+    resourceType: 'presales_action',
+    variables: [
+      'actionId',
+      'action',
+      'requestId',
+      'requestNo',
+      'actorUserId',
+      'actorEmail',
+      'note',
+      'companyId',
+    ],
+    filter: PRESALES_ACTION_FILTER,
+    resourceIdOf: (p) => String(p.action_id),
+    variablesOf: (p) => ({
+      actionId: text(p.action_id),
+      action: text(p.action),
+      requestId: text(p.request_id),
+      requestNo: text(p.request_no),
+      actorUserId: text(p.actor_user_id),
+      actorEmail: text(p.actor_email),
+      note: text(p.note),
       companyId: text(p.company_id),
     }),
   },
@@ -274,7 +313,7 @@ export function triggerProblems(input: {
     problems.push({
       field: 'type_codes',
       reason:
-        'เหตุการณ์นี้กรองไม่ได้ — กรองได้เฉพาะประเภทคำขอ สถานะ Lead หรือผลจัดประเภทอีเมล',
+        'เหตุการณ์นี้กรองไม่ได้ — กรองได้เฉพาะประเภทคำขอ สถานะ Lead ผลจัดประเภทอีเมล หรือปุ่มด่าน Pre-Sales',
     });
   }
   const filter = spec?.filter;
@@ -287,7 +326,9 @@ export function triggerProblems(input: {
           ? `รหัสสถานะ Lead ไม่ถูกต้อง: ${bad.join(', ')} (ตัวพิมพ์เล็ก เช่น qualified)`
           : filter.kind === 'email_intent'
             ? `ผลจัดประเภทอีเมลไม่ถูกต้อง: ${bad.join(', ')} (ใช้ได้: ${EMAIL_INTENTS.join(', ')})`
-            : `รหัสประเภทคำขอไม่ถูกต้อง: ${bad.join(', ')}`,
+            : filter.kind === 'presales_action'
+              ? `รหัสปุ่มไม่ถูกต้อง: ${bad.join(', ')} (ใช้ได้: ${PRESALES_ACTIONS.join(', ')})`
+              : `รหัสประเภทคำขอไม่ถูกต้อง: ${bad.join(', ')}`,
     });
   }
   if (input.channelId !== undefined && !CHANNEL_ID.test(input.channelId)) {

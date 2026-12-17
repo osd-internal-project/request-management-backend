@@ -216,7 +216,10 @@ async function main() {
     // ── people ───────────────────────────────────────────────────────────
     const people = await prisma.user.findMany({
       where: { companies: { some: { companyId: company.id } } },
-      include: { roles: { where: { companyId: company.id }, include: { role: true } } },
+      include: {
+        roles: { where: { companyId: company.id }, include: { role: true } },
+        companies: { where: { companyId: company.id }, select: { orgUnitId: true } },
+      },
     });
     const staff = readStaff();
     const byName = new Map(people.map((u) => [bareName(u.displayName), u]));
@@ -239,13 +242,21 @@ async function main() {
     for (const [code, person] of staff) {
       const user = byEmployee.get(code) ?? byName.get(bareName(person.name));
       if (user) {
+        // Fill an empty placement only: a person already placed may have been moved on screen on purpose.
+        const current = user.companies[0]?.orgUnitId ?? null;
+        const target = unitOf(person.dept);
+        if (current && target && current !== target) {
+          const name = units.find((u) => u.id === current)?.name ?? current;
+          notes.push(`${code} ${person.name} แผนกใน DB = ${name}, ต้นทาง = ${person.dept} — คงของ DB`);
+        }
         const data = {
           ...(user.employeeId ? {} : { employeeId: code }),
           ...(THAI.test(user.displayName) ? {} : { displayName: person.name }),
+          ...(!current && target ? { orgUnitId: target } : {}),
         };
         if (Object.keys(data).length) {
           actions.push({
-            label: `USER     ${user.username} ${JSON.stringify(data)}`,
+            label: `USER     ${user.username} ${JSON.stringify(data)}${'orgUnitId' in data ? ` (${person.dept})` : ''}`,
             run: async () => {
               await prisma.user.update({ where: { id: user.id }, data: { ...data } });
             },

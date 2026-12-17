@@ -1,0 +1,219 @@
+import { NotificationsService } from './notifications.service';
+
+/**
+ * 17 ธ.ค. 2569 — a request that goes into a team's queue tells the team: every
+ * member in the app only, the head in the app and by email/Teams as their
+ * settings allow (plan §3.4).
+ */
+
+const OSD = 'company-osd';
+const TEAM = 'ou-it';
+
+function serviceWith(
+  request: Record<string, unknown>,
+  members: string[] = ['u-a', 'u-b', 'u-head', 'u-requester'],
+) {
+  const created: {
+    userId: string;
+    eventType: string;
+    heldForDigest: boolean;
+  }[] = [];
+  const delivered: { channel: string; target: string }[] = [];
+  const emailed: string[] = [];
+
+  const prisma = {
+    request: { findUnique: jest.fn(() => Promise.resolve(request)) },
+    orgUnit: {
+      findFirst: jest.fn(() =>
+        Promise.resolve({ name: 'ฝ่ายไอที', managerUserId: 'u-head' }),
+      ),
+    },
+    orgClosure: {
+      findMany: jest.fn(() =>
+        Promise.resolve([
+          { descendantId: TEAM },
+          { descendantId: 'ou-it-dev' },
+        ]),
+      ),
+    },
+    user: {
+      findMany: jest.fn(() => Promise.resolve(members.map((id) => ({ id })))),
+      findUnique: jest.fn(() =>
+        Promise.resolve({
+          displayName: 'สมชาย ใจดี',
+          username: 'somchai',
+          email: 'x@osd.co.th',
+        }),
+      ),
+    },
+    notificationTemplate: { findUnique: jest.fn(() => Promise.resolve(null)) },
+    notificationPreference: {
+      // Somebody who batches their requests notices into a daily digest.
+      findUnique: jest.fn(() =>
+        Promise.resolve({
+          emailEnabled: true,
+          teamsEnabled: true,
+          categorySettings: {
+            my_requests: { email: true, frequency: 'daily' },
+          },
+        }),
+      ),
+    },
+    notification: {
+      create: jest.fn(({ data }: { data: (typeof created)[number] }) => {
+        created.push(data);
+        return Promise.resolve({ id: `n-${created.length}`, ...data });
+      }),
+    },
+    notificationDeliveryLog: {
+      create: jest.fn(({ data }: { data: (typeof delivered)[number] }) => {
+        delivered.push(data);
+        return Promise.resolve({});
+      }),
+    },
+    notificationEmailSetting: {
+      findMany: jest.fn(
+        ({ where }: { where: { eventType: { in: string[] } } }) =>
+          Promise.resolve(
+            where.eventType.in.map((eventType) => ({ eventType })),
+          ),
+      ),
+    },
+  };
+
+  const service = new NotificationsService(prisma as never, {} as never, null);
+  jest.spyOn(service, 'deliverEmail').mockImplementation((id: string) => {
+    emailed.push(id);
+    return Promise.resolve();
+  });
+
+  return { service, created, delivered, emailed, prisma };
+}
+
+const queued = {
+  companyId: OSD,
+  requestNo: 'OSD-IT-2612-0001',
+  status: 'submitted',
+  requesterId: 'u-requester',
+  receiverUserId: null,
+  assigneeUserId: null,
+  stepHolderUserId: null,
+  receiverOrgUnitId: TEAM,
+  requestType: { name: 'ขอสิทธิ์ระบบ' },
+};
+const draftBefore = {
+  status: 'draft',
+  requesterId: 'u-requester',
+  receiverUserId: null,
+  assigneeUserId: null,
+  stepHolderUserId: null,
+};
+const requester = { userId: 'u-requester', displayName: 'สมชาย ใจดี' };
+
+describe('a request queued for a team tells the team', () => {
+  it('tells every member in the app, never the requester', async () => {
+    const { service, created } = serviceWith(queued);
+
+    await service.requestHandedOver('req-1', draftBefore, requester, 'submit');
+
+    const members = created.filter(
+      (row) => row.eventType === 'request.team_queued',
+    );
+    expect(members.map((row) => row.userId).sort()).toEqual(['u-a', 'u-b']);
+  });
+
+  it('sends members nothing but the in-app notice — not held for a mailed digest', async () => {
+    const { service, created, delivered, emailed } = serviceWith(queued);
+
+    await service.requestHandedOver('req-1', draftBefore, requester, 'submit');
+
+    const members = created
+      .map((row, index) => ({ ...row, id: `n-${index + 1}` }))
+      .filter((row) => row.eventType === 'request.team_queued');
+    expect(members).toHaveLength(2);
+    // Their own setting batches `my_requests` daily; an in-app-only notice is
+    // delivered now instead, because the digest would mail it.
+    expect(members.every((row) => !row.heldForDigest)).toBe(true);
+    expect(
+      emailed.filter((id) => members.some((row) => row.id === id)),
+    ).toEqual([]);
+    expect(
+      delivered.filter((row) => ['u-a', 'u-b'].includes(row.target)),
+    ).toEqual([
+      expect.objectContaining({ channel: 'in_app' }),
+      expect.objectContaining({ channel: 'in_app' }),
+    ]);
+  });
+
+  it("tells the team's head through their usual channels", async () => {
+    const { service, created } = serviceWith(queued);
+
+    await service.requestHandedOver('req-1', draftBefore, requester, 'submit');
+
+    expect(created).toContainEqual(
+      expect.objectContaining({
+        userId: 'u-head',
+        eventType: 'request.team_queued_lead',
+      }),
+    );
+  });
+
+  it('says nothing to the team once somebody is named', async () => {
+    const { service, created } = serviceWith({
+      ...queued,
+      receiverUserId: 'u-a',
+    });
+
+    await service.requestHandedOver('req-1', draftBefore, requester, 'submit');
+
+    expect(created.map((row) => row.eventType)).not.toContain(
+      'request.team_queued',
+    );
+  });
+
+  it('does not repeat itself for a request that was already queued', async () => {
+    const { service, created } = serviceWith(queued);
+
+    await service.requestHandedOver(
+      'req-1',
+      { ...draftBefore, status: 'submitted' },
+      { userId: 'u-head', displayName: 'หัวหน้า' },
+      'return',
+    );
+
+    expect(created.map((row) => row.eventType)).not.toContain(
+      'request.team_queued',
+    );
+  });
+});
+
+describe('after permission before the work is granted (v1 / no flow)', () => {
+  it('tells the team when the request now waits in its queue', async () => {
+    const { service, created } = serviceWith(queued);
+
+    await service.requestQueuedIfWaiting('req-1', { userId: 'u-approver' });
+
+    expect(created.map((row) => row.eventType)).toContain(
+      'request.team_queued',
+    );
+  });
+
+  it('does nothing when it went to a named receiver', async () => {
+    const { service, created } = serviceWith({
+      ...queued,
+      receiverUserId: 'u-a',
+    });
+
+    await service.requestQueuedIfWaiting('req-1', { userId: 'u-approver' });
+
+    expect(created).toEqual([]);
+  });
+
+  it('does nothing for an approval after the work', async () => {
+    const { service, created } = serviceWith({ ...queued, status: 'approved' });
+
+    await service.requestQueuedIfWaiting('req-1', { userId: 'u-approver' });
+
+    expect(created).toEqual([]);
+  });
+});

@@ -134,6 +134,18 @@ export class SaveNotificationTemplateDto {
   body!: string;
 }
 
+/** The admin's email switch for one event, or for every event at once. */
+export class SetNotificationEmailDto {
+  @ApiPropertyOptional({ description: 'Defaults to the active company.' })
+  @IsOptional()
+  @IsString()
+  company_id?: string;
+
+  @ApiProperty()
+  @IsBoolean()
+  enabled!: boolean;
+}
+
 /** CD-53 — a company's setting for one reminder rule; params per the catalog. */
 export class SaveNotificationRuleDto {
   @ApiPropertyOptional({ description: 'Defaults to the active company.' })

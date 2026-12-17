@@ -1,4 +1,9 @@
-import { FormSchema, FormSchemaProperty } from './submit-rules';
+import {
+  FormFieldWidth,
+  FormSchema,
+  FormSchemaProperty,
+  isFormFieldWidth,
+} from './submit-rules';
 
 /**
  * A form field, as a caller with no form renderer needs it.
@@ -41,6 +46,8 @@ export interface FormField {
    * check.
    */
   readonly sensitive?: boolean;
+  /** Layout only, for callers that draw a form: share of a row. Absent = the caller's default. */
+  readonly width?: FormFieldWidth;
 }
 
 export type FormFieldType =
@@ -133,6 +140,9 @@ function toField(
         }
       : {}),
     ...(property['x-sensitive'] ? { sensitive: true } : {}),
+    ...(isFormFieldWidth(property['x-width'])
+      ? { width: property['x-width'] }
+      : {}),
   };
 }
 

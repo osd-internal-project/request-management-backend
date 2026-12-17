@@ -272,6 +272,22 @@ describe('ROLE-04 roles stay inside the admin company', () => {
     );
   });
 
+  it('creates a role holding admin.* and request.sensitive.read — 14 ธ.ค. 2569', async () => {
+    const { service, createRole } = rolesService({});
+    const permissions = ['admin.org.manage', 'request.sensitive.read'];
+
+    await service.createRole(
+      { code: 'x', name: 'X', permissions } as never,
+      adminOf(OSD),
+    );
+
+    expect(createRole).toHaveBeenCalledWith(
+      expect.objectContaining({ companyId: OSD }),
+      permissions,
+      expect.anything(),
+    );
+  });
+
   it('refuses to create a role in another company', async () => {
     const { service, createRole } = rolesService({});
 
@@ -338,7 +354,7 @@ describe('ROLE-04 roles stay inside the admin company', () => {
     );
   });
 
-  it('P7 — §5.4 is judged on what the person ends up holding (422)', async () => {
+  it('an admin may also hold a head role (request.sensitive.read) — 14 ธ.ค. 2569', async () => {
     const { service, grant } = rolesService({
       role: {
         ...role(OSD),
@@ -348,10 +364,8 @@ describe('ROLE-04 roles stay inside the admin company', () => {
       heldPermissions: ['admin.org.manage'],
     });
 
-    await expect(
-      service.grantRole('user-1', 'role-1', OSD, adminOf(OSD)),
-    ).rejects.toMatchObject({ code: 'UNPROCESSABLE' });
-    expect(grant).not.toHaveBeenCalled();
+    await service.grantRole('user-1', 'role-1', OSD, adminOf(OSD));
+    expect(grant).toHaveBeenCalled();
   });
 
   it('an admin may also hold employee (approval.decide) — 30 พ.ย. 2569', async () => {

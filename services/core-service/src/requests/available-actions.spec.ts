@@ -167,16 +167,16 @@ describe('authority matches the handler, role by role', () => {
   });
 
   /*
-    An approved request is finished being worked on but is not closed, so it
-    is still cancellable per the transition table — while `complete`, `hold`
-    and the rest are gone. The list is the flow's answer, not a fixed menu.
+    An approved request is finished being worked on but is not closed: the
+    requester may still close it, and nothing else moves it — not even cancel
+    (user decision 14 ธ.ค. 2569). The list is the flow's answer, not a fixed menu.
   */
   it('offers only what is still reachable once the result is accepted', () => {
     expect(
       names(
         availableActions(request({ status: 'approved' }), actor(REQUESTER)),
       ),
-    ).toEqual(['cancel', 'close', 'comment', 'create_child']);
+    ).toEqual(['close', 'comment', 'create_child']);
   });
 
   /*
@@ -232,8 +232,7 @@ describe('authority matches the handler, role by role', () => {
 
   /**
    * A grant is an intersection with the holder's own roles, never a gift —
-   * otherwise it would be a way around `assertSeparationOfDuties`, which only
-   * ever sees a role's permission set.
+   * otherwise it would be a second way to give someone a right their roles lack.
    */
   it('refuses a grant naming a permission the actor role does not hold', () => {
     const granted = actor(STRANGER, {
@@ -382,5 +381,69 @@ describe('approval actions follow the configuration, not a hard-coded list', () 
       'comment',
       'create_child',
     ]);
+  });
+});
+
+describe('a team queue and its head (17 ธ.ค. 2569)', () => {
+  const TEAM = 'unit-team';
+  const queued = request({
+    status: 'submitted',
+    receiverUserId: null,
+    assigneeUserId: null,
+    receiverOrgUnitId: TEAM,
+  });
+  const member = actor('user-member', {
+    memberUnitIds: [TEAM, 'unit-company'],
+  });
+  const teamHead = actor('user-team-head', { ledUnitIds: [TEAM] });
+
+  it('offers รับเรื่อง to every member while nobody is named', () => {
+    expect(names(availableActions(queued, member))).toContain('receive');
+    expect(names(availableActions(queued, teamHead))).toContain('receive');
+  });
+
+  it('offers it to nobody outside the team', () => {
+    expect(names(availableActions(queued, actor(STRANGER)))).not.toContain(
+      'receive',
+    );
+  });
+
+  it('stops offering it to the team once somebody is named', () => {
+    const named = { ...queued, receiverUserId: RECEIVER };
+
+    expect(names(availableActions(named, member))).not.toContain('receive');
+    expect(names(availableActions(named, actor(RECEIVER)))).toContain(
+      'receive',
+    );
+  });
+
+  it('offers transfer to the head of the receiving team and nobody else', () => {
+    expect(names(availableActions(queued, teamHead))).toContain('transfer');
+    expect(names(availableActions(queued, member))).not.toContain('transfer');
+    // Heading the group the request came *from* is not heading the team.
+    expect(names(availableActions(queued, head))).not.toContain('transfer');
+  });
+
+  it('offers transfer while the work is being done, not once it is over', () => {
+    const working = {
+      ...queued,
+      status: 'in_progress' as RequestStatus,
+      receiverUserId: RECEIVER,
+    };
+
+    expect(names(availableActions(working, teamHead))).toContain('transfer');
+    expect(
+      names(availableActions({ ...working, status: 'completed' }, teamHead)),
+    ).not.toContain('transfer');
+  });
+
+  it('is never reached by a scope grant — leading the team is the authority', () => {
+    const granted = actor(STRANGER, {
+      scopedByPermission: {
+        'request.complete': { unitIds: [TEAM], userIds: [] },
+      },
+    });
+
+    expect(hasAuthority('team_lead', queued, granted, false, null)).toBe(false);
   });
 });

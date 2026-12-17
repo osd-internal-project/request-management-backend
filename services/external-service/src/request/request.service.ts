@@ -401,6 +401,18 @@ export class RequestApiService {
           },
           actor,
         );
+      case 'transfer':
+        return this.requests.transfer(
+          id,
+          {
+            assignee_user_id: required(
+              dto.assignee_user_id,
+              'assignee_user_id',
+            ),
+            note: dto.note,
+          },
+          actor,
+        );
       case 'hold':
         return this.requests.hold(
           id,
@@ -520,7 +532,12 @@ export class RequestApiService {
     actor: Principal,
     authorization: string,
   ) {
-    if (dto.form_data) {
+    // `update` also edits a request already sent; one that cannot be submitted
+    // must not have its form changed before `submit` refuses it.
+    if (
+      dto.form_data &&
+      ['draft', 'returned'].includes((await this.requests.findOne(id, actor)).status)
+    ) {
       await this.requests.update(id, { form_data: dto.form_data }, actor);
     }
 

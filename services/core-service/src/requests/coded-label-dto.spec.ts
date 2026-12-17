@@ -132,3 +132,51 @@ describe('A2 can create a type whose code carries a hyphen', () => {
     expect(codeRejected('HR S 001')).toBe(true);
   });
 });
+
+describe('A2 SLA warning lead time is 1–168 whole hours, or cleared', () => {
+  const rejects = (value: unknown) => [
+    fieldsRejecting(
+      plainToInstance(UpdateRequestTypeDto, { sla_warn_hours: value }),
+    ),
+    fieldsRejecting(
+      plainToInstance(CreateRequestTypeDto, {
+        code: 'IT',
+        name: 'ขอ IT',
+        form_schema: { type: 'object', properties: {} },
+        sla_warn_hours: value,
+      }),
+    ).filter((field) => field === 'sla_warn_hours'),
+  ];
+
+  it.each([1, 4, 168])('accepts %p', (value) => {
+    expect(rejects(value)).toEqual([[], []]);
+  });
+
+  it('accepts null on update: the box was cleared, back to the default', () => {
+    expect(
+      fieldsRejecting(
+        plainToInstance(UpdateRequestTypeDto, { sla_warn_hours: null }),
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([0, 169, -1, 2.5, '8'])('refuses %p', (value) => {
+    expect(rejects(value)).toEqual([['sla_warn_hours'], ['sla_warn_hours']]);
+  });
+});
+
+describe('a request type description is optional plain text of at most 500 characters', () => {
+  const update = (description: unknown) =>
+    fieldsRejecting(plainToInstance(UpdateRequestTypeDto, { description }));
+
+  it('accepts text up to the limit, and null to clear it', () => {
+    expect(update('ใช้เมื่อต้องการเปลี่ยนค่าบนระบบจริง')).toEqual([]);
+    expect(update('ก'.repeat(500))).toEqual([]);
+    expect(update(null)).toEqual([]);
+  });
+
+  it('refuses 501 characters and anything that is not text', () => {
+    expect(update('ก'.repeat(501))).toEqual(['description']);
+    expect(update(42)).toEqual(['description']);
+  });
+});

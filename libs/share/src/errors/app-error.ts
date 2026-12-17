@@ -22,9 +22,12 @@ export const ErrorCatalog = {
   // --- §11.9 business codes ---
   COMPANY_FORBIDDEN: HttpStatus.FORBIDDEN,
   USER_SUSPENDED: HttpStatus.FORBIDDEN,
+  USER_IDENTITY_CONFLICT: HttpStatus.CONFLICT,
   REQ_FIELD_MISSING: HttpStatus.UNPROCESSABLE_ENTITY,
   REQ_DOC_MISSING: HttpStatus.UNPROCESSABLE_ENTITY,
   REQ_STATE_INVALID: HttpStatus.CONFLICT,
+  /** Someone saved the request after the caller loaded it; reload, then edit. */
+  REQ_STALE: HttpStatus.CONFLICT,
   /**
    * A parent request still has children running. 409 rather than 422: the
    * request is valid, the moment is wrong, and it becomes right on its own
@@ -87,7 +90,7 @@ export const ErrorCatalog = {
   LLM_QUOTA_EXCEEDED: HttpStatus.TOO_MANY_REQUESTS,
   /** CD-275 — an AI task switched off in the LLM settings. */
   LLM_TASK_DISABLED: HttpStatus.CONFLICT,
-  /** Object storage (MinIO/S3) is unreachable or refused the call. */
+  /** Object storage (S3 / Huawei OBS) is unreachable or refused the call. */
   STORAGE_UNAVAILABLE: HttpStatus.BAD_GATEWAY,
   /** REQ-03: the attachment row predates file storage and has no bytes behind it. */
   ATTACHMENT_NO_FILE: HttpStatus.NOT_FOUND,

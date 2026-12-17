@@ -22,7 +22,12 @@ import { nextRequestEventSeq } from '../requests/request-event-seq';
 import { RequestFlowService } from '../request-flow/request-flow.service';
 import { SlaService } from '../sla/sla.service';
 import { answersOf, stepOf } from '../requests/request-flow';
-import { scopeOf, type MilestoneFacts } from '../requests/request-flow-v2';
+import {
+  roleOf,
+  scopeOf,
+  type MilestoneFacts,
+} from '../requests/request-flow-v2';
+import { toFlow } from '../request-flow/request-flow.repository';
 import { ApprovalMatrixService } from './approval-matrix.service';
 import { AccessService, type MatrixLevel } from '../access/access.service';
 import type { Delegation } from '@prisma/client';
@@ -61,6 +66,7 @@ import {
   DecideDto,
   OpenCaseDto,
   PreviewChainDto,
+  PreviewFlowChainDto,
 } from './dto/approval.dto';
 
 /**
@@ -83,6 +89,26 @@ export interface ChainPreview {
     /** Everyone who could decide it; any one of them is enough. */
     candidate_user_ids: string[];
   }[];
+}
+
+/** One level of a flow step's ladder, named for the step it belongs to. */
+export type FlowChainStep = ChainPreview['steps'][number] & {
+  step_code: string;
+  step_name: string;
+};
+
+/**
+ * The approval steps a v2 flow would put a request through (§16 หน้าที่ 3).
+ *
+ * Split where the work first reaches the receiving side, because that is how
+ * the screen is laid out: permission to ask above the receiver, the check on
+ * finished work below.
+ */
+export interface FlowChainPreview {
+  /** False: this type has no v2 flow, and the matrix ladders are what route it. */
+  flow_v2: boolean;
+  before_work: FlowChainStep[];
+  after_work: FlowChainStep[];
 }
 
 /** One outcome inside a batch — APV-04 reports each case separately. */
@@ -635,6 +661,108 @@ export class ApprovalsService {
   }
 
   /**
+   * APV-02 for a type on a v2 flow: every approval step it would pass, with
+   * who decides each level, before a request exists.
+   *
+   * `previewChain` reads a matrix by subject, and a v2 flow routes off none —
+   * its ladders live on the steps (`openStepCaseV2`). หน้าที่ 3 went on asking
+   * for `request:<CODE>:pre` all the same, so FI05 (head, then executive)
+   * showed the single level its unused `:pre` matrix happened to hold, and the
+   * executive step appeared nowhere until the request stood on it (16 Dec 2026).
+   *
+   * Steps are read in flow order. A conditional exit may route around one;
+   * each is listed anyway, as every level of a ladder is, since the answers
+   * that choose the exit are not written yet. Nothing is written and nobody
+   * is notified, and a level with no holder is reported, not dropped — the
+   * same promise `previewChain` makes.
+   */
+  async previewFlowChain(
+    dto: PreviewFlowChainDto,
+    actor: Principal,
+  ): Promise<FlowChainPreview> {
+    const companyId = actor.activeCompanyId;
+    // Scoped by company, so a type id from elsewhere answers as "no flow".
+    const latest = await this.flows.latestFor(companyId, dto.request_type_id);
+    if (latest?.schemaVersion !== 2) {
+      return { flow_v2: false, before_work: [], after_work: [] };
+    }
+
+    const receiverId = dto.receiver_user_id ?? null;
+    if (receiverId && receiverId !== actor.userId) {
+      await this.access.assertChartOwnerInCompany(receiverId, companyId);
+    }
+    const requesterUnit = await this.access.orgUnitIdOf(
+      actor.userId,
+      companyId,
+    );
+    // Nobody chosen yet: the worker's chart falls back as `openCaseWithLevels` does.
+    const workerUnit = receiverId
+      ? await this.access.orgUnitIdOf(receiverId, companyId)
+      : requesterUnit;
+
+    const stages: Record<
+      'before_work' | 'after_work',
+      { code: string; name: string; approver: ResolvedApprover }[]
+    > = { before_work: [], after_work: [] };
+    let reachedWork = false;
+
+    const steps = [...toFlow(latest).steps].sort(
+      (a, b) => a.sortOrder - b.sortOrder,
+    );
+    for (const step of steps) {
+      const role = roleOf(scopeOf(step));
+      if (role === 'receiver' || role === 'worker') reachedWork = true;
+      if (role !== 'approver') continue;
+
+      const chain = await this.resolveLevels(
+        // Checked by `assertValidLevels` when the flow was published.
+        (Array.isArray(step.approvalLevels)
+          ? step.approvalLevels
+          : []) as MatrixLevel[],
+        {
+          requesterId: actor.userId,
+          orgUnitId: requesterUnit,
+          orgUnitFor: (level) =>
+            level.chartOf === 'worker' ? workerUnit : requesterUnit,
+        },
+        { keepUnresolved: true },
+      );
+      stages[reachedWork ? 'after_work' : 'before_work'].push(
+        ...chain.map((approver) => ({
+          code: step.code,
+          name: step.name,
+          approver,
+        })),
+      );
+    }
+
+    const names = await this.access.displayNamesOf(
+      [...stages.before_work, ...stages.after_work].flatMap(({ approver }) =>
+        approver.userId ? [approver.userId] : [],
+      ),
+      companyId,
+    );
+    const shown = (rows: (typeof stages)['before_work']): FlowChainStep[] =>
+      rows.map(({ code, name, approver }, index) => ({
+        step_no: index + 1,
+        step_code: code,
+        step_name: name,
+        position: approver.position,
+        user_id: approver.userId,
+        display_name: approver.userId
+          ? (names.get(approver.userId) ?? null)
+          : null,
+        candidate_user_ids: [...approver.candidateUserIds],
+      }));
+
+    return {
+      flow_v2: true,
+      before_work: shown(stages.before_work),
+      after_work: shown(stages.after_work),
+    };
+  }
+
+  /**
    * Does this subject have a published ladder in this company?
    *
    * The answer decides whether finished work gets checked at all. Eighteen of
@@ -691,6 +819,39 @@ export class ApprovalsService {
   /** Whether any approval matrix version routes this subject at all. */
   countMatricesFor(subjectType: string): Promise<number> {
     return this.matrix.countForSubject(subjectType);
+  }
+
+  /**
+   * Form fields any ladder of this request type tests (`:pre`, after-work, `:step:*`),
+   * read from each subject's newest published version — a future-dated one counts,
+   * so a field is not unlocked the day before it starts to route.
+   */
+  async conditionFieldsFor(
+    companyId: string,
+    typeCode: string,
+  ): Promise<string[]> {
+    const subject = `request:${typeCode}`;
+    const rows = (await this.matrix.list(companyId)).filter(
+      (row) =>
+        row.publishedAt !== null &&
+        (row.subjectType === subject ||
+          row.subjectType.startsWith(`${subject}:`)),
+    );
+    const newest = new Map<string, (typeof rows)[number]>();
+    for (const row of rows) {
+      if (!newest.has(row.subjectType)) newest.set(row.subjectType, row);
+    }
+    const fields = [...newest.values()]
+      .filter((row) => !row.retired)
+      // Levels are checked by `assertValidLevels` before a version is published.
+      .flatMap((row) =>
+        Array.isArray(row.levels)
+          ? (row.levels as unknown as MatrixLevel[])
+          : [],
+      )
+      .map((level) => level.condition?.field)
+      .filter((field): field is string => typeof field === 'string');
+    return [...new Set(fields)];
   }
 
   // --- APV-02 / APV-03 / APV-05: deciding ---------------------------------
@@ -1105,6 +1266,27 @@ export class ApprovalsService {
     if (outcome.event) await this.domainEvents.emit(outcome.event);
     if (outcome.v2From) {
       await this.flows.announceV2(outcome.v2From.requestId, outcome.v2From);
+      // The step after an approval belongs to someone: tell them it is theirs now.
+      // A return or refusal already reaches the requester as `approval.*`.
+      if (dto.decision === 'approve')
+        await this.notifications.requestHandedOver(
+          outcome.v2From.requestId,
+          null,
+          {
+            userId: actor.userId,
+            displayName: actor.displayName || actor.username,
+          },
+          'approval',
+        );
+    }
+
+    // 17 ธ.ค. 2569 — permission before the work was granted and the request
+    // now waits in a team's queue with nobody named: tell the team. A v2 flow
+    // is told above through the hand-over; anything else is a no-op there.
+    if (dto.decision === 'approve' && decided.requestId && !outcome.v2From) {
+      await this.notifications.requestQueuedIfWaiting(decided.requestId, {
+        userId: actor.userId,
+      });
     }
 
     if (outcome.nextCaseFor)

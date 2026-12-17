@@ -46,6 +46,7 @@ describe('Keycloak login only — token roles grant nothing', () => {
       ]),
       ledUnitIdsOf: jest.fn().mockResolvedValue([]),
       levelUnitIdsOf: jest.fn().mockResolvedValue([]),
+      memberUnitIdsOf: jest.fn().mockResolvedValue([]),
       scopedAccessOf: jest.fn().mockResolvedValue({
         readUnits: [],
         actUnits: [],

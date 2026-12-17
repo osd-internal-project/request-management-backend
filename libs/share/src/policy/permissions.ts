@@ -23,6 +23,12 @@ export const PERMISSIONS = {
     'request.cancel.own',
     'request.cancel.any',
     'request.complete',
+    /**
+     * A head hands a team's request to one of the team (17 ธ.ค. 2569): queued
+     * work to a named receiver, or work in hand to another member. Its own
+     * permission rather than `request.complete`, which every employee holds.
+     */
+    'request.transfer',
     'request.return',
     /** §7.1 amendment: park / resume work waiting on an external factor. */
     'request.hold',
@@ -413,6 +419,7 @@ export const PERMISSIONS = {
     'integration.request.create',
     'integration.request.read',
     'integration.request.complete',
+    'integration.request.transfer',
     'integration.request.hold',
     'integration.request.return',
     'integration.request.cancel.own',
@@ -468,6 +475,11 @@ export const PERMISSIONS = {
     'integration.crm.lead.read.all',
     /** workflow engine ส่งผลการเลื่อนขั้นที่ตัดสินแล้วกลับมา (`lwf-0001`). */
     'integration.crm.lead.stage',
+    /**
+     * CD-298 — OSD Workflow อ่านว่าคำขอ Pre-Sales อยู่ที่ใด และบันทึกด่านที่
+     * ตัดสินแล้วกลับมา (ASSIGNED … REVISION). ไม่เคยมอบให้ role ของคน.
+     */
+    'integration.presales.request.gate',
     /** ระบบภายนอกยิง Lead เข้ากองกลาง — เพิ่มได้อย่างเดียว อ่าน/แปลงไม่ได้. */
     'integration.crm.lead.create',
     /** AI agent ในนามบริษัท: `update` = รายละเอียด + intake data, `convert` = เปิดดีล. */
@@ -532,8 +544,8 @@ export const PERMISSIONS = {
  * interceptor holds no row to test a grant against.
  *
  * A grant never *widens* what a role holds: every check is an intersection
- * with the caller's own permissions, which is what keeps
- * `assertSeparationOfDuties` meaningful. It never *narrows* either — being the
+ * with the caller's own permissions, so roles stay the one place a right is
+ * given. It never *narrows* either — being the
  * requester, receiver, assignee, a named candidate, a delegate or the head of
  * the group works exactly as it did before any of this existed.
  */

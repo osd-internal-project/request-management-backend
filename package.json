@@ -55,6 +55,9 @@
     "osd:snapshot": "ts-node --compiler-options '{\"module\":\"commonjs\"}' -r dotenv/config libs/prisma/osd-snapshot-export.ts",
     "osd:sql": "ts-node --compiler-options '{\"module\":\"commonjs\"}' libs/prisma/osd-snapshot-sql.ts",
     "osd:types-sql": "ts-node --compiler-options '{\"module\":\"commonjs\"}' libs/prisma/osd-request-types-sql.ts",
+    "osd:types-extra-sql": "ts-node --compiler-options '{\"module\":\"commonjs\"}' libs/prisma/osd-types-extra-sql.ts",
+    "osd:requests-sql": "ts-node --compiler-options '{\"module\":\"commonjs\"}' libs/prisma/osd-requests-sql.ts",
+    "osd:run-number-sql": "ts-node --compiler-options '{\"module\":\"commonjs\"}' libs/prisma/osd-run-number-sql.ts",
     "osd:seed": "ts-node --compiler-options '{\"module\":\"commonjs\"}' -r dotenv/config libs/prisma/seed-osd.ts",
     "call-log:seed": "ts-node --compiler-options '{\"module\":\"commonjs\"}' -r dotenv/config libs/prisma/seed-call-log-type.ts",
     "presales:seed": "ts-node --compiler-options '{\"module\":\"commonjs\"}' -r dotenv/config libs/prisma/seed-presales-type.ts",
@@ -92,7 +95,8 @@
     "examples": "ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/generate-examples.ts",
     "tools": "ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/generate-tools.ts",
     "crm:gen": "python3 scripts/generate-crm-controllers.py",
-    "postman": "ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/generate-postman.ts"
+    "postman": "ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/generate-postman.ts",
+    "osd:repair-sql": "ts-node --compiler-options '{\"module\":\"commonjs\"}' libs/prisma/osd-repair-sql.ts"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.2.0",

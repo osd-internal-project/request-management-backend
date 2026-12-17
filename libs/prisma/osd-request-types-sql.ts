@@ -14,7 +14,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { SNAPSHOT_PATH, type OsdSnapshot, type Row } from './osd-snapshot';
 import { insert, lit } from './osd-snapshot-sql';
-import { REQUEST_LOG_DIR, interimFormSchema, readTypes, type CatalogType } from './request-log-source';
+import { REQUEST_LOG_DIR, interimFormSchema, interimReceiverFormSchema, readTypes, type CatalogType } from './request-log-source';
 
 const OUT_DIR = join(dirname(SNAPSHOT_PATH), 'sql');
 export const ACTOR = 'script:osd-request-types';
@@ -44,6 +44,7 @@ export function typesSql(snapshot: OsdSnapshot, types: CatalogType[], now: strin
     name: t.name,
     receiverOrgUnitId: unitOf(t.owner),
     formSchema: interimFormSchema(),
+    receiverFormSchema: interimReceiverFormSchema(),
     // requiredDocs / returnReasonCodes / subRequestTypes keep their '[]' default: lit() writes arrays as Postgres arrays.
     approvalPolicy: { mode: 'standard_chain', amount_field: 'amount', source_workflow: t.workflow || null, source_category: t.category || null },
     slaHours: t.slaDays === null ? null : t.slaDays * HOURS_PER_DAY,

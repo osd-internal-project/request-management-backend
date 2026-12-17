@@ -7,6 +7,8 @@ import { NotificationTemplateAdminService } from './notification-template-admin.
 import { NotificationTemplateController } from './notification-template.controller';
 import { NotificationRuleAdminService } from './notification-rule-admin.service';
 import { NotificationRuleController } from './notification-rule.controller';
+import { NotificationEmailSwitchService } from './notification-email-switch.service';
+import { NotificationEmailSwitchController } from './notification-email-switch.controller';
 import { PrismaTransactionService } from '@request-management/share';
 
 /**
@@ -19,6 +21,7 @@ import { PrismaTransactionService } from '@request-management/share';
     NotificationsController,
     NotificationTemplateController,
     NotificationRuleController,
+    NotificationEmailSwitchController,
   ],
   // Only core-service reads the log and runs the digest schedule —
   // external-service imports the domain module, never this one.
@@ -27,6 +30,7 @@ import { PrismaTransactionService } from '@request-management/share';
     NotificationDigestService,
     NotificationTemplateAdminService,
     NotificationRuleAdminService,
+    NotificationEmailSwitchService,
     PrismaTransactionService,
   ],
 })

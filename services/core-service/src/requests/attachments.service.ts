@@ -12,6 +12,8 @@ import { randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import { AttachmentRepository } from './attachment.repository';
 import { RequestsService } from './requests.service';
+import { REQUESTER_LIVE_EDIT, type EditSide } from './request-edits';
+import type { RequestWithType } from './request.repository';
 import { assertKnownDocCode } from './submit-rules';
 
 /** Rows written before file storage existed carry this prefix and no bytes. */
@@ -42,22 +44,14 @@ export class AttachmentsService {
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
   ) {}
 
-  /**
-   * Stores the file, then records it. The row is written only after the bytes
-   * are safe, so a row always has a file; a failed write removes the object.
-   */
+  /** REQ-03 — the requester's document, filed under one of the type's codes. */
   async upload(
     id: string,
     file: UploadedFile | undefined,
     docCode: string | undefined,
     actor: Principal,
   ): Promise<RequestAttachment> {
-    if (!file) {
-      throw new AppError('VALIDATION_FAILED', 'กรุณาเลือกไฟล์', [
-        { field: 'file', reason: 'required' },
-      ]);
-    }
-
+    const bytes = requireFile(file);
     const found = await this.requests.requireEditableOwn(
       id,
       actor,
@@ -65,6 +59,46 @@ export class AttachmentsService {
     );
     assertKnownDocCode(await this.requests.attachableDocs(found), docCode);
 
+    return this.store(found, bytes, docCode ?? null, actor, {
+      side: 'requester',
+      announce: REQUESTER_LIVE_EDIT.includes(found.status),
+    });
+  }
+
+  /**
+   * A file of the work itself, attached by whoever carries it (14 ธ.ค. 2569). No doc
+   * code: those are the requester's checklist. The requester hears of one added after
+   * the work was reported done.
+   */
+  async uploadWork(
+    id: string,
+    file: UploadedFile | undefined,
+    actor: Principal,
+  ): Promise<RequestAttachment> {
+    const bytes = requireFile(file);
+    const found = await this.requests.requireWorkEditable(
+      id,
+      actor,
+      'แนบเอกสารผลงาน',
+    );
+
+    return this.store(found, bytes, null, actor, {
+      side: 'receiver',
+      announce: found.status === 'completed',
+    });
+  }
+
+  /**
+   * Stores the file, then records it. The row is written only after the bytes
+   * are safe, so a row always has a file; a failed write removes the object.
+   */
+  private async store(
+    found: RequestWithType,
+    file: UploadedFile,
+    docCode: string | null,
+    actor: Principal,
+    rule: { side: EditSide; announce: boolean },
+  ): Promise<RequestAttachment> {
     const attachmentId = randomUUID();
     const fileName = safeFileName(file.originalname);
     const mimeType = file.mimetype || 'application/octet-stream';
@@ -75,14 +109,15 @@ export class AttachmentsService {
       size: file.size,
     });
 
+    let attachment: RequestAttachment;
     try {
-      return await this.transactions.execute(async (prisma) => {
+      attachment = await this.transactions.execute(async (prisma) => {
         const created = await this.attachments.create(
           {
             data: {
               id: attachmentId,
               requestId: found.id,
-              docCode: docCode ?? null,
+              docCode,
               fileName,
               mimeType,
               sizeBytes: file.size,
@@ -102,13 +137,18 @@ export class AttachmentsService {
             resourceId: created.id,
             after: {
               requestId: found.id,
-              docCode: docCode ?? null,
+              docCode,
               fileName,
               sizeBytes: file.size,
             },
           },
           { prisma },
         );
+        if (found.status !== 'draft') {
+          await this.requests.recordEdit(prisma, found, actor, rule.side, {
+            files_added: [fileName],
+          });
+        }
 
         return created;
       });
@@ -116,6 +156,15 @@ export class AttachmentsService {
       await this.discard(storageKey);
       throw error;
     }
+    if (rule.announce) {
+      await this.requests.announceEdit(
+        found,
+        actor,
+        rule.side,
+        `แนบไฟล์ ${fileName}`,
+      );
+    }
+    return attachment;
   }
 
   /** Readable by anyone who may open the request; 404 otherwise (SCOPE-03). */
@@ -165,4 +214,13 @@ export function safeFileName(name: string): string {
     .replace(/[\u0000-\u001f\u007f]/g, '')
     .trim();
   return (cleaned || 'file').slice(0, 255);
+}
+
+function requireFile(file: UploadedFile | undefined): UploadedFile {
+  if (!file) {
+    throw new AppError('VALIDATION_FAILED', 'กรุณาเลือกไฟล์', [
+      { field: 'file', reason: 'required' },
+    ]);
+  }
+  return file;
 }

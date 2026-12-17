@@ -175,3 +175,38 @@ describe('Role.visibilityLevel — how far up the holder’s own branch a view s
     ).resolves.toEqual([]);
   });
 });
+
+describe('memberUnitIdsOf — the team queues a person is in (17 ธ.ค. 2569)', () => {
+  it('is their own unit and every unit above it', async () => {
+    const { service } = serviceWith();
+
+    await expect(service.memberUnitIdsOf('ou_dev', OSD)).resolves.toEqual([
+      'ou_dev',
+      'ou_rnd',
+      'ou_inf',
+      'ou_company',
+    ]);
+  });
+
+  it('never reaches a sibling branch', async () => {
+    const { service } = serviceWith();
+
+    await expect(service.memberUnitIdsOf('ou_dev', OSD)).resolves.not.toContain(
+      'ou_ops',
+    );
+  });
+
+  it('drops units of another company (SCOPE-03)', async () => {
+    const { service } = serviceWith({ ou_company: OTHER });
+
+    await expect(service.memberUnitIdsOf('ou_dev', OSD)).resolves.not.toContain(
+      'ou_company',
+    );
+  });
+
+  it('is nothing for somebody with no unit', async () => {
+    const { service } = serviceWith();
+
+    await expect(service.memberUnitIdsOf(null, OSD)).resolves.toEqual([]);
+  });
+});
