@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AccessService } from './access.service';
 import { OrgUnitRepository } from './org-unit.repository';
 import { CompanyMemberRepository } from './company-member.repository';
+import { WorkflowTriggerRepository } from '../workflow-trigger/workflow-trigger.repository';
 
 /**
  * Read-only access to the org chart, and the questions answered from it.
@@ -12,7 +13,13 @@ import { CompanyMemberRepository } from './company-member.repository';
  * who may decide a level — and a copy in each is a copy that drifts.
  */
 @Module({
-  providers: [AccessService, OrgUnitRepository, CompanyMemberRepository],
+  providers: [
+    AccessService,
+    OrgUnitRepository,
+    CompanyMemberRepository,
+    // a level's LINE workflow is checked at publish (stateless repository)
+    WorkflowTriggerRepository,
+  ],
   exports: [AccessService, OrgUnitRepository, CompanyMemberRepository],
 })
 export class AccessModule {}

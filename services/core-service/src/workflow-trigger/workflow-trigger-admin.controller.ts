@@ -6,11 +6,16 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import { CurrentPrincipal, Permissions } from '@request-management/share';
+import {
+  AnyPermission,
+  CurrentPrincipal,
+  Permissions,
+} from '@request-management/share';
 import type { Principal } from '@request-management/share';
 import { WorkflowTriggerAdminService } from './workflow-trigger-admin.service';
 import {
   CreateWorkflowTriggerDto,
+  LineApprovalOptionDto,
   UpdateWorkflowTriggerDto,
   WorkflowStartRowDto,
   WorkflowTriggerEventDto,
@@ -32,6 +37,21 @@ export class WorkflowTriggerAdminController {
   @ApiOkResponse({ type: [WorkflowTriggerEventDto] })
   events() {
     return this.triggers.events();
+  }
+
+  @Get('line-approval')
+  @AnyPermission(
+    'admin.integration.manage',
+    'admin.approval-matrix.manage',
+    'admin.request-type.manage',
+  )
+  @ApiOperation({
+    summary:
+      'workflow "อนุมัติผ่าน LINE" ของบริษัทนี้ — ให้ชั้นอนุมัติ (matrix / flow v2) เลือก',
+  })
+  @ApiOkResponse({ type: [LineApprovalOptionDto] })
+  lineApproval(@CurrentPrincipal() principal: Principal) {
+    return this.triggers.lineApprovalOptions(principal);
   }
 
   @Get()

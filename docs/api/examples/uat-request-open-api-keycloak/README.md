@@ -1,7 +1,7 @@
 # UAT คำขอทั่วไปผ่าน Open API · ระบุคนด้วย Keycloak (`X-User-Token`)
 
 เดินคำขอทั่วไปหนึ่งใบตั้งแต่เปิดถึงปิด ใช้ `BS-01` ขอเปิด SO ซึ่งเป็น type ที่ไม่มี flow และไม่มีขั้นอนุมัติ
-`submitted → in_progress → completed → approved → closed` ตาม [workflows/types/GENERAL.md](../../../workflows/types/GENERAL.md)
+`submitted → in_progress → completed → approved → closed` ตาม [workflows/create-request-by-wf/types/GENERAL.md](../../../workflows/create-request-by-wf/types/GENERAL.md)
 ขั้นตอนและข้อมูลมาจาก [`use-case-curl.md` ข้อ 1](../use-case-curl.md) ต่างกันแค่วิธีระบุคน คือใช้ `X-User-Token` (access token ของคนนั้นจาก Keycloak realm `OSD`) แทน `X-Acting-User` (อีเมล)
 มีขั้นค้นหาและเปิดดูเพิ่มเข้ามา (05–07, 15–16) เพื่อให้เห็นว่าแต่ละคนหางานของตัวเองเจออย่างไร
 ไฟล์ `*.request.json` คือ request ของแต่ละขั้นในรูปแบบเดียวกับ [`uat-disbursement-open-api/`](../uat-disbursement-open-api/)

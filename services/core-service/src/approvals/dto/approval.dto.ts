@@ -192,6 +192,16 @@ export class DecideDto {
   @IsString()
   @MaxLength(2000)
   note?: string;
+
+  /**
+   * 18 ธ.ค. 2569 — the step the decision was asked on (a LINE card names it).
+   * Not the current step → 409: a card for level 1 must not decide level 2,
+   * even when the same person approves both.
+   */
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  expected_step_id?: string;
 }
 
 export class BatchDecideDto {

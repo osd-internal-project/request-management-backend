@@ -7,6 +7,7 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  IsUUID,
   MaxLength,
 } from 'class-validator';
 import { PageQueryDto } from '@request-management/share';
@@ -368,4 +369,16 @@ export class ExternalActionDto {
   @IsString()
   @MaxLength(2000)
   note?: string;
+
+  /** `approve`, `reject`, `send_back` — the step a LINE card was sent for. */
+  @ApiPropertyOptional({
+    description:
+      '**`approve`, `reject`, `send_back`** — ไม่บังคับ: id ของขั้นอนุมัติที่การ์ด/ลิงก์นี้ส่งมาให้ตัดสิน ' +
+      '(`approvalStepId` ที่ workflow "อนุมัติผ่าน LINE" ได้รับ) ถ้าขั้นนั้นตัดสินไปแล้ว ' +
+      'ตอบ `409 CONFLICT` (field `approval_step_id`, reason `step_moved`) แทนที่จะไปตัดสินขั้นถัดไป',
+    format: 'uuid',
+  })
+  @IsOptional()
+  @IsUUID()
+  approval_step_id?: string;
 }

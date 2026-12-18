@@ -113,6 +113,8 @@ function emitHarness(
       findUnique: jest.fn(() => Promise.resolve(preference)),
       upsert: jest.fn(() => Promise.resolve({})),
     },
+    // the preferences view says whether LINE is linked (อนุมัติผ่าน LINE)
+    userLineAccount: { findUnique: jest.fn(() => Promise.resolve(null)) },
     notification: {
       create: jest.fn((args: { data: Record<string, unknown> }) => {
         created.push(args.data);

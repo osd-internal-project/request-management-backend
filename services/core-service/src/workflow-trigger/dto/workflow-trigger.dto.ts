@@ -158,6 +158,20 @@ export class WorkflowTriggerEventDto {
   })
   filter_kind!:
     'request_type' | 'lead_status' | 'email_intent' | 'presales_action' | null;
+  @ApiProperty({
+    enum: ['event', 'approval_level'],
+    description:
+      '`event` = เริ่มทุกครั้งที่เกิดเหตุการณ์ · `approval_level` = เริ่มเฉพาะเมื่อชั้นอนุมัติที่ติ๊ก "ส่งอนุมัติผ่าน LINE" เลือก trigger นี้ (ส่งทีละผู้อนุมัติ)',
+  })
+  started_by!: 'event' | 'approval_level';
+}
+
+/** อนุมัติผ่าน LINE — a trigger an approval level may point at. */
+export class LineApprovalOptionDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty({ description: 'ปิด = ชั้นที่เลือกไว้ไม่ส่งการ์ด จนกว่าจะเปิด' })
+  active!: boolean;
 }
 
 export class WorkflowTriggerLastStartDto {
