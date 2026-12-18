@@ -1673,6 +1673,10 @@ model ApprovalStep {
   escalationLevel Int     @default(0)
   /// Why a `skipped` step was never asked: `condition` or `same_approver`.
   skipReason      String?
+  /// 18 ธ.ค. 2569 — copied from the level's `line.workflowTriggerId` at open: the
+  /// `approval.line` workflow trigger that sends this step's candidates a LINE card.
+  /// Null = no LINE for this step. Not a relation: a retired trigger must not block the case.
+  lineWorkflowTriggerId String?
 
   votes ApprovalVote[]
 
@@ -1867,6 +1871,9 @@ model NotificationPreference {
   emailEnabled Boolean @default(true)
   /// CD-51 — Teams master switch (the channel exists only when TEAMS_MODE is set).
   teamsEnabled Boolean @default(true)
+  /// 18 ธ.ค. 2569 — take approval cards in LINE (needs a linked LINE in this company).
+  /// On by default: a person with no row counts as on.
+  lineApprovalEnabled Boolean @default(true)
 
   /// CD-52 — per category `{ approval: { email: true, frequency: "daily" }, … }`;
   /// a category not listed is email on, immediate.

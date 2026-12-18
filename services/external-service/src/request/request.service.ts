@@ -580,7 +580,13 @@ export class RequestApiService {
 
     return this.approvals.decide(
       approvalCase.id,
-      { decision, note: required(dto.note, 'note') },
+      {
+        decision,
+        note: required(dto.note, 'note'),
+        ...(dto.approval_step_id
+          ? { expected_step_id: dto.approval_step_id }
+          : {}),
+      },
       actor,
     );
   }

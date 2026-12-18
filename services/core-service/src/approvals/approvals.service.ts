@@ -344,6 +344,7 @@ export class ApprovalsService {
               noteRequired: step.noteRequired ?? 'always',
               slaHours: step.slaHours ?? null,
               skipReason: step.skipReason ?? null,
+              lineWorkflowTriggerId: step.lineWorkflowTriggerId ?? null,
               // Only the first asked step is actionable; the rest wait their
               // turn, which is what stops the ladder being skipped.
               status: step.skipReason
@@ -525,6 +526,7 @@ export class ApprovalsService {
         mode: level.mode ?? 'any',
         noteRequired: level.noteRequired ?? 'always',
         slaHours: level.slaHours ?? null,
+        lineWorkflowTriggerId: level.line?.workflowTriggerId ?? null,
       } as const;
 
       // A level whose condition does not hold is kept, marked, and never asked.
@@ -943,6 +945,15 @@ export class ApprovalsService {
         throw new AppError('CONFLICT', 'ไม่พบชั้นอนุมัติปัจจุบัน');
       }
 
+      // A LINE card names its step: pressed after that step was decided, it must not decide the next.
+      if (dto.expected_step_id && dto.expected_step_id !== step.id) {
+        throw new AppError(
+          'CONFLICT',
+          'ขั้นอนุมัตินี้ตัดสินไปแล้ว — เปิดคำขอที่หน้าเว็บเพื่อดูสถานะล่าสุด',
+          [{ field: 'approval_step_id', reason: 'step_moved' }],
+        );
+      }
+
       const { delegation, via } = await this.authorise(
         prisma,
         found,
@@ -1262,6 +1273,23 @@ export class ApprovalsService {
       dto.decision,
       dto.note ?? null,
     );
+
+    // 18 ธ.ค. 2569 — the next level is waiting: the same signal the case's first
+    // level sends at open, so a consumer (the LINE card) reaches level 2 onwards.
+    if (decided.status === 'pending') {
+      await this.domainEvents.emit({
+        name: DOMAIN_EVENTS.approvalStepPending,
+        payload: {
+          company_id: decided.companyId,
+          case_id: decided.id,
+          request_id: decided.requestId,
+          step: decided.currentStep,
+          approver_id:
+            decided.steps.find((step) => step.stepNo === decided.currentStep)
+              ?.approverUserId ?? null,
+        },
+      });
+    }
 
     if (outcome.event) await this.domainEvents.emit(outcome.event);
     if (outcome.v2From) {

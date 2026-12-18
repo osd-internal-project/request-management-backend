@@ -21,6 +21,12 @@ export type TriggerVariables = Record<string, string>;
 interface TriggerEventSpec {
   /** Shown in the admin screen. */
   label: string;
+  /**
+   * `event` (default): every occurrence of the domain event starts it.
+   * `approval_level`: never started by an event — only an approval level that
+   * names the trigger (`LevelOptions.line`) starts it, per approver.
+   */
+  startedBy?: 'event' | 'approval_level';
   /** What the resource id of a start is. */
   resourceType: string;
   /** The workflow's Start inputs this event sends, in order. */
@@ -77,6 +83,34 @@ const PRESALES_ACTION_FILTER: TriggerFilter = {
   field: 'action',
   pattern: new RegExp(`^(${PRESALES_ACTIONS.join('|')})$`),
 };
+
+/**
+ * 18 ธ.ค. 2569 — อนุมัติผ่าน LINE. Not a domain event: `LineApprovalDispatchService`
+ * starts a trigger of this kind for each approver of a step whose level names it.
+ */
+export const LINE_APPROVAL_EVENT = 'approval.line';
+
+/** What one LINE approval card is about — built by `LineApprovalDispatchService`. */
+export const LINE_APPROVAL_VARIABLES = [
+  'requestId',
+  'requestNo',
+  'typeCode',
+  'typeName',
+  'companyId',
+  'caseId',
+  'approvalStepId',
+  'stepNo',
+  'stepCount',
+  'approverUserId',
+  'approverEmail',
+  'approverName',
+  'approverLineUserId',
+  'onBehalfOfName',
+  'requesterName',
+  'summaryText',
+  'amountText',
+  'webUrl',
+] as const;
 
 /** `-` is what a workflow template reads as "none" (see process-refs.dto). */
 const NONE = '-';
@@ -211,6 +245,18 @@ export const WORKFLOW_TRIGGER_EVENTS: Readonly<
   [DOMAIN_EVENTS.requestSubmitted]: requestEvent('ยื่นคำขอ'),
   [DOMAIN_EVENTS.requestApproved]: requestEvent('คำขอได้รับอนุมัติ'),
   [DOMAIN_EVENTS.requestCompleted]: requestEvent('คำขอปิดงานแล้ว'),
+  [LINE_APPROVAL_EVENT]: {
+    label: 'อนุมัติผ่าน LINE (ขั้นอนุมัติที่ติ๊กไว้)',
+    startedBy: 'approval_level',
+    resourceType: 'approval_step',
+    variables: LINE_APPROVAL_VARIABLES,
+    filter: null,
+    resourceIdOf: (p) => `${String(p.approvalStepId)}:${String(p.approverUserId)}`,
+    variablesOf: (p) =>
+      Object.fromEntries(
+        LINE_APPROVAL_VARIABLES.map((name) => [name, text(p[name])]),
+      ),
+  },
   [DOMAIN_EVENTS.esignCompleted]: {
     label: 'ลงนามอิเล็กทรอนิกส์ครบ',
     resourceType: 'esign_envelope',
@@ -227,6 +273,11 @@ export const WORKFLOW_TRIGGER_EVENTS: Readonly<
 };
 
 export const TRIGGER_EVENT_KEYS = Object.keys(WORKFLOW_TRIGGER_EVENTS);
+
+/** The keys a domain event starts — every kind but those an approval level starts. */
+export const EVENT_STARTED_KEYS = TRIGGER_EVENT_KEYS.filter(
+  (key) => WORKFLOW_TRIGGER_EVENTS[key].startedBy !== 'approval_level',
+);
 
 /**
  * Events whose trigger starts a workflow for a Lead. While a company has an
@@ -288,6 +339,49 @@ export function sampleVariables(
       name === 'companyId' ? companyId : `TEST-${name}`,
     ]),
   );
+}
+
+/** A field's value as one line of a LINE card. */
+function answerText(value: unknown, field: { type: string; trueLabel?: string; falseLabel?: string }): string {
+  if (value === null || value === undefined || value === '') return '';
+  if (field.type === 'table') {
+    return Array.isArray(value) && value.length ? `${value.length} รายการ` : '';
+  }
+  if (field.type === 'boolean') {
+    return value === true ? (field.trueLabel ?? 'ใช่') : (field.falseLabel ?? 'ไม่ใช่');
+  }
+  if (Array.isArray(value)) return value.map(String).join(', ');
+  if (typeof value === 'object') return '';
+  return String(value).replace(/\s+/g, ' ').trim();
+}
+
+/** Cap on the card's summary — LINE's flex text has room, the approver's attention less. */
+export const SUMMARY_MAX = 1500;
+
+/**
+ * "ชื่อช่อง: ค่า" per answered field, in the form's order. Sensitive fields
+ * (`x-sensitive`) never leave the system on a LINE card — the approver opens
+ * the web for those.
+ */
+export function lineSummaryText(
+  fields: readonly {
+    key: string;
+    label: string;
+    type: string;
+    sensitive?: boolean;
+    trueLabel?: string;
+    falseLabel?: string;
+  }[],
+  answers: Readonly<Record<string, unknown>>,
+): string {
+  const lines: string[] = [];
+  for (const field of fields) {
+    if (field.sensitive) continue;
+    const value = answerText(answers[field.key], field);
+    if (value) lines.push(`${field.label}: ${value}`);
+  }
+  const all = lines.join('\n');
+  return all.length > SUMMARY_MAX ? `${all.slice(0, SUMMARY_MAX - 1)}…` : all;
 }
 
 /** OSD Workflow channel ids are lowercase alphanumerics (cuid). */

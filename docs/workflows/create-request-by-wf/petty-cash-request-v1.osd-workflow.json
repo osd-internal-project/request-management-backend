@@ -1,0 +1,3517 @@
+{
+  "format": "osd-workflow",
+  "schemaVersion": "1.0",
+  "exportedAt": "2026-12-18T03:06:24.729Z",
+  "kind": "WORKFLOW",
+  "workflow": {
+    "key": "petty-cash-request",
+    "name": "เบิกเงิน 1 · ขอและอนุมัติผ่าน LINE (FI06/FI05)",
+    "edges": [
+      {
+        "id": "start__init",
+        "source": "start",
+        "target": "init",
+        "default": true
+      },
+      {
+        "id": "init__pickType",
+        "source": "init",
+        "target": "pickType",
+        "default": true
+      },
+      {
+        "id": "pickType__getForm",
+        "source": "pickType",
+        "target": "getForm",
+        "default": true
+      },
+      {
+        "id": "getForm__prepareForm",
+        "source": "getForm",
+        "target": "prepareForm",
+        "default": true
+      },
+      {
+        "id": "prepareForm__formCheck",
+        "source": "prepareForm",
+        "target": "formCheck",
+        "default": true
+      },
+      {
+        "id": "formCheck__typeRoute",
+        "rule": {
+          "match": "ALL",
+          "rules": [
+            {
+              "field": "formOk",
+              "operator": "is_true"
+            }
+          ]
+        },
+        "label": "พร้อม",
+        "source": "formCheck",
+        "target": "typeRoute",
+        "default": false
+      },
+      {
+        "id": "formCheck__showFailed",
+        "source": "formCheck",
+        "target": "showFailed",
+        "default": true
+      },
+      {
+        "id": "typeRoute__fillFI06",
+        "rule": {
+          "match": "ALL",
+          "rules": [
+            {
+              "field": "typeCode",
+              "value": "FI06",
+              "operator": "equals"
+            }
+          ]
+        },
+        "label": "FI06",
+        "source": "typeRoute",
+        "target": "fillFI06",
+        "default": false
+      },
+      {
+        "id": "typeRoute__fillFI05",
+        "source": "typeRoute",
+        "target": "fillFI05",
+        "default": true
+      },
+      {
+        "id": "fillFI06__buildRequest",
+        "source": "fillFI06",
+        "target": "buildRequest",
+        "default": true
+      },
+      {
+        "id": "fillFI05__buildRequest",
+        "source": "fillFI05",
+        "target": "buildRequest",
+        "default": true
+      },
+      {
+        "id": "buildRequest__itemsCheck",
+        "source": "buildRequest",
+        "target": "itemsCheck",
+        "default": true
+      },
+      {
+        "id": "itemsCheck__findRequesterLine",
+        "rule": {
+          "match": "ALL",
+          "rules": [
+            {
+              "field": "itemsOk",
+              "operator": "is_true"
+            }
+          ]
+        },
+        "label": "ถูกต้อง",
+        "source": "itemsCheck",
+        "target": "findRequesterLine",
+        "default": false
+      },
+      {
+        "id": "itemsCheck__showItemsError",
+        "source": "itemsCheck",
+        "target": "showItemsError",
+        "default": true
+      },
+      {
+        "id": "showItemsError__typeRoute",
+        "source": "showItemsError",
+        "target": "typeRoute",
+        "default": true
+      },
+      {
+        "id": "createRequest__rememberRequest",
+        "source": "createRequest",
+        "target": "rememberRequest",
+        "default": true
+      },
+      {
+        "id": "findRequesterLine__findReceiverLine",
+        "source": "findRequesterLine",
+        "target": "findReceiverLine",
+        "default": true
+      },
+      {
+        "id": "findReceiverLine__createRequest",
+        "source": "findReceiverLine",
+        "target": "createRequest",
+        "default": true
+      },
+      {
+        "id": "rememberRequest__showSubmitted",
+        "source": "rememberRequest",
+        "target": "showSubmitted",
+        "default": true
+      },
+      {
+        "id": "showSubmitted__readSubmitted",
+        "source": "showSubmitted",
+        "target": "readSubmitted",
+        "default": true
+      },
+      {
+        "id": "readSubmitted__pickHead",
+        "source": "readSubmitted",
+        "target": "pickHead",
+        "default": true
+      },
+      {
+        "id": "pickHead__findHeadLine",
+        "source": "pickHead",
+        "target": "findHeadLine",
+        "default": true
+      },
+      {
+        "id": "findHeadLine__headWho",
+        "source": "findHeadLine",
+        "target": "headWho",
+        "default": true
+      },
+      {
+        "id": "headWho__notifySubmitted",
+        "source": "headWho",
+        "target": "notifySubmitted",
+        "default": true
+      },
+      {
+        "id": "notifySubmitted__askHead",
+        "source": "notifySubmitted",
+        "target": "askHead",
+        "default": true
+      },
+      {
+        "id": "askHead__waitHead",
+        "source": "askHead",
+        "target": "waitHead",
+        "default": true
+      },
+      {
+        "id": "waitHead__headCheck",
+        "source": "waitHead",
+        "target": "headCheck",
+        "default": true
+      },
+      {
+        "id": "headCheck__approveHead",
+        "rule": {
+          "match": "ALL",
+          "rules": [
+            {
+              "field": "headDecision",
+              "value": "pc-ok-Q7m2Vx9L",
+              "operator": "equals"
+            }
+          ]
+        },
+        "label": "อนุมัติ",
+        "source": "headCheck",
+        "target": "approveHead",
+        "default": false
+      },
+      {
+        "id": "headCheck__rejectHead",
+        "rule": {
+          "match": "ALL",
+          "rules": [
+            {
+              "field": "headDecision",
+              "value": "pc-no-R4t8Kp2W",
+              "operator": "equals"
+            }
+          ]
+        },
+        "label": "ไม่อนุมัติ",
+        "source": "headCheck",
+        "target": "rejectHead",
+        "default": false
+      },
+      {
+        "id": "headCheck__lineFailed",
+        "source": "headCheck",
+        "target": "lineFailed",
+        "default": true
+      },
+      {
+        "id": "approveHead__readAfterHead",
+        "source": "approveHead",
+        "target": "readAfterHead",
+        "default": true
+      },
+      {
+        "id": "readAfterHead__stepCheck",
+        "source": "readAfterHead",
+        "target": "stepCheck",
+        "default": true
+      },
+      {
+        "id": "stepCheck__pickExec",
+        "rule": {
+          "match": "ALL",
+          "rules": [
+            {
+              "field": "reply.currentStepCode",
+              "value": "EXEC",
+              "operator": "equals"
+            }
+          ]
+        },
+        "label": "EXEC (FI05)",
+        "source": "stepCheck",
+        "target": "pickExec",
+        "default": false
+      },
+      {
+        "id": "pickExec__findExecLine",
+        "source": "pickExec",
+        "target": "findExecLine",
+        "default": true
+      },
+      {
+        "id": "findExecLine__execWho",
+        "source": "findExecLine",
+        "target": "execWho",
+        "default": true
+      },
+      {
+        "id": "execWho__notifyHeadApproved",
+        "source": "execWho",
+        "target": "notifyHeadApproved",
+        "default": true
+      },
+      {
+        "id": "notifyHeadApproved__askExec",
+        "source": "notifyHeadApproved",
+        "target": "askExec",
+        "default": true
+      },
+      {
+        "id": "stepCheck__approvedBy",
+        "rule": {
+          "match": "ALL",
+          "rules": [
+            {
+              "field": "reply.currentStepCode",
+              "value": "RECEIVE",
+              "operator": "equals"
+            }
+          ]
+        },
+        "label": "RECEIVE",
+        "source": "stepCheck",
+        "target": "approvedBy",
+        "default": false
+      },
+      {
+        "id": "stepCheck__unknownStep",
+        "source": "stepCheck",
+        "target": "unknownStep",
+        "default": true
+      },
+      {
+        "id": "unknownStep__lineFailed",
+        "source": "unknownStep",
+        "target": "lineFailed",
+        "default": true
+      },
+      {
+        "id": "askExec__waitExec",
+        "source": "askExec",
+        "target": "waitExec",
+        "default": true
+      },
+      {
+        "id": "waitExec__execCheck",
+        "source": "waitExec",
+        "target": "execCheck",
+        "default": true
+      },
+      {
+        "id": "execCheck__approveExec",
+        "rule": {
+          "match": "ALL",
+          "rules": [
+            {
+              "field": "execDecision",
+              "value": "pc-ok-Q7m2Vx9L",
+              "operator": "equals"
+            }
+          ]
+        },
+        "label": "อนุมัติ",
+        "source": "execCheck",
+        "target": "approveExec",
+        "default": false
+      },
+      {
+        "id": "execCheck__rejectExec",
+        "rule": {
+          "match": "ALL",
+          "rules": [
+            {
+              "field": "execDecision",
+              "value": "pc-no-R4t8Kp2W",
+              "operator": "equals"
+            }
+          ]
+        },
+        "label": "ไม่อนุมัติ",
+        "source": "execCheck",
+        "target": "rejectExec",
+        "default": false
+      },
+      {
+        "id": "execCheck__lineFailed",
+        "source": "execCheck",
+        "target": "lineFailed",
+        "default": true
+      },
+      {
+        "id": "approveExec__approvedBy",
+        "source": "approveExec",
+        "target": "approvedBy",
+        "default": true
+      },
+      {
+        "id": "approvedBy__notifyApproved",
+        "source": "approvedBy",
+        "target": "notifyApproved",
+        "default": true
+      },
+      {
+        "id": "notifyApproved__askReceiver",
+        "source": "notifyApproved",
+        "target": "askReceiver",
+        "default": true
+      },
+      {
+        "id": "askReceiver__waitReceiver",
+        "source": "askReceiver",
+        "target": "waitReceiver",
+        "default": true
+      },
+      {
+        "id": "waitReceiver__receiverCheck",
+        "source": "waitReceiver",
+        "target": "receiverCheck",
+        "default": true
+      },
+      {
+        "id": "receiverCheck__receive",
+        "rule": {
+          "match": "ALL",
+          "rules": [
+            {
+              "field": "receiverDecision",
+              "value": "pc-recv-ok-L2f8Gs4N",
+              "operator": "equals"
+            }
+          ]
+        },
+        "label": "รับ",
+        "source": "receiverCheck",
+        "target": "receive",
+        "default": false
+      },
+      {
+        "id": "receiverCheck__cancelRequest",
+        "rule": {
+          "match": "ALL",
+          "rules": [
+            {
+              "field": "receiverDecision",
+              "value": "pc-recv-no-J6x1Pd3E",
+              "operator": "equals"
+            }
+          ]
+        },
+        "label": "ไม่รับ",
+        "source": "receiverCheck",
+        "target": "cancelRequest",
+        "default": false
+      },
+      {
+        "id": "receiverCheck__lineFailed",
+        "source": "receiverCheck",
+        "target": "lineFailed",
+        "default": true
+      },
+      {
+        "id": "receive__readDisbursement",
+        "source": "receive",
+        "target": "readDisbursement",
+        "default": true
+      },
+      {
+        "id": "readDisbursement__acceptedResult",
+        "source": "readDisbursement",
+        "target": "acceptedResult",
+        "default": true
+      },
+      {
+        "id": "acceptedResult__notifyAccepted",
+        "source": "acceptedResult",
+        "target": "notifyAccepted",
+        "default": true
+      },
+      {
+        "id": "notifyAccepted__doneAccepted",
+        "source": "notifyAccepted",
+        "target": "doneAccepted",
+        "default": true
+      },
+      {
+        "id": "rejectHead__rejectedResult",
+        "source": "rejectHead",
+        "target": "rejectedResult",
+        "default": true
+      },
+      {
+        "id": "rejectExec__rejectedResult",
+        "source": "rejectExec",
+        "target": "rejectedResult",
+        "default": true
+      },
+      {
+        "id": "rejectedResult__notifyRejected",
+        "source": "rejectedResult",
+        "target": "notifyRejected",
+        "default": true
+      },
+      {
+        "id": "notifyRejected__doneRejected",
+        "source": "notifyRejected",
+        "target": "doneRejected",
+        "default": true
+      },
+      {
+        "id": "cancelRequest__cancelledResult",
+        "source": "cancelRequest",
+        "target": "cancelledResult",
+        "default": true
+      },
+      {
+        "id": "cancelledResult__notifyCancelled",
+        "source": "cancelledResult",
+        "target": "notifyCancelled",
+        "default": true
+      },
+      {
+        "id": "notifyCancelled__doneCancelled",
+        "source": "notifyCancelled",
+        "target": "doneCancelled",
+        "default": true
+      },
+      {
+        "id": "apiFailed__showFailed",
+        "source": "apiFailed",
+        "target": "showFailed",
+        "default": true
+      },
+      {
+        "id": "showFailed__doneFailed",
+        "source": "showFailed",
+        "target": "doneFailed",
+        "default": true
+      },
+      {
+        "id": "lineFailed__notifyFailed",
+        "source": "lineFailed",
+        "target": "notifyFailed",
+        "default": true
+      },
+      {
+        "id": "notifyFailed__actorCheck",
+        "source": "notifyFailed",
+        "target": "actorCheck",
+        "default": true
+      },
+      {
+        "id": "actorCheck__notifyActorFailed",
+        "rule": {
+          "match": "ALL",
+          "rules": [
+            {
+              "field": "actorLine.line_user_id",
+              "operator": "is_not_blank"
+            }
+          ]
+        },
+        "label": "มีคนกด",
+        "source": "actorCheck",
+        "target": "notifyActorFailed",
+        "default": false
+      },
+      {
+        "id": "actorCheck__showFailed",
+        "source": "actorCheck",
+        "target": "showFailed",
+        "default": true
+      },
+      {
+        "id": "notifyActorFailed__showFailed",
+        "source": "notifyActorFailed",
+        "target": "showFailed",
+        "default": true
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "name": "เริ่ม",
+        "type": "start",
+        "config": {
+          "triggerType": "MANUAL"
+        },
+        "version": 1,
+        "position": {
+          "x": 80,
+          "y": 420
+        }
+      },
+      {
+        "id": "init",
+        "name": "ผู้ขอ = คนที่ login แชท",
+        "type": "transform",
+        "config": {
+          "mappings": [
+            {
+              "source": "{{ osdWorkflowActingUserEmail }}",
+              "target": "requesterEmail"
+            }
+          ]
+        },
+        "version": 2,
+        "position": {
+          "x": 384,
+          "y": 420
+        }
+      },
+      {
+        "id": "pickType",
+        "name": "เลือกประเภทการเบิก",
+        "type": "wait_input",
+        "config": {
+          "ui": {
+            "type": "NATIVE"
+          },
+          "waitMode": "ALWAYS",
+          "inputSchema": [
+            {
+              "key": "typeCode",
+              "type": "enum",
+              "label": "ประเภทการเบิก",
+              "options": [
+                {
+                  "label": "FI06 เงินสดย่อย (จ่ายไปแล้ว ขอเบิกคืน)",
+                  "value": "FI06"
+                },
+                {
+                  "label": "FI05 เงินทดรองจ่าย (ขอเงินไปก่อน เคลียร์ทีหลัง)",
+                  "value": "FI05"
+                }
+              ],
+              "required": true
+            }
+          ]
+        },
+        "version": 2,
+        "position": {
+          "x": 688,
+          "y": 420
+        }
+      },
+      {
+        "id": "getForm",
+        "name": "ดึงฟอร์มของประเภท",
+        "type": "rest",
+        "config": {
+          "path": "/request/request-types/{code}/form",
+          "method": "GET",
+          "baseUrl": "https://ctd-dev.osd.co.th/external-api/api/v1/",
+          "headers": {
+            "X-Acting-User": "{requesterEmail}"
+          },
+          "outputSchema": [
+            {
+              "key": "reply",
+              "type": "object",
+              "label": "ดึงฟอร์มของประเภท",
+              "required": false
+            }
+          ],
+          "responseType": "JSON",
+          "credentialRef": "rest-bearer-67db42e142ace21e910c43e6",
+          "allowRedirects": false,
+          "connectionMode": "DIRECT",
+          "pathParameters": {
+            "code": "{{ typeCode }}"
+          },
+          "captureResponse": {
+            "source": "$",
+            "target": "reply"
+          }
+        },
+        "version": 2,
+        "position": {
+          "x": 992,
+          "y": 420
+        },
+        "settings": {
+          "onError": "ROUTE",
+          "execution": {
+            "timeoutMs": 15000,
+            "maxAttempts": 1,
+            "retryDelayMs": 750
+          },
+          "errorTarget": "apiFailed"
+        }
+      },
+      {
+        "id": "prepareForm",
+        "name": "เตรียมฟอร์มจาก API",
+        "type": "code",
+        "config": {
+          "code": "const b = inputs.reply || {};\nconst known = {\"FI06\":[\"payee\",\"purpose\",\"cost_center\"],\"FI05\":[\"purpose\",\"needed_by\",\"clear_by\",\"account\",\"backname\"]}[inputs.typeCode] || [];\nconst formRequired = ((b.form_schema || {}).required || []).filter(k => k !== 'expense_items');\nconst missing = formRequired.filter(k => !known.includes(k)); // the type gained a required field this fixed form lacks\nconst receiverOptions = (b.receiver_candidates || []).map(c => ({ id: c.id, email: c.email, label: (c.display_name || c.displayName || c.email) + ' (' + c.email + ')' }));\nconst formOk = !missing.length && receiverOptions.length > 0;\nreturn { receiverOptions, refRequired: b.ref_required === true, formRequired, formOk,\n  result: { title: 'เปิดฟอร์มไม่ได้', message: missing.length ? 'ประเภท ' + inputs.typeCode + ' มีช่องบังคับใหม่ที่ workflow นี้ยังไม่มี: ' + missing.join(', ') + ' — ต้องอัปเดต workflow' : 'ประเภท ' + inputs.typeCode + ' ไม่มีผู้รับเรื่อง' } };",
+          "language": "javascript",
+          "memoryMb": 128,
+          "timeoutMs": 5000,
+          "inputMapping": [
+            {
+              "source": "{{ reply }}",
+              "target": "reply",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ typeCode }}",
+              "target": "typeCode",
+              "sourceType": "WORKFLOW_DATA"
+            }
+          ],
+          "outputSchema": [
+            {
+              "key": "receiverOptions",
+              "type": "array",
+              "label": "receiverOptions"
+            },
+            {
+              "key": "refRequired",
+              "type": "boolean",
+              "label": "refRequired"
+            },
+            {
+              "key": "formRequired",
+              "type": "array",
+              "label": "formRequired"
+            },
+            {
+              "key": "formOk",
+              "type": "boolean",
+              "label": "formOk"
+            },
+            {
+              "key": "result",
+              "type": "object",
+              "label": "result"
+            }
+          ]
+        },
+        "version": 2,
+        "position": {
+          "x": 1356,
+          "y": 420
+        }
+      },
+      {
+        "id": "formCheck",
+        "name": "ฟอร์มพร้อมไหม",
+        "type": "condition",
+        "config": {},
+        "version": 1,
+        "position": {
+          "x": 1660,
+          "y": 420
+        }
+      },
+      {
+        "id": "typeRoute",
+        "name": "ฟอร์มของประเภทไหน",
+        "type": "condition",
+        "config": {},
+        "version": 1,
+        "position": {
+          "x": 2116,
+          "y": 420
+        }
+      },
+      {
+        "id": "fillFI06",
+        "name": "กรอกข้อมูลเบิกเงินสดย่อย (FI06)",
+        "type": "wait_input",
+        "config": {
+          "ui": {
+            "type": "NATIVE"
+          },
+          "waitMode": "ALWAYS",
+          "inputSchema": [
+            {
+              "key": "receiverId",
+              "type": "enum",
+              "label": "ผู้รับเรื่อง (ฝ่ายบัญชี)",
+              "required": true,
+              "optionsSource": {
+                "source": "receiverOptions",
+                "labelPath": "label",
+                "valuePath": "id"
+              }
+            },
+            {
+              "key": "payee",
+              "type": "string",
+              "label": "ผู้รับเงิน",
+              "required": true
+            },
+            {
+              "key": "purpose",
+              "type": "textarea",
+              "label": "วัตถุประสงค์",
+              "required": true
+            },
+            {
+              "key": "cost_center",
+              "type": "string",
+              "label": "Cost Center (เช่น RND)",
+              "required": true
+            },
+            {
+              "key": "expenseText",
+              "type": "textarea",
+              "label": "รายการค่าใช้จ่าย (บรรทัดละรายการ: วันที่ รายละเอียด ยอดเงิน)",
+              "required": true,
+              "description": "บรรทัดละรายการ: [วันที่] รายละเอียด ยอดเงิน เช่น\n17/11 ค่าแท็กซี่ไปพบลูกค้า 250\nค่าทางด่วน 120",
+              "placeholder": "17/11 ค่าแท็กซี่ 250\nค่าทางด่วน 120"
+            }
+          ]
+        },
+        "version": 2,
+        "position": {
+          "x": 2572,
+          "y": 420
+        }
+      },
+      {
+        "id": "fillFI05",
+        "name": "กรอกข้อมูลเบิกเงินทดรอง (FI05)",
+        "type": "wait_input",
+        "config": {
+          "ui": {
+            "type": "NATIVE"
+          },
+          "waitMode": "ALWAYS",
+          "inputSchema": [
+            {
+              "key": "receiverId",
+              "type": "enum",
+              "label": "ผู้รับเรื่อง (ฝ่ายบัญชี)",
+              "required": true,
+              "optionsSource": {
+                "source": "receiverOptions",
+                "labelPath": "label",
+                "valuePath": "id"
+              }
+            },
+            {
+              "key": "purpose",
+              "type": "textarea",
+              "label": "วัตถุประสงค์",
+              "required": true
+            },
+            {
+              "key": "needed_by",
+              "type": "date",
+              "label": "วันที่ต้องใช้เงิน",
+              "required": true
+            },
+            {
+              "key": "clear_by",
+              "type": "date",
+              "label": "กำหนดส่งเคลียร์",
+              "required": true
+            },
+            {
+              "key": "account",
+              "type": "string",
+              "label": "เลขบัญชีรับเงิน",
+              "required": true
+            },
+            {
+              "key": "backname",
+              "type": "string",
+              "label": "ธนาคาร",
+              "required": true
+            },
+            {
+              "key": "expenseText",
+              "type": "textarea",
+              "label": "รายการค่าใช้จ่าย (บรรทัดละรายการ: วันที่ รายละเอียด ยอดเงิน)",
+              "required": true,
+              "description": "บรรทัดละรายการ: [วันที่] รายละเอียด ยอดเงิน เช่น\n17/11 ค่าแท็กซี่ไปพบลูกค้า 250\nค่าทางด่วน 120",
+              "placeholder": "17/11 ค่าแท็กซี่ 250\nค่าทางด่วน 120"
+            }
+          ]
+        },
+        "version": 2,
+        "position": {
+          "x": 2572,
+          "y": 701
+        }
+      },
+      {
+        "id": "buildRequest",
+        "name": "เตรียมคำขอ",
+        "type": "code",
+        "config": {
+          "code": "function parseItems(text) {\n  const src = String(text || '').trim();\n  const errors = [];\n  const toIso = (d) => {\n    if (/^\\d{4}-\\d{2}-\\d{2}$/.test(d)) return d;\n    const [dd, mm, yy] = d.split('/');\n    let y = yy ? Number(yy) : new Date().getFullYear();\n    if (y < 100) y += 2000; if (y > 2400) y -= 543; // 2-digit or Buddhist year\n    return y + '-' + String(mm).padStart(2, '0') + '-' + String(dd).padStart(2, '0');\n  };\n  if (src.startsWith('[')) {\n    try {\n      const rows = JSON.parse(src).map((r) => ({ ...(r.receipt_date ? { receipt_date: String(r.receipt_date) } : {}), description: String(r.description || '').trim(), amount: Number(r.amount) }));\n      rows.forEach((r, i) => { if (!r.description || !(r.amount > 0)) errors.push('รายการที่ ' + (i + 1) + ' ต้องมี description และ amount มากกว่า 0'); });\n      return { rows, errors };\n    } catch (e) { return { rows: [], errors: ['JSON ไม่ถูกต้อง: ' + e.message] }; }\n  }\n  const rows = [];\n  src.split(/\\r?\\n/).forEach((raw, i) => {\n    let line = raw.trim().replace(/^[-•*]\\s*/, '');\n    if (!line) return;\n    let receipt_date;\n    const d = line.match(/^(\\d{4}-\\d{2}-\\d{2}|\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?)\\s+/);\n    if (d) { receipt_date = toIso(d[1]); line = line.slice(d[0].length); }\n    const a = line.match(/([\\d,]+(?:\\.\\d{1,2})?)\\s*(?:บาท|฿)?\\s*$/);\n    const amount = a ? Number(a[1].replace(/,/g, '')) : NaN;\n    const description = a ? line.slice(0, a.index).trim() : line;\n    if (!description || !(amount > 0)) { errors.push('บรรทัด ' + (i + 1) + ' \"' + raw.trim() + '\" ต้องเป็น รายละเอียด ตามด้วยยอดเงิน เช่น ค่าแท็กซี่ 250'); return; }\n    rows.push({ ...(receipt_date ? { receipt_date } : {}), description, amount });\n  });\n  if (!rows.length && !errors.length) errors.push('ยังไม่มีรายการ');\n  return { rows, errors };\n}\nconst money = n => Number(n || 0).toFixed(2).replace(/\\B(?=(\\d{3})+(?!\\d))/g, ',');\nconst labels = {\"FI06\":{\"payee\":\"ผู้รับเงิน\",\"purpose\":\"วัตถุประสงค์\",\"cost_center\":\"Cost Center (เช่น RND)\"},\"FI05\":{\"purpose\":\"วัตถุประสงค์\",\"needed_by\":\"วันที่ต้องใช้เงิน\",\"clear_by\":\"กำหนดส่งเคลียร์\",\"account\":\"เลขบัญชีรับเงิน\",\"backname\":\"ธนาคาร\"}}[inputs.typeCode] || {};\nconst today = new Date().toISOString().slice(0, 10);\nconst parsed = parseItems(inputs.expenseText);\nif (parsed.errors.length) return { itemsOk: false, itemsError: parsed.errors.join('\\n'), result: { title: 'รายการค่าใช้จ่ายยังไม่ถูกต้อง', message: parsed.errors.join('\\n') + '\\n\\n' + \"บรรทัดละรายการ: [วันที่] รายละเอียด ยอดเงิน เช่น\\n17/11 ค่าแท็กซี่ไปพบลูกค้า 250\\nค่าทางด่วน 120\" } };\nconst items = parsed.rows.map(i => inputs.typeCode === 'FI06' ? { ...i, receipt_date: i.receipt_date || today } : { description: i.description, amount: i.amount });\nconst form = Object.fromEntries((inputs.formRequired || []).filter(k => inputs[k] !== undefined && inputs[k] !== null && inputs[k] !== '').map(k => [k, inputs[k]]));\nform.expense_items = items;\nconst totalAmount = items.reduce((s, i) => s + (Number.isFinite(i.amount) ? i.amount : 0), 0);\nconst receiverPickEmail = String(((inputs.receiverOptions || []).find(o => o.id === inputs.receiverId) || {}).email || '');\n// LINE refuses an empty text, so every shown value falls back to '-'.\nconst formText = Object.keys(form).filter(k => k !== 'expense_items').map(k => (labels[k] || k) + ': ' + form[k]).join('\\n') || '-';\nconst itemsText = items.map((i, n) => (n + 1) + '. ' + (i.receipt_date ? i.receipt_date + ' ' : '') + i.description + ' ' + money(i.amount) + ' บาท').join('\\n') || '-';\nconst typeLabel = inputs.typeCode === 'FI05' ? 'FI05 เงินทดรองจ่าย' : 'FI06 เงินสดย่อย';\nreturn { itemsOk: true, itemsError: '', totalAmount, totalText: money(totalAmount), typeLabel, formText, itemsText, purpose: String(form.purpose || '-'), receiverPickEmail, requestBody: { type_code: inputs.typeCode, receiver_user_id: inputs.receiverId, form_data: form,\n  ...(inputs.refRequired ? { ref_type: 'workflow', ref_id: String(inputs.osdWorkflowInstanceId) } : {}) } };",
+          "language": "javascript",
+          "memoryMb": 128,
+          "timeoutMs": 5000,
+          "inputMapping": [
+            {
+              "source": "{{ typeCode }}",
+              "target": "typeCode",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ receiverId }}",
+              "target": "receiverId",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ receiverOptions }}",
+              "target": "receiverOptions",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ expenseText }}",
+              "target": "expenseText",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ formRequired }}",
+              "target": "formRequired",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ refRequired }}",
+              "target": "refRequired",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ osdWorkflowInstanceId }}",
+              "target": "osdWorkflowInstanceId",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ payee }}",
+              "target": "payee",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ purpose }}",
+              "target": "purpose",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ cost_center }}",
+              "target": "cost_center",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ needed_by }}",
+              "target": "needed_by",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ clear_by }}",
+              "target": "clear_by",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ account }}",
+              "target": "account",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ backname }}",
+              "target": "backname",
+              "sourceType": "WORKFLOW_DATA"
+            }
+          ],
+          "outputSchema": [
+            {
+              "key": "requestBody",
+              "type": "object",
+              "label": "requestBody"
+            },
+            {
+              "key": "totalAmount",
+              "type": "number",
+              "label": "totalAmount"
+            },
+            {
+              "key": "purpose",
+              "type": "string",
+              "label": "purpose"
+            },
+            {
+              "key": "receiverPickEmail",
+              "type": "string",
+              "label": "receiverPickEmail"
+            },
+            {
+              "key": "typeLabel",
+              "type": "string",
+              "label": "typeLabel"
+            },
+            {
+              "key": "formText",
+              "type": "string",
+              "label": "formText"
+            },
+            {
+              "key": "itemsText",
+              "type": "string",
+              "label": "itemsText"
+            },
+            {
+              "key": "totalText",
+              "type": "string",
+              "label": "totalText"
+            },
+            {
+              "key": "itemsOk",
+              "type": "boolean",
+              "label": "itemsOk"
+            },
+            {
+              "key": "itemsError",
+              "type": "string",
+              "label": "itemsError"
+            },
+            {
+              "key": "result",
+              "type": "object",
+              "label": "result"
+            }
+          ]
+        },
+        "version": 2,
+        "position": {
+          "x": 2936,
+          "y": 420
+        }
+      },
+      {
+        "id": "itemsCheck",
+        "name": "รายการถูกต้องไหม",
+        "type": "condition",
+        "config": {},
+        "version": 1,
+        "position": {
+          "x": 3240,
+          "y": 420
+        }
+      },
+      {
+        "id": "showItemsError",
+        "name": "บอกบรรทัดที่ผิด",
+        "type": "present_response",
+        "config": {
+          "mode": "DETAIL",
+          "title": "รายการค่าใช้จ่ายยังไม่ถูกต้อง",
+          "source": "{{ result }}",
+          "renderer": "HTML_TEMPLATE",
+          "htmlTemplate": "<section><h3>{{ data.title }}</h3><p style=\"white-space:pre-line\">{{ data.message }}</p></section>"
+        },
+        "version": 2,
+        "position": {
+          "x": 3696,
+          "y": 701
+        }
+      },
+      {
+        "id": "findRequesterLine",
+        "name": "หา LINE ของผู้ขอ",
+        "type": "rest",
+        "config": {
+          "path": "/process/line-recipients",
+          "method": "GET",
+          "baseUrl": "https://ctd-dev.osd.co.th/external-api/api/v1/",
+          "headers": {},
+          "outputSchema": [
+            {
+              "key": "requesterLine",
+              "type": "object",
+              "label": "หา LINE ของผู้ขอ",
+              "required": false
+            }
+          ],
+          "responseType": "JSON",
+          "credentialRef": "rest-bearer-67db42e142ace21e910c43e6",
+          "allowRedirects": false,
+          "connectionMode": "DIRECT",
+          "captureResponse": {
+            "source": "$",
+            "target": "requesterLine"
+          },
+          "queryParameters": {
+            "email": "{{ requesterEmail }}"
+          }
+        },
+        "version": 2,
+        "position": {
+          "x": 3696,
+          "y": 420
+        },
+        "settings": {
+          "onError": "ROUTE",
+          "execution": {
+            "timeoutMs": 15000,
+            "maxAttempts": 1,
+            "retryDelayMs": 750
+          },
+          "errorTarget": "apiFailed"
+        }
+      },
+      {
+        "id": "findReceiverLine",
+        "name": "หา LINE ของผู้รับเรื่อง",
+        "type": "rest",
+        "config": {
+          "path": "/process/line-recipients",
+          "method": "GET",
+          "baseUrl": "https://ctd-dev.osd.co.th/external-api/api/v1/",
+          "headers": {},
+          "outputSchema": [
+            {
+              "key": "receiverLine",
+              "type": "object",
+              "label": "หา LINE ของผู้รับเรื่อง",
+              "required": false
+            }
+          ],
+          "responseType": "JSON",
+          "credentialRef": "rest-bearer-67db42e142ace21e910c43e6",
+          "allowRedirects": false,
+          "connectionMode": "DIRECT",
+          "captureResponse": {
+            "source": "$",
+            "target": "receiverLine"
+          },
+          "queryParameters": {
+            "email": "{{ receiverPickEmail }}"
+          }
+        },
+        "version": 2,
+        "position": {
+          "x": 4060,
+          "y": 420
+        },
+        "settings": {
+          "onError": "ROUTE",
+          "execution": {
+            "timeoutMs": 15000,
+            "maxAttempts": 1,
+            "retryDelayMs": 750
+          },
+          "errorTarget": "apiFailed"
+        }
+      },
+      {
+        "id": "createRequest",
+        "name": "สร้างและยื่นคำขอ",
+        "type": "rest",
+        "config": {
+          "path": "/request/requests",
+          "method": "POST",
+          "baseUrl": "https://ctd-dev.osd.co.th/external-api/api/v1/",
+          "headers": {
+            "Content-Type": "application/json",
+            "X-Acting-User": "{requesterEmail}",
+            "Idempotency-Key": "{osdWorkflowInstanceId}:createRequest"
+          },
+          "bodySource": "{{ requestBody }}",
+          "outputSchema": [
+            {
+              "key": "reply",
+              "type": "object",
+              "label": "สร้างและยื่นคำขอ",
+              "required": false
+            }
+          ],
+          "responseType": "JSON",
+          "credentialRef": "rest-bearer-153777a4168209f7e0512b5b",
+          "allowRedirects": false,
+          "connectionMode": "DIRECT",
+          "bodyContentType": "JSON",
+          "captureResponse": {
+            "source": "$",
+            "target": "reply"
+          }
+        },
+        "version": 2,
+        "position": {
+          "x": 4424,
+          "y": 420
+        },
+        "settings": {
+          "onError": "ROUTE",
+          "execution": {
+            "timeoutMs": 15000,
+            "maxAttempts": 1,
+            "retryDelayMs": 750
+          },
+          "errorTarget": "apiFailed"
+        }
+      },
+      {
+        "id": "rememberRequest",
+        "name": "จำเลขคำขอ ผู้ขอ และผู้รับ",
+        "type": "code",
+        "config": {
+          "code": "const b = inputs.reply || {};\nconst requestNo = String(b.requestNo || '');\n// The receiver CTD saved, falling back to the one picked (the create reply carries names, not always the email).\nconst receiverEmail = String((b.receiver || {}).email || (inputs.receiverLine || {}).email || '');\nif (!requestNo || !receiverEmail) throw new Error('ระบบคำขอไม่ได้ส่งเลขคำขอหรือผู้รับกลับมา');\nconst nameOf = (l, fallback) => String((l || {}).display_name || (l || {}).line_display_name || fallback || '-');\n// Shown in chat while the approvers answer in LINE (the wait steps have no form there).\nconst waitNotice = 'ยื่นคำขอ ' + requestNo + ' แล้ว ส่งให้ผู้อนุมัติใน LINE เรียบร้อย ระบบจะทำต่อเองเมื่อผู้อนุมัติกดใน LINE ผลจะแจ้งทาง LINE ไม่ต้องตอบในแชตนี้';\nreturn { requestNo, receiverEmail, requesterName: nameOf(inputs.requesterLine, inputs.requesterEmail), receiverName: nameOf(inputs.receiverLine, receiverEmail), waitNotice };",
+          "language": "javascript",
+          "memoryMb": 128,
+          "timeoutMs": 5000,
+          "inputMapping": [
+            {
+              "source": "{{ reply }}",
+              "target": "reply",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ requesterLine }}",
+              "target": "requesterLine",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ receiverLine }}",
+              "target": "receiverLine",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ requesterEmail }}",
+              "target": "requesterEmail",
+              "sourceType": "WORKFLOW_DATA"
+            }
+          ],
+          "outputSchema": [
+            {
+              "key": "requestNo",
+              "type": "string",
+              "label": "requestNo"
+            },
+            {
+              "key": "receiverEmail",
+              "type": "string",
+              "label": "receiverEmail"
+            },
+            {
+              "key": "requesterName",
+              "type": "string",
+              "label": "requesterName"
+            },
+            {
+              "key": "receiverName",
+              "type": "string",
+              "label": "receiverName"
+            },
+            {
+              "key": "waitNotice",
+              "type": "string",
+              "label": "waitNotice"
+            }
+          ]
+        },
+        "version": 2,
+        "position": {
+          "x": 4788,
+          "y": 420
+        }
+      },
+      {
+        "id": "showSubmitted",
+        "name": "แจ้งผู้ขอว่ายื่นแล้ว",
+        "type": "preview_response",
+        "config": {
+          "mode": "DETAIL",
+          "title": "ยื่นคำขอแล้ว รออนุมัติทาง LINE",
+          "sources": [
+            {
+              "path": "requestNo"
+            }
+          ],
+          "surface": "MCP_APP",
+          "renderer": "HTML_TEMPLATE",
+          "htmlTemplate": "<section style=\"padding:4px\"><h3 style=\"margin:0 0 6px\">{{title}}</h3><p style=\"margin:0;font-size:18px;font-weight:700;color:#4f46e5\">{{data.requestNo}}</p><p style=\"margin:8px 0 0;color:#6b7280;font-size:12px\">ระบบส่งรายละเอียดให้ผู้อนุมัติทาง LINE แล้ว ผลจะแจ้งทาง LINE</p></section>"
+        },
+        "version": 1,
+        "position": {
+          "x": 5152,
+          "y": 420
+        }
+      },
+      {
+        "id": "readSubmitted",
+        "name": "อ่านผู้อนุมัติที่ระบบกำหนด",
+        "type": "rest",
+        "config": {
+          "path": "/request/requests/{ref}",
+          "method": "GET",
+          "baseUrl": "https://ctd-dev.osd.co.th/external-api/api/v1/",
+          "headers": {
+            "X-Acting-User": "{requesterEmail}"
+          },
+          "outputSchema": [
+            {
+              "key": "reply",
+              "type": "object",
+              "label": "อ่านผู้อนุมัติที่ระบบกำหนด",
+              "required": false
+            }
+          ],
+          "responseType": "JSON",
+          "credentialRef": "rest-bearer-67db42e142ace21e910c43e6",
+          "allowRedirects": false,
+          "connectionMode": "DIRECT",
+          "pathParameters": {
+            "ref": "{{ requestNo }}"
+          },
+          "captureResponse": {
+            "source": "$",
+            "target": "reply"
+          }
+        },
+        "version": 2,
+        "position": {
+          "x": 5456,
+          "y": 420
+        },
+        "settings": {
+          "onError": "ROUTE",
+          "execution": {
+            "timeoutMs": 15000,
+            "maxAttempts": 1,
+            "retryDelayMs": 750
+          },
+          "errorTarget": "lineFailed"
+        }
+      },
+      {
+        "id": "pickHead",
+        "name": "ผู้อนุมัติขั้นแรก",
+        "type": "code",
+        "config": {
+          "code": "const c = ((inputs.reply || {}).approvalCases || [])[0] || {};\nconst s = (c.steps || []).find(x => x.stepNo === c.currentStep) || {};\nconst id = s.approverUserId || (s.candidateUserIds || [])[0];\nif (!id) throw new Error('ระบบคำขอไม่ได้บอกผู้อนุมัติของขั้นนี้');\nreturn { headUserId: String(id) };",
+          "language": "javascript",
+          "memoryMb": 128,
+          "timeoutMs": 5000,
+          "inputMapping": [
+            {
+              "source": "{{ reply }}",
+              "target": "reply",
+              "sourceType": "WORKFLOW_DATA"
+            }
+          ],
+          "outputSchema": [
+            {
+              "key": "headUserId",
+              "type": "string",
+              "label": "headUserId"
+            }
+          ]
+        },
+        "version": 2,
+        "position": {
+          "x": 5820,
+          "y": 420
+        },
+        "settings": {
+          "onError": "ROUTE",
+          "errorTarget": "lineFailed"
+        }
+      },
+      {
+        "id": "findHeadLine",
+        "name": "หา LINE ของหัวหน้า",
+        "type": "rest",
+        "config": {
+          "path": "/process/line-recipients",
+          "method": "GET",
+          "baseUrl": "https://ctd-dev.osd.co.th/external-api/api/v1/",
+          "headers": {},
+          "outputSchema": [
+            {
+              "key": "headLine",
+              "type": "object",
+              "label": "หา LINE ของหัวหน้า",
+              "required": false
+            }
+          ],
+          "responseType": "JSON",
+          "credentialRef": "rest-bearer-67db42e142ace21e910c43e6",
+          "allowRedirects": false,
+          "connectionMode": "DIRECT",
+          "captureResponse": {
+            "source": "$",
+            "target": "headLine"
+          },
+          "queryParameters": {
+            "user_id": "{{ headUserId }}"
+          }
+        },
+        "version": 2,
+        "position": {
+          "x": 6184,
+          "y": 420
+        },
+        "settings": {
+          "onError": "ROUTE",
+          "execution": {
+            "timeoutMs": 15000,
+            "maxAttempts": 1,
+            "retryDelayMs": 750
+          },
+          "errorTarget": "lineFailed"
+        }
+      },
+      {
+        "id": "headWho",
+        "name": "หัวหน้า: อีเมล (อนุมัติในนาม) และชื่อ",
+        "type": "code",
+        "config": {
+          "code": "const l = inputs.headLine || {};\nreturn { headEmail: String(l.email || ''), headName: String(l.display_name || l.line_display_name || l.email || '-') };",
+          "language": "javascript",
+          "memoryMb": 128,
+          "timeoutMs": 5000,
+          "inputMapping": [
+            {
+              "source": "{{ headLine }}",
+              "target": "headLine",
+              "sourceType": "WORKFLOW_DATA"
+            }
+          ],
+          "outputSchema": [
+            {
+              "key": "headEmail",
+              "type": "string",
+              "label": "headEmail"
+            },
+            {
+              "key": "headName",
+              "type": "string",
+              "label": "headName"
+            }
+          ]
+        },
+        "version": 2,
+        "position": {
+          "x": 6548,
+          "y": 420
+        }
+      },
+      {
+        "id": "notifySubmitted",
+        "name": "LINE แจ้งผู้ขอ: ยื่นแล้ว รอหัวหน้า",
+        "type": "line",
+        "config": {
+          "text": "ยื่นคำขอ {{ requestNo }} แล้ว\n{{ typeLabel }} ยอด {{ totalText }} บาท\nรอ {{ headName }} อนุมัติใน LINE",
+          "baseUrl": "https://api.line.me",
+          "pushPath": "/v2/bot/message/push",
+          "replyPath": "/v2/bot/message/reply",
+          "messageType": "TEXT",
+          "recipientId": "{{ requesterLine.line_user_id }}",
+          "credentialRef": "line-direct-e5d02c1d57fabcb5b162dbef",
+          "recipientType": "USER",
+          "connectionMode": "DIRECT"
+        },
+        "version": 1,
+        "position": {
+          "x": 6852,
+          "y": 420
+        }
+      },
+      {
+        "id": "askHead",
+        "name": "LINE ขออนุมัติหัวหน้า",
+        "type": "line",
+        "config": {
+          "altText": "ขออนุมัติเบิกเงิน {{ typeCode }} (หัวหน้า)",
+          "baseUrl": "https://api.line.me",
+          "pushPath": "/v2/bot/message/push",
+          "replyPath": "/v2/bot/message/reply",
+          "messageType": "FLEX",
+          "recipientId": "{{ headLine.line_user_id }}",
+          "flexContents": {
+            "body": {
+              "type": "box",
+              "layout": "vertical",
+              "contents": [
+                {
+                  "type": "box",
+                  "layout": "vertical",
+                  "margin": "md",
+                  "contents": [
+                    {
+                      "size": "xs",
+                      "text": "ประเภท",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#6b7280"
+                    },
+                    {
+                      "size": "sm",
+                      "text": "{{ typeLabel }}",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#111827"
+                    }
+                  ]
+                },
+                {
+                  "type": "box",
+                  "layout": "vertical",
+                  "margin": "md",
+                  "contents": [
+                    {
+                      "size": "xs",
+                      "text": "ข้อมูลคำขอ",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#6b7280"
+                    },
+                    {
+                      "size": "sm",
+                      "text": "{{ formText }}",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#111827"
+                    }
+                  ]
+                },
+                {
+                  "type": "box",
+                  "layout": "vertical",
+                  "margin": "md",
+                  "contents": [
+                    {
+                      "size": "xs",
+                      "text": "รายการค่าใช้จ่าย",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#6b7280"
+                    },
+                    {
+                      "size": "sm",
+                      "text": "{{ itemsText }}",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#111827"
+                    }
+                  ]
+                },
+                {
+                  "type": "box",
+                  "layout": "vertical",
+                  "margin": "md",
+                  "contents": [
+                    {
+                      "size": "xs",
+                      "text": "ยอดรวม",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#6b7280"
+                    },
+                    {
+                      "size": "sm",
+                      "text": "{{ totalText }} บาท",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#111827"
+                    }
+                  ]
+                },
+                {
+                  "type": "box",
+                  "layout": "vertical",
+                  "margin": "md",
+                  "contents": [
+                    {
+                      "size": "xs",
+                      "text": "ผู้รับเรื่อง (บัญชี)",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#6b7280"
+                    },
+                    {
+                      "size": "sm",
+                      "text": "{{ receiverName }}",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#111827"
+                    }
+                  ]
+                }
+              ]
+            },
+            "type": "bubble",
+            "footer": {
+              "type": "box",
+              "layout": "horizontal",
+              "spacing": "md",
+              "contents": [
+                {
+                  "type": "button",
+                  "color": "#06c755",
+                  "style": "primary",
+                  "action": {
+                    "data": "requestId={{ osdActionRequestId }}&action=approve",
+                    "type": "postback",
+                    "label": "อนุมัติ"
+                  },
+                  "height": "sm"
+                },
+                {
+                  "type": "button",
+                  "style": "secondary",
+                  "action": {
+                    "data": "requestId={{ osdActionRequestId }}&action=reject",
+                    "type": "postback",
+                    "label": "ไม่อนุมัติ"
+                  },
+                  "height": "sm"
+                }
+              ]
+            },
+            "header": {
+              "type": "box",
+              "layout": "vertical",
+              "contents": [
+                {
+                  "text": "ขออนุมัติเบิกเงิน {{ typeCode }} (หัวหน้า)",
+                  "type": "text",
+                  "wrap": true,
+                  "color": "#ffffff",
+                  "weight": "bold"
+                },
+                {
+                  "size": "xs",
+                  "text": "{{ requestNo }} · ผู้ขอ {{ requesterName }}",
+                  "type": "text",
+                  "wrap": true,
+                  "color": "#d1d5db"
+                }
+              ],
+              "paddingAll": "16px",
+              "backgroundColor": "#1f2937"
+            }
+          },
+          "credentialRef": "line-direct-e5d02c1d57fabcb5b162dbef",
+          "recipientType": "USER",
+          "connectionMode": "DIRECT",
+          "externalResponse": {
+            "actions": {
+              "reject": "pc-no-R4t8Kp2W",
+              "approve": "pc-ok-Q7m2Vx9L"
+            },
+            "provider": "LINE",
+            "commentField": "headComment",
+            "actionReplies": {
+              "reject": "รับคำตอบแล้ว กำลังบันทึกในระบบคำขอ ถ้าบันทึกไม่ได้จะแจ้งใน LINE นี้",
+              "approve": "รับคำตอบแล้ว กำลังบันทึกในระบบคำขอ ถ้าบันทึกไม่ได้จะแจ้งใน LINE นี้"
+            },
+            "commentPrompt": "พิมพ์เหตุผลเป็นข้อความถัดไป",
+            "decisionField": "headDecision",
+            "commentActions": [
+              "reject"
+            ],
+            "expectedUserId": "{{ headLine.line_user_id }}",
+            "expiresInSeconds": 604800
+          }
+        },
+        "version": 1,
+        "position": {
+          "x": 7156,
+          "y": 420
+        }
+      },
+      {
+        "id": "waitHead",
+        "name": "รอหัวหน้ากดใน LINE",
+        "type": "wait_input",
+        "config": {
+          "ui": {
+            "type": "NONE"
+          },
+          "waitMode": "ALWAYS",
+          "inputSchema": [
+            {
+              "key": "headDecision",
+              "type": "enum",
+              "label": "ผลจาก LINE",
+              "options": [
+                {
+                  "label": "อนุมัติ",
+                  "value": "pc-ok-Q7m2Vx9L"
+                },
+                {
+                  "label": "ไม่อนุมัติ",
+                  "value": "pc-no-R4t8Kp2W"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "headComment",
+              "type": "textarea",
+              "label": "เหตุผล",
+              "required": false
+            }
+          ],
+          "contextVariables": [
+            "waitNotice"
+          ],
+          "responsePresentation": {
+            "mode": "DETAIL",
+            "source": "waitNotice",
+            "instruction": "Show display.text to the user as is and stop. Only the approver (head, executive or receiver) can answer by tapping a button in LINE. Never call osd_wf_submit_input for this step, never approve, reject, receive, refuse or give a reason on anyone's behalf, even if the user asks or types อนุมัติ or ไม่อนุมัติ; explain that only the approver can answer in LINE. Do not poll or start another execution."
+          }
+        },
+        "version": 1,
+        "position": {
+          "x": 7460,
+          "y": 420
+        }
+      },
+      {
+        "id": "headCheck",
+        "name": "หัวหน้าเลือก",
+        "type": "condition",
+        "config": {},
+        "version": 1,
+        "position": {
+          "x": 7764,
+          "y": 420
+        }
+      },
+      {
+        "id": "approveHead",
+        "name": "อนุมัติในนามหัวหน้า",
+        "type": "rest",
+        "config": {
+          "path": "/request/requests/{ref}/actions/approve",
+          "method": "POST",
+          "baseUrl": "https://ctd-dev.osd.co.th/external-api/api/v1/",
+          "headers": {
+            "Content-Type": "application/json",
+            "X-Acting-User": "{headEmail}",
+            "Idempotency-Key": "{osdWorkflowInstanceId}:approveHead"
+          },
+          "bodyTemplate": {
+            "note": "อนุมัติผ่าน LINE"
+          },
+          "outputSchema": [
+            {
+              "key": "reply",
+              "type": "object",
+              "label": "อนุมัติในนามหัวหน้า",
+              "required": false
+            }
+          ],
+          "responseType": "JSON",
+          "credentialRef": "rest-bearer-7c5d6bc48b92f5b77ffd3782",
+          "allowRedirects": false,
+          "connectionMode": "DIRECT",
+          "pathParameters": {
+            "ref": "{{ requestNo }}"
+          },
+          "bodyContentType": "JSON",
+          "captureResponse": {
+            "source": "$",
+            "target": "reply"
+          }
+        },
+        "version": 2,
+        "position": {
+          "x": 8220,
+          "y": 420
+        },
+        "settings": {
+          "onError": "ROUTE",
+          "execution": {
+            "timeoutMs": 15000,
+            "maxAttempts": 1,
+            "retryDelayMs": 750
+          },
+          "errorTarget": "lineFailed"
+        }
+      },
+      {
+        "id": "readAfterHead",
+        "name": "อ่านขั้นปัจจุบัน",
+        "type": "rest",
+        "config": {
+          "path": "/request/requests/{ref}",
+          "method": "GET",
+          "baseUrl": "https://ctd-dev.osd.co.th/external-api/api/v1/",
+          "headers": {
+            "X-Acting-User": "{requesterEmail}"
+          },
+          "outputSchema": [
+            {
+              "key": "reply",
+              "type": "object",
+              "label": "อ่านขั้นปัจจุบัน",
+              "required": false
+            }
+          ],
+          "responseType": "JSON",
+          "credentialRef": "rest-bearer-b94013a96f102e1831c19f7f",
+          "allowRedirects": false,
+          "connectionMode": "DIRECT",
+          "pathParameters": {
+            "ref": "{{ requestNo }}"
+          },
+          "captureResponse": {
+            "source": "$",
+            "target": "reply"
+          }
+        },
+        "version": 2,
+        "position": {
+          "x": 8584,
+          "y": 420
+        },
+        "settings": {
+          "onError": "ROUTE",
+          "execution": {
+            "timeoutMs": 15000,
+            "maxAttempts": 1,
+            "retryDelayMs": 750
+          },
+          "errorTarget": "lineFailed"
+        }
+      },
+      {
+        "id": "stepCheck",
+        "name": "ต้องผ่านผู้บริหารไหม",
+        "type": "condition",
+        "config": {},
+        "version": 1,
+        "position": {
+          "x": 8948,
+          "y": 420
+        }
+      },
+      {
+        "id": "unknownStep",
+        "name": "ขั้นถัดไปที่ workflow ไม่รู้จัก",
+        "type": "code",
+        "config": {
+          "code": "return { failNote: 'ขั้นถัดไปของคำขอ (' + String((inputs.reply || {}).currentStepCode || (inputs.reply || {}).status || '-') + ') workflow นี้ยังไม่รองรับ' };",
+          "language": "javascript",
+          "memoryMb": 128,
+          "timeoutMs": 5000,
+          "inputMapping": [
+            {
+              "source": "{{ reply }}",
+              "target": "reply",
+              "sourceType": "WORKFLOW_DATA"
+            }
+          ],
+          "outputSchema": [
+            {
+              "key": "failNote",
+              "type": "string",
+              "label": "failNote"
+            }
+          ]
+        },
+        "version": 2,
+        "position": {
+          "x": 9404,
+          "y": 701
+        }
+      },
+      {
+        "id": "pickExec",
+        "name": "ผู้อนุมัติขั้นผู้บริหาร",
+        "type": "code",
+        "config": {
+          "code": "const c = ((inputs.reply || {}).approvalCases || [])[0] || {};\nconst s = (c.steps || []).find(x => x.stepNo === c.currentStep) || {};\nconst id = s.approverUserId || (s.candidateUserIds || [])[0];\nif (!id) throw new Error('ระบบคำขอไม่ได้บอกผู้อนุมัติของขั้นนี้');\nreturn { execUserId: String(id) };",
+          "language": "javascript",
+          "memoryMb": 128,
+          "timeoutMs": 5000,
+          "inputMapping": [
+            {
+              "source": "{{ reply }}",
+              "target": "reply",
+              "sourceType": "WORKFLOW_DATA"
+            }
+          ],
+          "outputSchema": [
+            {
+              "key": "execUserId",
+              "type": "string",
+              "label": "execUserId"
+            }
+          ]
+        },
+        "version": 2,
+        "position": {
+          "x": 9404,
+          "y": 420
+        },
+        "settings": {
+          "onError": "ROUTE",
+          "errorTarget": "lineFailed"
+        }
+      },
+      {
+        "id": "findExecLine",
+        "name": "หา LINE ของผู้บริหาร",
+        "type": "rest",
+        "config": {
+          "path": "/process/line-recipients",
+          "method": "GET",
+          "baseUrl": "https://ctd-dev.osd.co.th/external-api/api/v1/",
+          "headers": {},
+          "outputSchema": [
+            {
+              "key": "execLine",
+              "type": "object",
+              "label": "หา LINE ของผู้บริหาร",
+              "required": false
+            }
+          ],
+          "responseType": "JSON",
+          "credentialRef": "rest-bearer-67db42e142ace21e910c43e6",
+          "allowRedirects": false,
+          "connectionMode": "DIRECT",
+          "captureResponse": {
+            "source": "$",
+            "target": "execLine"
+          },
+          "queryParameters": {
+            "user_id": "{{ execUserId }}"
+          }
+        },
+        "version": 2,
+        "position": {
+          "x": 9768,
+          "y": 420
+        },
+        "settings": {
+          "onError": "ROUTE",
+          "execution": {
+            "timeoutMs": 15000,
+            "maxAttempts": 1,
+            "retryDelayMs": 750
+          },
+          "errorTarget": "lineFailed"
+        }
+      },
+      {
+        "id": "execWho",
+        "name": "ผู้บริหาร: อีเมล (อนุมัติในนาม) และชื่อ",
+        "type": "code",
+        "config": {
+          "code": "const l = inputs.execLine || {};\nreturn { execEmail: String(l.email || ''), execName: String(l.display_name || l.line_display_name || l.email || '-') };",
+          "language": "javascript",
+          "memoryMb": 128,
+          "timeoutMs": 5000,
+          "inputMapping": [
+            {
+              "source": "{{ execLine }}",
+              "target": "execLine",
+              "sourceType": "WORKFLOW_DATA"
+            }
+          ],
+          "outputSchema": [
+            {
+              "key": "execEmail",
+              "type": "string",
+              "label": "execEmail"
+            },
+            {
+              "key": "execName",
+              "type": "string",
+              "label": "execName"
+            }
+          ]
+        },
+        "version": 2,
+        "position": {
+          "x": 10132,
+          "y": 420
+        }
+      },
+      {
+        "id": "notifyHeadApproved",
+        "name": "LINE แจ้งผู้ขอ: หัวหน้าอนุมัติ รอผู้บริหาร",
+        "type": "line",
+        "config": {
+          "text": "{{ requestNo }} {{ headName }} อนุมัติแล้ว\nรอ {{ execName }} (ผู้บริหาร) อนุมัติใน LINE",
+          "baseUrl": "https://api.line.me",
+          "pushPath": "/v2/bot/message/push",
+          "replyPath": "/v2/bot/message/reply",
+          "messageType": "TEXT",
+          "recipientId": "{{ requesterLine.line_user_id }}",
+          "credentialRef": "line-direct-e5d02c1d57fabcb5b162dbef",
+          "recipientType": "USER",
+          "connectionMode": "DIRECT"
+        },
+        "version": 1,
+        "position": {
+          "x": 10436,
+          "y": 420
+        }
+      },
+      {
+        "id": "askExec",
+        "name": "LINE ขออนุมัติผู้บริหาร",
+        "type": "line",
+        "config": {
+          "altText": "ขออนุมัติเงินทดรอง (ผู้บริหาร)",
+          "baseUrl": "https://api.line.me",
+          "pushPath": "/v2/bot/message/push",
+          "replyPath": "/v2/bot/message/reply",
+          "messageType": "FLEX",
+          "recipientId": "{{ execLine.line_user_id }}",
+          "flexContents": {
+            "body": {
+              "type": "box",
+              "layout": "vertical",
+              "contents": [
+                {
+                  "type": "box",
+                  "layout": "vertical",
+                  "margin": "md",
+                  "contents": [
+                    {
+                      "size": "xs",
+                      "text": "ประเภท",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#6b7280"
+                    },
+                    {
+                      "size": "sm",
+                      "text": "{{ typeLabel }}",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#111827"
+                    }
+                  ]
+                },
+                {
+                  "type": "box",
+                  "layout": "vertical",
+                  "margin": "md",
+                  "contents": [
+                    {
+                      "size": "xs",
+                      "text": "ข้อมูลคำขอ",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#6b7280"
+                    },
+                    {
+                      "size": "sm",
+                      "text": "{{ formText }}",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#111827"
+                    }
+                  ]
+                },
+                {
+                  "type": "box",
+                  "layout": "vertical",
+                  "margin": "md",
+                  "contents": [
+                    {
+                      "size": "xs",
+                      "text": "รายการค่าใช้จ่าย",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#6b7280"
+                    },
+                    {
+                      "size": "sm",
+                      "text": "{{ itemsText }}",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#111827"
+                    }
+                  ]
+                },
+                {
+                  "type": "box",
+                  "layout": "vertical",
+                  "margin": "md",
+                  "contents": [
+                    {
+                      "size": "xs",
+                      "text": "ยอดรวม",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#6b7280"
+                    },
+                    {
+                      "size": "sm",
+                      "text": "{{ totalText }} บาท",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#111827"
+                    }
+                  ]
+                },
+                {
+                  "type": "box",
+                  "layout": "vertical",
+                  "margin": "md",
+                  "contents": [
+                    {
+                      "size": "xs",
+                      "text": "ผู้รับเรื่อง (บัญชี)",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#6b7280"
+                    },
+                    {
+                      "size": "sm",
+                      "text": "{{ receiverName }}",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#111827"
+                    }
+                  ]
+                },
+                {
+                  "type": "box",
+                  "layout": "vertical",
+                  "margin": "md",
+                  "contents": [
+                    {
+                      "size": "xs",
+                      "text": "หัวหน้าอนุมัติแล้ว",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#6b7280"
+                    },
+                    {
+                      "size": "sm",
+                      "text": "{{ headName }}",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#111827"
+                    }
+                  ]
+                }
+              ]
+            },
+            "type": "bubble",
+            "footer": {
+              "type": "box",
+              "layout": "horizontal",
+              "spacing": "md",
+              "contents": [
+                {
+                  "type": "button",
+                  "color": "#06c755",
+                  "style": "primary",
+                  "action": {
+                    "data": "requestId={{ osdActionRequestId }}&action=approve",
+                    "type": "postback",
+                    "label": "อนุมัติ"
+                  },
+                  "height": "sm"
+                },
+                {
+                  "type": "button",
+                  "style": "secondary",
+                  "action": {
+                    "data": "requestId={{ osdActionRequestId }}&action=reject",
+                    "type": "postback",
+                    "label": "ไม่อนุมัติ"
+                  },
+                  "height": "sm"
+                }
+              ]
+            },
+            "header": {
+              "type": "box",
+              "layout": "vertical",
+              "contents": [
+                {
+                  "text": "ขออนุมัติเงินทดรอง (ผู้บริหาร)",
+                  "type": "text",
+                  "wrap": true,
+                  "color": "#ffffff",
+                  "weight": "bold"
+                },
+                {
+                  "size": "xs",
+                  "text": "{{ requestNo }} · ผู้ขอ {{ requesterName }}",
+                  "type": "text",
+                  "wrap": true,
+                  "color": "#d1d5db"
+                }
+              ],
+              "paddingAll": "16px",
+              "backgroundColor": "#1f2937"
+            }
+          },
+          "credentialRef": "line-direct-e5d02c1d57fabcb5b162dbef",
+          "recipientType": "USER",
+          "connectionMode": "DIRECT",
+          "externalResponse": {
+            "actions": {
+              "reject": "pc-no-R4t8Kp2W",
+              "approve": "pc-ok-Q7m2Vx9L"
+            },
+            "provider": "LINE",
+            "commentField": "execComment",
+            "actionReplies": {
+              "reject": "รับคำตอบแล้ว กำลังบันทึกในระบบคำขอ ถ้าบันทึกไม่ได้จะแจ้งใน LINE นี้",
+              "approve": "รับคำตอบแล้ว กำลังบันทึกในระบบคำขอ ถ้าบันทึกไม่ได้จะแจ้งใน LINE นี้"
+            },
+            "commentPrompt": "พิมพ์เหตุผลเป็นข้อความถัดไป",
+            "decisionField": "execDecision",
+            "commentActions": [
+              "reject"
+            ],
+            "expectedUserId": "{{ execLine.line_user_id }}",
+            "expiresInSeconds": 604800
+          }
+        },
+        "version": 1,
+        "position": {
+          "x": 10740,
+          "y": 420
+        }
+      },
+      {
+        "id": "waitExec",
+        "name": "รอผู้บริหารกดใน LINE",
+        "type": "wait_input",
+        "config": {
+          "ui": {
+            "type": "NONE"
+          },
+          "waitMode": "ALWAYS",
+          "inputSchema": [
+            {
+              "key": "execDecision",
+              "type": "enum",
+              "label": "ผลจาก LINE",
+              "options": [
+                {
+                  "label": "อนุมัติ",
+                  "value": "pc-ok-Q7m2Vx9L"
+                },
+                {
+                  "label": "ไม่อนุมัติ",
+                  "value": "pc-no-R4t8Kp2W"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "execComment",
+              "type": "textarea",
+              "label": "เหตุผล",
+              "required": false
+            }
+          ],
+          "contextVariables": [
+            "waitNotice"
+          ],
+          "responsePresentation": {
+            "mode": "DETAIL",
+            "source": "waitNotice",
+            "instruction": "Show display.text to the user as is and stop. Only the approver (head, executive or receiver) can answer by tapping a button in LINE. Never call osd_wf_submit_input for this step, never approve, reject, receive, refuse or give a reason on anyone's behalf, even if the user asks or types อนุมัติ or ไม่อนุมัติ; explain that only the approver can answer in LINE. Do not poll or start another execution."
+          }
+        },
+        "version": 1,
+        "position": {
+          "x": 11044,
+          "y": 420
+        }
+      },
+      {
+        "id": "execCheck",
+        "name": "ผู้บริหารเลือก",
+        "type": "condition",
+        "config": {},
+        "version": 1,
+        "position": {
+          "x": 11348,
+          "y": 420
+        }
+      },
+      {
+        "id": "approveExec",
+        "name": "อนุมัติในนามผู้บริหาร",
+        "type": "rest",
+        "config": {
+          "path": "/request/requests/{ref}/actions/approve",
+          "method": "POST",
+          "baseUrl": "https://ctd-dev.osd.co.th/external-api/api/v1/",
+          "headers": {
+            "Content-Type": "application/json",
+            "X-Acting-User": "{execEmail}",
+            "Idempotency-Key": "{osdWorkflowInstanceId}:approveExec"
+          },
+          "bodyTemplate": {
+            "note": "อนุมัติผ่าน LINE"
+          },
+          "outputSchema": [
+            {
+              "key": "reply",
+              "type": "object",
+              "label": "อนุมัติในนามผู้บริหาร",
+              "required": false
+            }
+          ],
+          "responseType": "JSON",
+          "credentialRef": "rest-bearer-5e6d67e7f01ba434755fa4e6",
+          "allowRedirects": false,
+          "connectionMode": "DIRECT",
+          "pathParameters": {
+            "ref": "{{ requestNo }}"
+          },
+          "bodyContentType": "JSON",
+          "captureResponse": {
+            "source": "$",
+            "target": "reply"
+          }
+        },
+        "version": 2,
+        "position": {
+          "x": 11804,
+          "y": 420
+        },
+        "settings": {
+          "onError": "ROUTE",
+          "execution": {
+            "timeoutMs": 15000,
+            "maxAttempts": 1,
+            "retryDelayMs": 750
+          },
+          "errorTarget": "lineFailed"
+        }
+      },
+      {
+        "id": "approvedBy",
+        "name": "สรุปผู้อนุมัติ",
+        "type": "code",
+        "config": {
+          "code": "const names = [inputs.headName, inputs.typeCode === 'FI05' ? inputs.execName : ''].filter(Boolean);\nreturn { approvedBy: names.join(', ') || '-' };",
+          "language": "javascript",
+          "memoryMb": 128,
+          "timeoutMs": 5000,
+          "inputMapping": [
+            {
+              "source": "{{ headName }}",
+              "target": "headName",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ execName }}",
+              "target": "execName",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ typeCode }}",
+              "target": "typeCode",
+              "sourceType": "WORKFLOW_DATA"
+            }
+          ],
+          "outputSchema": [
+            {
+              "key": "approvedBy",
+              "type": "string",
+              "label": "approvedBy"
+            }
+          ]
+        },
+        "version": 2,
+        "position": {
+          "x": 12168,
+          "y": 1011
+        }
+      },
+      {
+        "id": "notifyApproved",
+        "name": "LINE แจ้งผู้ขอ: อนุมัติครบ รอผู้รับ",
+        "type": "line",
+        "config": {
+          "text": "{{ requestNo }} อนุมัติครบแล้ว ({{ approvedBy }})\nรอ {{ receiverName }} รับเรื่อง",
+          "baseUrl": "https://api.line.me",
+          "pushPath": "/v2/bot/message/push",
+          "replyPath": "/v2/bot/message/reply",
+          "messageType": "TEXT",
+          "recipientId": "{{ requesterLine.line_user_id }}",
+          "credentialRef": "line-direct-e5d02c1d57fabcb5b162dbef",
+          "recipientType": "USER",
+          "connectionMode": "DIRECT"
+        },
+        "version": 1,
+        "position": {
+          "x": 12472,
+          "y": 1011
+        }
+      },
+      {
+        "id": "askReceiver",
+        "name": "LINE ถามผู้รับว่ารับไหม",
+        "type": "line",
+        "config": {
+          "altText": "มีคำขอเบิกเงินรอรับเรื่อง",
+          "baseUrl": "https://api.line.me",
+          "pushPath": "/v2/bot/message/push",
+          "replyPath": "/v2/bot/message/reply",
+          "messageType": "FLEX",
+          "recipientId": "{{ receiverLine.line_user_id }}",
+          "flexContents": {
+            "body": {
+              "type": "box",
+              "layout": "vertical",
+              "contents": [
+                {
+                  "type": "box",
+                  "layout": "vertical",
+                  "margin": "md",
+                  "contents": [
+                    {
+                      "size": "xs",
+                      "text": "ประเภท",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#6b7280"
+                    },
+                    {
+                      "size": "sm",
+                      "text": "{{ typeLabel }}",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#111827"
+                    }
+                  ]
+                },
+                {
+                  "type": "box",
+                  "layout": "vertical",
+                  "margin": "md",
+                  "contents": [
+                    {
+                      "size": "xs",
+                      "text": "ข้อมูลคำขอ",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#6b7280"
+                    },
+                    {
+                      "size": "sm",
+                      "text": "{{ formText }}",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#111827"
+                    }
+                  ]
+                },
+                {
+                  "type": "box",
+                  "layout": "vertical",
+                  "margin": "md",
+                  "contents": [
+                    {
+                      "size": "xs",
+                      "text": "รายการค่าใช้จ่าย",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#6b7280"
+                    },
+                    {
+                      "size": "sm",
+                      "text": "{{ itemsText }}",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#111827"
+                    }
+                  ]
+                },
+                {
+                  "type": "box",
+                  "layout": "vertical",
+                  "margin": "md",
+                  "contents": [
+                    {
+                      "size": "xs",
+                      "text": "ยอดรวม",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#6b7280"
+                    },
+                    {
+                      "size": "sm",
+                      "text": "{{ totalText }} บาท",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#111827"
+                    }
+                  ]
+                },
+                {
+                  "type": "box",
+                  "layout": "vertical",
+                  "margin": "md",
+                  "contents": [
+                    {
+                      "size": "xs",
+                      "text": "ผู้รับเรื่อง (บัญชี)",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#6b7280"
+                    },
+                    {
+                      "size": "sm",
+                      "text": "{{ receiverName }}",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#111827"
+                    }
+                  ]
+                },
+                {
+                  "type": "box",
+                  "layout": "vertical",
+                  "margin": "md",
+                  "contents": [
+                    {
+                      "size": "xs",
+                      "text": "อนุมัติแล้วโดย",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#6b7280"
+                    },
+                    {
+                      "size": "sm",
+                      "text": "{{ approvedBy }}",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#111827"
+                    }
+                  ]
+                }
+              ]
+            },
+            "type": "bubble",
+            "footer": {
+              "type": "box",
+              "layout": "horizontal",
+              "spacing": "md",
+              "contents": [
+                {
+                  "type": "button",
+                  "color": "#06c755",
+                  "style": "primary",
+                  "action": {
+                    "data": "requestId={{ osdActionRequestId }}&action=receive",
+                    "type": "postback",
+                    "label": "รับเรื่อง"
+                  },
+                  "height": "sm"
+                },
+                {
+                  "type": "button",
+                  "style": "secondary",
+                  "action": {
+                    "data": "requestId={{ osdActionRequestId }}&action=refuse",
+                    "type": "postback",
+                    "label": "ไม่รับ"
+                  },
+                  "height": "sm"
+                }
+              ]
+            },
+            "header": {
+              "type": "box",
+              "layout": "vertical",
+              "contents": [
+                {
+                  "text": "มีคำขอเบิกเงินรอรับเรื่อง",
+                  "type": "text",
+                  "wrap": true,
+                  "color": "#ffffff",
+                  "weight": "bold"
+                },
+                {
+                  "size": "xs",
+                  "text": "{{ requestNo }} · ผู้ขอ {{ requesterName }}",
+                  "type": "text",
+                  "wrap": true,
+                  "color": "#d1d5db"
+                }
+              ],
+              "paddingAll": "16px",
+              "backgroundColor": "#1f2937"
+            }
+          },
+          "credentialRef": "line-direct-e5d02c1d57fabcb5b162dbef",
+          "recipientType": "USER",
+          "connectionMode": "DIRECT",
+          "externalResponse": {
+            "actions": {
+              "refuse": "pc-recv-no-J6x1Pd3E",
+              "receive": "pc-recv-ok-L2f8Gs4N"
+            },
+            "provider": "LINE",
+            "commentField": "receiverComment",
+            "actionReplies": {
+              "refuse": "รับคำตอบแล้ว กำลังบันทึกในระบบคำขอ ถ้าบันทึกไม่ได้จะแจ้งใน LINE นี้",
+              "receive": "รับคำตอบแล้ว กำลังบันทึกในระบบคำขอ ถ้าบันทึกไม่ได้จะแจ้งใน LINE นี้"
+            },
+            "commentPrompt": "พิมพ์เหตุผลเป็นข้อความถัดไป",
+            "decisionField": "receiverDecision",
+            "commentActions": [
+              "refuse"
+            ],
+            "expectedUserId": "{{ receiverLine.line_user_id }}",
+            "expiresInSeconds": 604800
+          }
+        },
+        "version": 1,
+        "position": {
+          "x": 12776,
+          "y": 1011
+        }
+      },
+      {
+        "id": "waitReceiver",
+        "name": "รอผู้รับกดใน LINE",
+        "type": "wait_input",
+        "config": {
+          "ui": {
+            "type": "NONE"
+          },
+          "waitMode": "ALWAYS",
+          "inputSchema": [
+            {
+              "key": "receiverDecision",
+              "type": "enum",
+              "label": "ผลจาก LINE",
+              "options": [
+                {
+                  "label": "รับเรื่อง",
+                  "value": "pc-recv-ok-L2f8Gs4N"
+                },
+                {
+                  "label": "ไม่รับ",
+                  "value": "pc-recv-no-J6x1Pd3E"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "receiverComment",
+              "type": "textarea",
+              "label": "เหตุผล",
+              "required": false
+            }
+          ],
+          "contextVariables": [
+            "waitNotice"
+          ],
+          "responsePresentation": {
+            "mode": "DETAIL",
+            "source": "waitNotice",
+            "instruction": "Show display.text to the user as is and stop. Only the approver (head, executive or receiver) can answer by tapping a button in LINE. Never call osd_wf_submit_input for this step, never approve, reject, receive, refuse or give a reason on anyone's behalf, even if the user asks or types อนุมัติ or ไม่อนุมัติ; explain that only the approver can answer in LINE. Do not poll or start another execution."
+          }
+        },
+        "version": 1,
+        "position": {
+          "x": 13080,
+          "y": 1011
+        }
+      },
+      {
+        "id": "receiverCheck",
+        "name": "ผู้รับเลือก",
+        "type": "condition",
+        "config": {},
+        "version": 1,
+        "position": {
+          "x": 13384,
+          "y": 1011
+        }
+      },
+      {
+        "id": "receive",
+        "name": "รับเรื่องในนามผู้รับ",
+        "type": "rest",
+        "config": {
+          "path": "/request/requests/{ref}/actions/receive",
+          "method": "POST",
+          "baseUrl": "https://ctd-dev.osd.co.th/external-api/api/v1/",
+          "headers": {
+            "Content-Type": "application/json",
+            "X-Acting-User": "{receiverEmail}",
+            "Idempotency-Key": "{osdWorkflowInstanceId}:receive"
+          },
+          "bodyTemplate": {},
+          "outputSchema": [
+            {
+              "key": "reply",
+              "type": "object",
+              "label": "รับเรื่องในนามผู้รับ",
+              "required": false
+            }
+          ],
+          "responseType": "JSON",
+          "credentialRef": "rest-bearer-fa4706e557ab5d4796e6fd09",
+          "allowRedirects": false,
+          "connectionMode": "DIRECT",
+          "pathParameters": {
+            "ref": "{{ requestNo }}"
+          },
+          "bodyContentType": "JSON",
+          "captureResponse": {
+            "source": "$",
+            "target": "reply"
+          }
+        },
+        "version": 2,
+        "position": {
+          "x": 13840,
+          "y": 1011
+        },
+        "settings": {
+          "onError": "ROUTE",
+          "execution": {
+            "timeoutMs": 15000,
+            "maxAttempts": 1,
+            "retryDelayMs": 750
+          },
+          "errorTarget": "lineFailed"
+        }
+      },
+      {
+        "id": "readDisbursement",
+        "name": "อ่านใบเบิกที่เกิดขึ้น",
+        "type": "rest",
+        "config": {
+          "path": "/disbursement/disbursements/by-request/{ref}",
+          "method": "GET",
+          "baseUrl": "https://ctd-dev.osd.co.th/external-api/api/v1/",
+          "headers": {
+            "X-Acting-User": "{receiverEmail}"
+          },
+          "outputSchema": [
+            {
+              "key": "reply",
+              "type": "object",
+              "label": "อ่านใบเบิกที่เกิดขึ้น",
+              "required": false
+            }
+          ],
+          "responseType": "JSON",
+          "credentialRef": "rest-bearer-dadca6aadc3c51f58bbb10fd",
+          "allowRedirects": false,
+          "connectionMode": "DIRECT",
+          "pathParameters": {
+            "ref": "{{ requestNo }}"
+          },
+          "captureResponse": {
+            "source": "$",
+            "target": "reply"
+          }
+        },
+        "version": 2,
+        "position": {
+          "x": 14144,
+          "y": 1011
+        },
+        "settings": {
+          "onError": "ROUTE",
+          "execution": {
+            "timeoutMs": 15000,
+            "maxAttempts": 1,
+            "retryDelayMs": 750
+          },
+          "errorTarget": "lineFailed"
+        }
+      },
+      {
+        "id": "acceptedResult",
+        "name": "สรุปผลรับเรื่อง",
+        "type": "code",
+        "config": {
+          "code": "const docNo = String((inputs.reply || {}).docNo || '');\nreturn { docNo, result: { title: 'ผู้รับรับเรื่องแล้ว', message: inputs.requestNo + ' ได้ใบเบิก ' + docNo + ' รอบัญชีทำรายการ' } };",
+          "language": "javascript",
+          "memoryMb": 128,
+          "timeoutMs": 5000,
+          "inputMapping": [
+            {
+              "source": "{{ reply }}",
+              "target": "reply",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ requestNo }}",
+              "target": "requestNo",
+              "sourceType": "WORKFLOW_DATA"
+            }
+          ],
+          "outputSchema": [
+            {
+              "key": "docNo",
+              "type": "string",
+              "label": "docNo"
+            },
+            {
+              "key": "result",
+              "type": "object",
+              "label": "result"
+            }
+          ]
+        },
+        "version": 2,
+        "position": {
+          "x": 14448,
+          "y": 1011
+        }
+      },
+      {
+        "id": "notifyAccepted",
+        "name": "LINE แจ้งผู้ขอ: รับเรื่องแล้ว",
+        "type": "line",
+        "config": {
+          "text": "{{ requestNo }} {{ receiverName }} รับเรื่องแล้ว\nใบเบิก {{ docNo }} ยอด {{ totalText }} บาท รอบัญชีทำรายการ",
+          "baseUrl": "https://api.line.me",
+          "pushPath": "/v2/bot/message/push",
+          "replyPath": "/v2/bot/message/reply",
+          "messageType": "TEXT",
+          "recipientId": "{{ requesterLine.line_user_id }}",
+          "credentialRef": "line-direct-e5d02c1d57fabcb5b162dbef",
+          "recipientType": "USER",
+          "connectionMode": "DIRECT"
+        },
+        "version": 1,
+        "position": {
+          "x": 14904,
+          "y": 1011
+        }
+      },
+      {
+        "id": "doneAccepted",
+        "name": "จบ — รอบัญชี (flow 2)",
+        "type": "end",
+        "config": {
+          "mode": "SUCCESS"
+        },
+        "version": 1,
+        "position": {
+          "x": 15268,
+          "y": 1011
+        }
+      },
+      {
+        "id": "rejectHead",
+        "name": "ไม่อนุมัติในนามหัวหน้า",
+        "type": "rest",
+        "config": {
+          "path": "/request/requests/{ref}/actions/reject",
+          "method": "POST",
+          "baseUrl": "https://ctd-dev.osd.co.th/external-api/api/v1/",
+          "headers": {
+            "Content-Type": "application/json",
+            "X-Acting-User": "{headEmail}",
+            "Idempotency-Key": "{osdWorkflowInstanceId}:rejectHead"
+          },
+          "bodyTemplate": {
+            "note": "ไม่อนุมัติผ่าน LINE: {{ headComment }}"
+          },
+          "outputSchema": [
+            {
+              "key": "reply",
+              "type": "object",
+              "label": "ไม่อนุมัติในนามหัวหน้า",
+              "required": false
+            }
+          ],
+          "responseType": "JSON",
+          "credentialRef": "rest-bearer-6baa78f9612ca29c642d5300",
+          "allowRedirects": false,
+          "connectionMode": "DIRECT",
+          "pathParameters": {
+            "ref": "{{ requestNo }}"
+          },
+          "bodyContentType": "JSON",
+          "captureResponse": {
+            "source": "$",
+            "target": "reply"
+          }
+        },
+        "version": 2,
+        "position": {
+          "x": 8220,
+          "y": 701
+        },
+        "settings": {
+          "onError": "ROUTE",
+          "execution": {
+            "timeoutMs": 15000,
+            "maxAttempts": 1,
+            "retryDelayMs": 750
+          },
+          "errorTarget": "lineFailed"
+        }
+      },
+      {
+        "id": "rejectExec",
+        "name": "ไม่อนุมัติในนามผู้บริหาร",
+        "type": "rest",
+        "config": {
+          "path": "/request/requests/{ref}/actions/reject",
+          "method": "POST",
+          "baseUrl": "https://ctd-dev.osd.co.th/external-api/api/v1/",
+          "headers": {
+            "Content-Type": "application/json",
+            "X-Acting-User": "{execEmail}",
+            "Idempotency-Key": "{osdWorkflowInstanceId}:rejectExec"
+          },
+          "bodyTemplate": {
+            "note": "ไม่อนุมัติผ่าน LINE: {{ execComment }}"
+          },
+          "outputSchema": [
+            {
+              "key": "reply",
+              "type": "object",
+              "label": "ไม่อนุมัติในนามผู้บริหาร",
+              "required": false
+            }
+          ],
+          "responseType": "JSON",
+          "credentialRef": "rest-bearer-236df3e73711edb2c03eeb36",
+          "allowRedirects": false,
+          "connectionMode": "DIRECT",
+          "pathParameters": {
+            "ref": "{{ requestNo }}"
+          },
+          "bodyContentType": "JSON",
+          "captureResponse": {
+            "source": "$",
+            "target": "reply"
+          }
+        },
+        "version": 2,
+        "position": {
+          "x": 11804,
+          "y": 701
+        },
+        "settings": {
+          "onError": "ROUTE",
+          "execution": {
+            "timeoutMs": 15000,
+            "maxAttempts": 1,
+            "retryDelayMs": 750
+          },
+          "errorTarget": "lineFailed"
+        }
+      },
+      {
+        "id": "rejectedResult",
+        "name": "สรุปผลไม่อนุมัติ",
+        "type": "code",
+        "config": {
+          "code": "const byExec = inputs.execDecision === \"pc-no-R4t8Kp2W\";\nconst reason = String((byExec ? inputs.execComment : inputs.headComment) || '-');\nconst rejectedBy = String((byExec ? inputs.execName + ' (ผู้บริหาร)' : inputs.headName + ' (หัวหน้า)') || '-');\nreturn { reason, rejectedBy, result: { title: 'ไม่อนุมัติ', message: inputs.requestNo + ' ไม่ได้รับอนุมัติ\\nโดย ' + rejectedBy + '\\nเหตุผล: ' + reason } };",
+          "language": "javascript",
+          "memoryMb": 128,
+          "timeoutMs": 5000,
+          "inputMapping": [
+            {
+              "source": "{{ requestNo }}",
+              "target": "requestNo",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ headComment }}",
+              "target": "headComment",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ execComment }}",
+              "target": "execComment",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ execDecision }}",
+              "target": "execDecision",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ headName }}",
+              "target": "headName",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ execName }}",
+              "target": "execName",
+              "sourceType": "WORKFLOW_DATA"
+            }
+          ],
+          "outputSchema": [
+            {
+              "key": "reason",
+              "type": "string",
+              "label": "reason"
+            },
+            {
+              "key": "rejectedBy",
+              "type": "string",
+              "label": "rejectedBy"
+            },
+            {
+              "key": "result",
+              "type": "object",
+              "label": "result"
+            }
+          ]
+        },
+        "version": 2,
+        "position": {
+          "x": 12168,
+          "y": 856
+        }
+      },
+      {
+        "id": "notifyRejected",
+        "name": "LINE แจ้งผู้ขอ: ไม่อนุมัติ",
+        "type": "line",
+        "config": {
+          "text": "{{ requestNo }} ไม่ได้รับอนุมัติ\nโดย {{ rejectedBy }}\nเหตุผล: {{ reason }}",
+          "baseUrl": "https://api.line.me",
+          "pushPath": "/v2/bot/message/push",
+          "replyPath": "/v2/bot/message/reply",
+          "messageType": "TEXT",
+          "recipientId": "{{ requesterLine.line_user_id }}",
+          "credentialRef": "line-direct-e5d02c1d57fabcb5b162dbef",
+          "recipientType": "USER",
+          "connectionMode": "DIRECT"
+        },
+        "version": 1,
+        "position": {
+          "x": 12472,
+          "y": 856
+        }
+      },
+      {
+        "id": "doneRejected",
+        "name": "จบ — ไม่อนุมัติ",
+        "type": "end",
+        "config": {
+          "mode": "SUCCESS"
+        },
+        "version": 1,
+        "position": {
+          "x": 12776,
+          "y": 856
+        }
+      },
+      {
+        "id": "cancelRequest",
+        "name": "ยกเลิกคำขอ (ผู้รับไม่รับ)",
+        "type": "rest",
+        "config": {
+          "path": "/request/requests/{ref}/actions/cancel",
+          "method": "POST",
+          "baseUrl": "https://ctd-dev.osd.co.th/external-api/api/v1/",
+          "headers": {
+            "Content-Type": "application/json",
+            "X-Acting-User": "{requesterEmail}",
+            "Idempotency-Key": "{osdWorkflowInstanceId}:cancelRequest"
+          },
+          "bodyTemplate": {
+            "reason": "ผู้รับไม่รับเรื่อง: {{ receiverComment }}"
+          },
+          "outputSchema": [
+            {
+              "key": "reply",
+              "type": "object",
+              "label": "ยกเลิกคำขอ (ผู้รับไม่รับ)",
+              "required": false
+            }
+          ],
+          "responseType": "JSON",
+          "credentialRef": "rest-bearer-75e542a26c9ed347fb5cdedc",
+          "allowRedirects": false,
+          "connectionMode": "DIRECT",
+          "pathParameters": {
+            "ref": "{{ requestNo }}"
+          },
+          "bodyContentType": "JSON",
+          "captureResponse": {
+            "source": "$",
+            "target": "reply"
+          }
+        },
+        "version": 2,
+        "position": {
+          "x": 13840,
+          "y": 1545
+        },
+        "settings": {
+          "onError": "ROUTE",
+          "execution": {
+            "timeoutMs": 15000,
+            "maxAttempts": 1,
+            "retryDelayMs": 750
+          },
+          "errorTarget": "lineFailed"
+        }
+      },
+      {
+        "id": "cancelledResult",
+        "name": "สรุปผลไม่รับ",
+        "type": "code",
+        "config": {
+          "code": "const reason = String(inputs.receiverComment || '-');\nreturn { reason, result: { title: 'ผู้รับไม่รับเรื่อง', message: inputs.requestNo + ' ถูกยกเลิก\\nเหตุผล: ' + reason } };",
+          "language": "javascript",
+          "memoryMb": 128,
+          "timeoutMs": 5000,
+          "inputMapping": [
+            {
+              "source": "{{ requestNo }}",
+              "target": "requestNo",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ receiverComment }}",
+              "target": "receiverComment",
+              "sourceType": "WORKFLOW_DATA"
+            }
+          ],
+          "outputSchema": [
+            {
+              "key": "reason",
+              "type": "string",
+              "label": "reason"
+            },
+            {
+              "key": "result",
+              "type": "object",
+              "label": "result"
+            }
+          ]
+        },
+        "version": 2,
+        "position": {
+          "x": 14144,
+          "y": 1545
+        }
+      },
+      {
+        "id": "notifyCancelled",
+        "name": "LINE แจ้งผู้ขอ: ผู้รับไม่รับ",
+        "type": "line",
+        "config": {
+          "text": "{{ requestNo }} {{ receiverName }} ไม่รับเรื่อง คำขอถูกยกเลิก\nเหตุผล: {{ reason }}",
+          "baseUrl": "https://api.line.me",
+          "pushPath": "/v2/bot/message/push",
+          "replyPath": "/v2/bot/message/reply",
+          "messageType": "TEXT",
+          "recipientId": "{{ requesterLine.line_user_id }}",
+          "credentialRef": "line-direct-e5d02c1d57fabcb5b162dbef",
+          "recipientType": "USER",
+          "connectionMode": "DIRECT"
+        },
+        "version": 1,
+        "position": {
+          "x": 14448,
+          "y": 1545
+        }
+      },
+      {
+        "id": "doneCancelled",
+        "name": "จบ — ยกเลิก",
+        "type": "end",
+        "config": {
+          "mode": "SUCCESS"
+        },
+        "version": 1,
+        "position": {
+          "x": 14904,
+          "y": 1545
+        }
+      },
+      {
+        "id": "apiFailed",
+        "name": "อ่านข้อผิดพลาดจาก API",
+        "type": "code",
+        "config": {
+          "code": "const steps = [[\"getForm\",\"ดึงฟอร์ม\"],[\"findRequesterLine\",\"หา LINE ของผู้ขอ\"],[\"findReceiverLine\",\"หา LINE ของผู้รับเรื่อง\"],[\"createRequest\",\"ยื่นคำขอ\"]];\nconst failed = steps.find(([id]) => inputs[id + 'Error']);\nconst text = failed ? String(inputs[failed[0] + 'Error']) : '';\nconst m = text.match(/\"message\"\\s*:\\s*(\"(?:[^\"\\\\]|\\\\.)*\")/); // CTD's own reason when the error text carries the body\nlet said = text.slice(0, 280);\nif (m) { try { said = JSON.parse(m[1]); } catch (e) { said = m[1]; } }\nconst slip = /PAYMENT_SLIP|REFUND_PROOF/.test(text) ? '\\nมีส่วนต่าง ต้องแนบสลิปที่หน้าเว็บก่อนปิด (รอบนี้ยังไม่แนบไฟล์ผ่าน workflow)' : '';\nconst status = failed && inputs[failed[0] + 'Status'] ? '\\n(HTTP ' + inputs[failed[0] + 'Status'] + ')' : '';\nreturn { result: { title: 'ทำรายการไม่สำเร็จ', message: (failed ? 'ขั้น ' + failed[1] + ' ไม่สำเร็จ: ' + said : 'เรียกระบบคำขอไม่สำเร็จ') + slip + status } };",
+          "language": "javascript",
+          "memoryMb": 128,
+          "timeoutMs": 5000,
+          "inputMapping": [
+            {
+              "source": "{{ getFormErrorMessage }}",
+              "target": "getFormError",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ getFormResponseStatusCode }}",
+              "target": "getFormStatus",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ findRequesterLineErrorMessage }}",
+              "target": "findRequesterLineError",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ findRequesterLineResponseStatusCode }}",
+              "target": "findRequesterLineStatus",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ findReceiverLineErrorMessage }}",
+              "target": "findReceiverLineError",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ findReceiverLineResponseStatusCode }}",
+              "target": "findReceiverLineStatus",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ createRequestErrorMessage }}",
+              "target": "createRequestError",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ createRequestResponseStatusCode }}",
+              "target": "createRequestStatus",
+              "sourceType": "WORKFLOW_DATA"
+            }
+          ],
+          "outputSchema": [
+            {
+              "key": "result",
+              "type": "object",
+              "label": "result"
+            }
+          ]
+        },
+        "version": 2,
+        "position": {
+          "x": 4788,
+          "y": 1855
+        }
+      },
+      {
+        "id": "showFailed",
+        "name": "แจ้งข้อผิดพลาด",
+        "type": "present_response",
+        "config": {
+          "mode": "DETAIL",
+          "title": "ทำรายการไม่สำเร็จ",
+          "source": "{{ result }}",
+          "renderer": "HTML_TEMPLATE",
+          "htmlTemplate": "<section><h3>{{ data.title }}</h3><p style=\"white-space:pre-line\">{{ data.message }}</p></section>"
+        },
+        "version": 2,
+        "position": {
+          "x": 15268,
+          "y": 1700
+        }
+      },
+      {
+        "id": "doneFailed",
+        "name": "จบ — มีข้อผิดพลาด",
+        "type": "end",
+        "config": {
+          "mode": "SUCCESS"
+        },
+        "version": 1,
+        "position": {
+          "x": 15572,
+          "y": 1700
+        }
+      },
+      {
+        "id": "lineFailed",
+        "name": "สรุปข้อผิดพลาดหลังยื่น",
+        "type": "code",
+        "config": {
+          "code": "function saidOf(text) {\n  const m = String(text || '').match(/\"message\"\\s*:\\s*(\"(?:[^\"\\\\]|\\\\.)*\")/);\n  if (!m) return String(text || '').slice(0, 280);\n  try { return JSON.parse(m[1]); } catch (e) { return m[1]; }\n}\nconst steps = [[\"readSubmitted\",[\"อ่านผู้อนุมัติจากระบบคำขอ\",null]],[\"pickHead\",[\"หาผู้อนุมัติขั้นแรก\",null]],[\"findHeadLine\",[\"หา LINE ของหัวหน้า (ให้หัวหน้าผูก LINE ที่ CTD หรืออนุมัติที่หน้าเว็บ)\",null]],[\"approveHead\",[\"บันทึกการอนุมัติของหัวหน้า\",\"headLine\"]],[\"rejectHead\",[\"บันทึกการไม่อนุมัติของหัวหน้า\",\"headLine\"]],[\"readAfterHead\",[\"อ่านขั้นถัดไป\",null]],[\"pickExec\",[\"หาผู้อนุมัติขั้นผู้บริหาร\",null]],[\"findExecLine\",[\"หา LINE ของผู้บริหาร (ให้ผู้บริหารผูก LINE ที่ CTD หรืออนุมัติที่หน้าเว็บ)\",null]],[\"approveExec\",[\"บันทึกการอนุมัติของผู้บริหาร\",\"execLine\"]],[\"rejectExec\",[\"บันทึกการไม่อนุมัติของผู้บริหาร\",\"execLine\"]],[\"receive\",[\"บันทึกการรับเรื่อง\",\"receiverLine\"]],[\"readDisbursement\",[\"อ่านใบเบิกหลังรับเรื่อง\",\"receiverLine\"]],[\"cancelRequest\",[\"ยกเลิกคำขอหลังผู้รับไม่รับ\",\"receiverLine\"]]];\nconst failed = steps.find(([id]) => inputs[id + 'ErrorMessage']);\nconst status = failed && inputs[failed[0] + 'ResponseStatusCode'] ? ' (HTTP ' + inputs[failed[0] + 'ResponseStatusCode'] + ')' : '';\nconst why = failed ? 'ขั้น ' + failed[1][0] + ' ไม่สำเร็จ: ' + saidOf(inputs[failed[0] + 'ErrorMessage']) + status : String(inputs.failNote || 'workflow ทำต่อไม่ได้');\nconst failText = 'คำขอ ' + (inputs.requestNo || '-') + ' ทำต่อทาง LINE ไม่ได้\\n' + why + '\\nคำขอยังอยู่ในระบบ เปิดดูและทำต่อที่หน้าเว็บ CTD';\nconst actor = failed && failed[1][1] ? inputs[failed[1][1]] || {} : {};\nreturn { failText, actorLine: { line_user_id: String(actor.line_user_id || '') }, result: { title: 'ทำต่อไม่สำเร็จ', message: failText } };",
+          "language": "javascript",
+          "memoryMb": 128,
+          "timeoutMs": 5000,
+          "inputMapping": [
+            {
+              "source": "{{ requestNo }}",
+              "target": "requestNo",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ failNote }}",
+              "target": "failNote",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ headLine }}",
+              "target": "headLine",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ execLine }}",
+              "target": "execLine",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ receiverLine }}",
+              "target": "receiverLine",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ readSubmittedErrorMessage }}",
+              "target": "readSubmittedErrorMessage",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ readSubmittedResponseStatusCode }}",
+              "target": "readSubmittedResponseStatusCode",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ pickHeadErrorMessage }}",
+              "target": "pickHeadErrorMessage",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ pickHeadResponseStatusCode }}",
+              "target": "pickHeadResponseStatusCode",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ findHeadLineErrorMessage }}",
+              "target": "findHeadLineErrorMessage",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ findHeadLineResponseStatusCode }}",
+              "target": "findHeadLineResponseStatusCode",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ approveHeadErrorMessage }}",
+              "target": "approveHeadErrorMessage",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ approveHeadResponseStatusCode }}",
+              "target": "approveHeadResponseStatusCode",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ rejectHeadErrorMessage }}",
+              "target": "rejectHeadErrorMessage",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ rejectHeadResponseStatusCode }}",
+              "target": "rejectHeadResponseStatusCode",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ readAfterHeadErrorMessage }}",
+              "target": "readAfterHeadErrorMessage",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ readAfterHeadResponseStatusCode }}",
+              "target": "readAfterHeadResponseStatusCode",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ pickExecErrorMessage }}",
+              "target": "pickExecErrorMessage",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ pickExecResponseStatusCode }}",
+              "target": "pickExecResponseStatusCode",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ findExecLineErrorMessage }}",
+              "target": "findExecLineErrorMessage",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ findExecLineResponseStatusCode }}",
+              "target": "findExecLineResponseStatusCode",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ approveExecErrorMessage }}",
+              "target": "approveExecErrorMessage",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ approveExecResponseStatusCode }}",
+              "target": "approveExecResponseStatusCode",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ rejectExecErrorMessage }}",
+              "target": "rejectExecErrorMessage",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ rejectExecResponseStatusCode }}",
+              "target": "rejectExecResponseStatusCode",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ receiveErrorMessage }}",
+              "target": "receiveErrorMessage",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ receiveResponseStatusCode }}",
+              "target": "receiveResponseStatusCode",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ readDisbursementErrorMessage }}",
+              "target": "readDisbursementErrorMessage",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ readDisbursementResponseStatusCode }}",
+              "target": "readDisbursementResponseStatusCode",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ cancelRequestErrorMessage }}",
+              "target": "cancelRequestErrorMessage",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ cancelRequestResponseStatusCode }}",
+              "target": "cancelRequestResponseStatusCode",
+              "sourceType": "WORKFLOW_DATA"
+            }
+          ],
+          "outputSchema": [
+            {
+              "key": "failText",
+              "type": "string",
+              "label": "failText"
+            },
+            {
+              "key": "actorLine",
+              "type": "object",
+              "label": "actorLine"
+            },
+            {
+              "key": "result",
+              "type": "object",
+              "label": "result"
+            }
+          ]
+        },
+        "version": 2,
+        "position": {
+          "x": 13840,
+          "y": 1292
+        }
+      },
+      {
+        "id": "notifyFailed",
+        "name": "LINE แจ้งผู้ขอ: ทำต่อไม่สำเร็จ",
+        "type": "line",
+        "config": {
+          "text": "{{ failText }}",
+          "baseUrl": "https://api.line.me",
+          "pushPath": "/v2/bot/message/push",
+          "replyPath": "/v2/bot/message/reply",
+          "messageType": "TEXT",
+          "recipientId": "{{ requesterLine.line_user_id }}",
+          "credentialRef": "line-direct-e5d02c1d57fabcb5b162dbef",
+          "recipientType": "USER",
+          "connectionMode": "DIRECT"
+        },
+        "version": 1,
+        "position": {
+          "x": 14144,
+          "y": 1292
+        }
+      },
+      {
+        "id": "actorCheck",
+        "name": "มีคนกดที่ต้องบอกไหม",
+        "type": "condition",
+        "config": {},
+        "version": 1,
+        "position": {
+          "x": 14448,
+          "y": 1292
+        }
+      },
+      {
+        "id": "notifyActorFailed",
+        "name": "LINE แจ้งคนที่กด: บันทึกไม่สำเร็จ",
+        "type": "line",
+        "config": {
+          "text": "{{ failText }}",
+          "baseUrl": "https://api.line.me",
+          "pushPath": "/v2/bot/message/push",
+          "replyPath": "/v2/bot/message/reply",
+          "messageType": "TEXT",
+          "recipientId": "{{ actorLine.line_user_id }}",
+          "credentialRef": "line-direct-e5d02c1d57fabcb5b162dbef",
+          "recipientType": "USER",
+          "connectionMode": "DIRECT"
+        },
+        "version": 1,
+        "position": {
+          "x": 14904,
+          "y": 1292
+        }
+      }
+    ],
+    "editor": {
+      "viewport": {
+        "x": -353.0188370707095,
+        "y": 188.2002259322123,
+        "zoom": 0.5932145932462616
+      }
+    },
+    "description": "ผู้ขอเลือกประเภท กรอกฟอร์มจาก API แล้วยื่น หัวหน้า (และผู้บริหารของ FI05) อนุมัติใน LINE ผู้รับกดรับหรือไม่รับใน LINE",
+    "inputSchema": []
+  }
+}
