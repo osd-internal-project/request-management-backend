@@ -68,6 +68,12 @@ export interface NotificationPreferencesView {
   /** CD-51 — the Teams switch; `teams_available` false = TEAMS_MODE off. */
   teams: boolean;
   teams_available: boolean;
+  /**
+   * 18 ธ.ค. 2569 — approval cards in LINE (on by default). Counts only while
+   * `line_linked`: the card goes to the LINE linked to this company.
+   */
+  line_approval: boolean;
+  line_linked: boolean;
   /** CD-52 — Bangkok hour, working days. */
   digest_hour: number;
   categories: ({
@@ -2389,14 +2395,16 @@ export class NotificationsService {
    * that the channel exists.
    */
   async getPreferences(actor: Principal): Promise<NotificationPreferencesView> {
-    const found = await this.prisma.notificationPreference.findUnique({
-      where: {
-        userId_companyId: {
-          userId: actor.userId,
-          companyId: actor.activeCompanyId,
-        },
-      },
-    });
+    const key = { userId: actor.userId, companyId: actor.activeCompanyId };
+    const [found, line] = await Promise.all([
+      this.prisma.notificationPreference.findUnique({
+        where: { userId_companyId: key },
+      }),
+      this.prisma.userLineAccount.findUnique({
+        where: { userId_companyId: key },
+        select: { id: true },
+      }),
+    ]);
 
     return {
       in_app: true,
@@ -2407,6 +2415,8 @@ export class NotificationsService {
       email_delivery_available: this.email.isConfigured,
       teams: found?.teamsEnabled ?? true,
       teams_available: Boolean(this.teams),
+      line_approval: found?.lineApprovalEnabled ?? true,
+      line_linked: Boolean(line),
       // CD-52
       digest_hour: found?.digestHour ?? DEFAULT_DIGEST_HOUR,
       categories: NOTIFICATION_CATEGORIES.map((key) => ({
@@ -2429,6 +2439,7 @@ export class NotificationsService {
     dto: {
       email?: boolean;
       teams?: boolean;
+      line_approval?: boolean;
       digest_hour?: number;
       categories?: Record<string, { email?: boolean; frequency?: string }>;
     },
@@ -2478,6 +2489,9 @@ export class NotificationsService {
     const data = {
       ...(dto.email !== undefined ? { emailEnabled: dto.email } : {}),
       ...(dto.teams !== undefined ? { teamsEnabled: dto.teams } : {}),
+      ...(dto.line_approval !== undefined
+        ? { lineApprovalEnabled: dto.line_approval }
+        : {}),
       ...(dto.digest_hour !== undefined ? { digestHour: dto.digest_hour } : {}),
       ...(categorySettings
         ? {

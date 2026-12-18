@@ -359,3 +359,36 @@ describe('APV hardening: submit proves the route before it writes', () => {
     expect(issueUnused).not.toHaveBeenCalled();
   });
 });
+
+describe('อนุมัติผ่าน LINE: a card decides only the step it was sent for (18 ธ.ค. 2569)', () => {
+  it('refuses a decision naming a step that is no longer current, and writes nothing', async () => {
+    const { service, requestUpdates, caseUpdates } = approvalsWith({});
+
+    const error = await refused(
+      service.decide(
+        'case-1',
+        { decision: 'approve', note: 'อนุมัติผ่าน LINE', expected_step_id: 'step-0' },
+        principal(APPROVER),
+      ),
+    );
+
+    expect(error.code).toBe('CONFLICT');
+    expect(error.details).toEqual([
+      { field: 'approval_step_id', reason: 'step_moved' },
+    ]);
+    expect(requestUpdates).toHaveLength(0);
+    expect(caseUpdates).toHaveLength(0);
+  });
+
+  it('decides as before when the step named is the current one', async () => {
+    const { service, caseUpdates } = approvalsWith({});
+
+    await service.decide(
+      'case-1',
+      { decision: 'approve', note: 'อนุมัติผ่าน LINE', expected_step_id: 'step-1' },
+      principal(APPROVER),
+    );
+
+    expect(caseUpdates).toHaveLength(1);
+  });
+});
