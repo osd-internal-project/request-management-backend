@@ -195,6 +195,17 @@ export class AuthService {
       error_description?: string;
     }>;
 
+    // Keycloak (or the ingress in front of it) failing is not a verdict on the
+    // caller's token. Reporting it as UNAUTHORIZED made the BFF read a Keycloak
+    // restart as "session expired" and sign everyone out (AUTH-02); UNKNOWN →
+    // 500 lets it keep the session and retry instead.
+    if (axiosError.response && axiosError.response.status >= 500) {
+      this.logger.error(
+        `Keycloak unavailable: HTTP ${axiosError.response.status}`,
+      );
+      throw new AppError('UNKNOWN', 'Keycloak is unavailable');
+    }
+
     if (axiosError.response) {
       const description =
         axiosError.response.data?.error_description ??
