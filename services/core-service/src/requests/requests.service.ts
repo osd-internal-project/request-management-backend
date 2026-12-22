@@ -1119,7 +1119,11 @@ export class RequestsService {
         { where: { id: attachment.id }, data: { deletedAt: new Date() } },
         { prisma },
       );
-      await markFileDeleted(prisma, found.companyId, attachment.storageKey);
+      const fileNo = await markFileDeleted(
+        prisma,
+        found.companyId,
+        attachment.storageKey,
+      );
 
       await this.audit.record(
         {
@@ -1132,6 +1136,7 @@ export class RequestsService {
             requestId: found.id,
             docCode: attachment.docCode,
             fileName: attachment.fileName,
+            fileNo,
           },
         },
         { prisma },

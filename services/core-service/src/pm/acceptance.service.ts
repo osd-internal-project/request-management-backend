@@ -42,6 +42,10 @@ import { ProjectsService } from './projects.service';
 import { ServiceAssetsService } from '../support/service-assets.service';
 
 import { ReadinessService } from './readiness.service';
+import {
+  FileRegistry,
+  type StoredUpload,
+} from '../files/file-registry.service';
 
 interface RoundRow {
   id: string;
@@ -54,6 +58,7 @@ interface RoundRow {
   status: string;
   decidedOn: Date | null;
   outcomeNote: string | null;
+  certificateKey: string | null;
   certificateName: string | null;
   decidedBy: string | null;
   decidedAt: Date | null;
@@ -115,6 +120,7 @@ export class AcceptanceService {
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
     private readonly assets: ServiceAssetsService,
+    private readonly registry: FileRegistry,
   ) {}
 
   async view(projectId: string, actor: Principal, now = new Date()) {
@@ -136,6 +142,10 @@ export class AcceptanceService {
         row.decidedBy,
         ...row.items.flatMap((item) => [item.ownerUserId, item.doneBy]),
       ]),
+    );
+    const numbers = await this.registry.numbersOf(
+      access.project.companyId,
+      rows.map((row) => row.certificateKey),
     );
     return {
       canEdit: access.canEdit,
@@ -165,6 +175,7 @@ export class AcceptanceService {
           decidedOn: day(row.decidedOn),
           outcomeNote: row.outcomeNote,
           certificateName: row.certificateName,
+          certificateFileNo: numbers.get(row.certificateKey) ?? null,
           decidedByName: row.decidedBy
             ? (names.get(row.decidedBy) ?? null)
             : null,
@@ -403,12 +414,19 @@ export class AcceptanceService {
       );
     }
     let certificate: { key: string; name: string } | null = null;
+    let upload: StoredUpload | null = null;
     if (file) {
       const name = safeFileName(file.originalname);
       const key = `projects/${projectId}/acceptances/${acceptanceId}/${randomUUID()}/${name}`;
-      await this.storage.put(key, file.buffer, {
-        contentType: file.mimetype,
-        size: file.size,
+      upload = await this.registry.store(this.storage, {
+        companyId: access.project.companyId,
+        group: 'PROJECT',
+        sourceId: projectId,
+        storageKey: key,
+        fileName: name,
+        mimeType: file.mimetype,
+        content: file.buffer,
+        uploadedBy: actor.userId,
       });
       certificate = { key, name };
     }
@@ -433,6 +451,7 @@ export class AcceptanceService {
         if (!claimed.count) {
           throw new AppError('CONFLICT', 'บันทึกผลรอบนี้ไปแล้ว');
         }
+        if (upload) await this.registry.register(upload, { prisma });
         if (items.length) {
           await prisma.projectAcceptanceItem.createMany({
             data: items.map((item, index) => ({
@@ -458,6 +477,7 @@ export class AcceptanceService {
               result: input.result,
               decidedOn: input.decidedOn,
               certificate: certificate?.name ?? null,
+              certificateFileNo: upload?.fileNo ?? null,
               items: items.length,
             },
           },

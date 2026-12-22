@@ -27,6 +27,9 @@ import {
   BrandAssetRepository,
   BrandAssetVersionRepository,
 } from './macom.repositories';
+import { FileRegistry } from '../files/file-registry.service';
+
+type FileNumbers = Awaited<ReturnType<FileRegistry['numbersOf']>>;
 
 type Outcome = 'approved' | 'rejected' | 'cancelled';
 
@@ -94,6 +97,7 @@ export class BrandService implements OnModuleInit {
     private readonly notifications: NotificationsService,
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
+    private readonly registry: FileRegistry,
   ) {}
 
   onModuleInit(): void {
@@ -154,8 +158,16 @@ export class BrandService implements OnModuleInit {
         : Promise.resolve([] as { assetId: string }[]),
     ]);
     const byId = new Map(current.map((row) => [row.id, row]));
+    const numbers = await this.registry.numbersOf(
+      actor.activeCompanyId,
+      current.map((row) => row.storageKey),
+    );
     return rows.map((row) => ({
-      ...this.assetView(row, byId.get(row.currentVersionId ?? '') ?? null),
+      ...this.assetView(
+        row,
+        byId.get(row.currentVersionId ?? '') ?? null,
+        numbers,
+      ),
       pending_versions: pending.filter((p) => p.assetId === row.id).length,
     }));
   }
@@ -168,15 +180,19 @@ export class BrandService implements OnModuleInit {
       orderBy: { versionNo: 'desc' },
     })) as VersionRow[];
     const current = versions.find((v) => v.id === row.currentVersionId) ?? null;
+    const numbers = await this.registry.numbersOf(
+      row.companyId,
+      versions.map((v) => v.storageKey),
+    );
     const names = manager
       ? await this.namesOf(versions.map((v) => v.uploadedBy))
       : new Map<string, string>();
     return {
-      ...this.assetView(row, current),
+      ...this.assetView(row, current, numbers),
       // the history and what waits are MACOM's
       versions: manager
         ? versions.map((v) => ({
-            ...this.versionView(v),
+            ...this.versionView(v, numbers),
             status: v.id === row.currentVersionId ? 'current' : v.status,
             note: v.note,
             decision_note: v.decisionNote,
@@ -439,7 +455,11 @@ export class BrandService implements OnModuleInit {
     return row;
   }
 
-  private assetView(row: AssetRow, current: VersionRow | null) {
+  private assetView(
+    row: AssetRow,
+    current: VersionRow | null,
+    numbers: FileNumbers,
+  ) {
     return {
       id: row.id,
       run_no: row.runNo,
@@ -450,15 +470,16 @@ export class BrandService implements OnModuleInit {
       retired: row.retiredAt !== null,
       retire_reason: row.retireReason,
       updated_at: row.updatedAt.toISOString(),
-      current: current ? this.versionView(current) : null,
+      current: current ? this.versionView(current, numbers) : null,
     };
   }
 
-  private versionView(row: VersionRow) {
+  private versionView(row: VersionRow, numbers: FileNumbers) {
     return {
       id: row.id,
       version_no: row.versionNo,
       file_name: row.fileName,
+      file_no: numbers.get(row.storageKey) ?? null,
       mime_type: row.mimeType,
       size_bytes: row.sizeBytes,
       approved_at: row.decidedAt?.toISOString() ?? null,

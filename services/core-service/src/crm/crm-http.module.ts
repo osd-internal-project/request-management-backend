@@ -47,6 +47,7 @@ import {
   TargetAccountsController,
 } from './sales.controllers';
 import { RunNumberClientModule } from '../run-number/run-number-client.module';
+import { FilesModule } from '../files/files.module';
 
 /**
  * The screen-facing routes of {@link CrmModule}. See `src/index.ts` for why
@@ -59,6 +60,7 @@ import { RunNumberClientModule } from '../run-number/run-number-client.module';
  */
 @Module({
   imports: [
+    FilesModule,
     RunNumberClientModule,
     CrmModule,
     // CD-14 — contracts are sent for signing through the central service

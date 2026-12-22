@@ -188,6 +188,7 @@ import { CampaignEventsService } from './campaign-events.service';
 import { CampaignRegistrationWriter } from './campaign-registration.writer';
 import { LeadWorkflowService } from './lead-workflow.service';
 import { LeadWorkflowSyncService } from './lead-workflow-sync.service';
+import { FilesModule } from '../files/files.module';
 
 /**
  * CRM ระยะ 1 — Customer Master (CD-59 / CM-01…09) + the parts of มุมมอง 360°
@@ -199,6 +200,7 @@ import { LeadWorkflowSyncService } from './lead-workflow-sync.service';
  */
 @Module({
   imports: [
+    FilesModule,
     RunNumberClientModule,
     AccessModule,
     RequestsModule,

@@ -49,10 +49,21 @@ function serviceWith(
   const record = jest.fn(() => Promise.resolve());
 
   const registry = {
-    issue: jest.fn(() =>
-      Promise.resolve(
-        options.fileNo === undefined ? 'REQF-OSD-26120001' : options.fileNo,
-      ),
+    store: jest.fn(
+      async (
+        target: typeof storage,
+        { content, ...file }: { content: Buffer; storageKey: string },
+      ) => {
+        await target.put(file.storageKey, content, {
+          contentType: FILE.mimetype,
+          size: FILE.size,
+        });
+        return {
+          ...file,
+          fileNo:
+            options.fileNo === undefined ? 'REQF-OSD-26120001' : options.fileNo,
+        };
+      },
     ),
     register: jest.fn(() => Promise.resolve()),
   };
@@ -116,20 +127,16 @@ describe('AttachmentsService.upload (REQ-03)', () => {
 
     const row = await service.upload('req-1', FILE, 'QUOTE', actor);
 
-    expect(registry.issue).toHaveBeenCalledWith(
-      'company-osd',
-      'REQUEST',
-      row.id,
-    );
     expect(row.fileNo).toBe('REQF-OSD-26120001');
     expect(registry.register).toHaveBeenCalledWith(
-      expect.anything(),
       expect.objectContaining({
+        companyId: 'company-osd',
+        group: 'REQUEST',
+        sourceId: 'req-1',
         fileNo: 'REQF-OSD-26120001',
         storageKey: row.storageKey,
-        sourceType: 'REQUEST',
-        sourceId: 'req-1',
       }),
+      expect.anything(),
     );
   });
 

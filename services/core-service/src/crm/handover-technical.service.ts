@@ -19,6 +19,7 @@ import {
   readDeliverables,
   readLines,
 } from '../presales/solution-rules';
+import { FileRegistry } from '../files/file-registry.service';
 
 export interface TechnicalCandidate {
   /** The deal has Pre-Sales work, so a handover must carry it. */
@@ -52,6 +53,7 @@ export class HandoverTechnicalService {
     private readonly demos: SolutionDemoRepository,
     private readonly tors: SolutionTorRepository,
     private readonly torClauses: SolutionTorClauseRepository,
+    private readonly registry: FileRegistry,
   ) {}
 
   async candidate(opportunityId: string): Promise<TechnicalCandidate> {
@@ -91,7 +93,9 @@ export class HandoverTechnicalService {
     if (!versionId) return null;
     const version = (await this.versions.findFirst({
       where: { id: versionId },
-      include: { solution: { select: { id: true, title: true } } },
+      include: {
+        solution: { select: { id: true, title: true, companyId: true } },
+      },
     })) as {
       id: string;
       solutionId: string;
@@ -106,7 +110,7 @@ export class HandoverTechnicalService {
       feasibility: string;
       feasibilityNote: string;
       approvedAt: Date | null;
-      solution: { id: string; title: string };
+      solution: { id: string; title: string; companyId: string };
     } | null;
     if (!version) return null;
     const [requirements, files, clarifications, risks, demos, tor, torClauses] =
@@ -126,8 +130,14 @@ export class HandoverTechnicalService {
         this.files.findMany({
           where: { versionId: version.id, deletedAt: null },
           orderBy: { uploadedAt: 'asc' },
-          select: { id: true, fileName: true, mimeType: true, sizeBytes: true },
-        }),
+          select: {
+            id: true,
+            fileName: true,
+            mimeType: true,
+            sizeBytes: true,
+            storageKey: true,
+          },
+        }) as Promise<{ storageKey: string }[]>,
         // CD-140 — the technical Q&A with the customer.
         this.clarifications.findMany({
           where: { solutionId: version.solutionId, deletedAt: null },
@@ -255,7 +265,7 @@ export class HandoverTechnicalService {
         ...demo,
         criteria: readCriteria(demo.criteria),
       })),
-      files,
+      files: await this.registry.numbered(version.solution.companyId, files),
     };
   }
 

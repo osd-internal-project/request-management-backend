@@ -57,6 +57,7 @@ import {
   ContractRiskService,
 } from './contract-risk.service';
 import { documentNumbersStub } from '../run-number/document-numbers.stub';
+import { fileRegistryStub } from '../files/file-registry.stub';
 
 /**
  * CD-161 — the repository's search runs on relation filters (documents'
@@ -122,6 +123,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
         } as never,
         { changed: () => Promise.resolve(0) } as never,
         documentNumbersStub(),
+        fileRegistryStub(),
       );
     });
 

@@ -250,4 +250,6 @@ export { DocumentFilesService } from './documents/document-files.service';
 export { DocumentsQueryDto } from './documents/documents.dto';
 export { documentStream } from './documents/document-stream';
 export { RunNumberClientModule } from './run-number/run-number-client.module';
+export { FilesModule } from './files/files.module';
 export { DocumentNumbersService } from './run-number/document-numbers.service';
+export { RunNumberClient } from './run-number/run-number.client';

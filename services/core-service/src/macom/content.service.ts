@@ -38,6 +38,7 @@ import {
   ContentItemRepository,
 } from './macom.repositories';
 import { DocumentNumbersService } from '../run-number/document-numbers.service';
+import { FileRegistry } from '../files/file-registry.service';
 
 export interface ContentRow {
   id: string;
@@ -106,6 +107,7 @@ export class ContentService implements OnModuleInit, OnModuleDestroy {
     private readonly config: ConfigService,
     private readonly configs: CrmConfigRepository,
     private readonly numbers: DocumentNumbersService,
+    private readonly registry: FileRegistry,
   ) {}
 
   onModuleInit(): void {
@@ -160,18 +162,27 @@ export class ContentService implements OnModuleInit, OnModuleDestroy {
     const files = (await this.files.findMany({
       where: { contentId: id, removedAt: null },
       orderBy: { createdAt: 'asc' },
-      select: { id: true, fileName: true, mimeType: true, sizeBytes: true },
+      select: {
+        id: true,
+        fileName: true,
+        mimeType: true,
+        sizeBytes: true,
+        storageKey: true,
+      },
     })) as {
       id: string;
       fileName: string;
       mimeType: string;
       sizeBytes: number;
+      storageKey: string;
     }[];
+    const numbered = await this.registry.numbered(row.companyId, files);
     return {
       ...view,
-      files: files.map((file) => ({
+      files: numbered.map((file) => ({
         id: file.id,
         file_name: file.fileName,
+        file_no: file.fileNo,
         mime_type: file.mimeType,
         size_bytes: file.sizeBytes,
       })),

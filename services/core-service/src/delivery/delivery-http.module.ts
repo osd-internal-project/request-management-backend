@@ -11,10 +11,12 @@ import { DeliveryController } from './delivery.controller';
 import { DeliveryDocsService } from './delivery-docs.service';
 import { TechPackageService } from './tech-package.service';
 import { RunNumberClientModule } from '../run-number/run-number-client.module';
+import { FilesModule } from '../files/files.module';
 
 /** The screen-facing routes of {@link DeliveryModule}. */
 @Module({
   imports: [
+    FilesModule,
     RunNumberClientModule,
     DeliveryModule,
     // CD-251 — milestones of the project

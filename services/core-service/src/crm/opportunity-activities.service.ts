@@ -17,6 +17,7 @@ import {
 } from './sales.repositories';
 import { CustomerTimelineService } from './customer-timeline.service';
 import { CreateLeadActivityDto, UpdateLeadActivityDto } from './dto/sales.dto';
+import { FileRegistry } from '../files/file-registry.service';
 
 interface VisibleOpportunity {
   id: string;
@@ -43,6 +44,7 @@ export class OpportunityActivitiesService {
     private readonly timeline: CustomerTimelineService,
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
+    private readonly registry: FileRegistry,
   ) {}
 
   /** กิจกรรมทั้งหมดของโอกาสการขายนี้ ใหม่สุดก่อน — อ่านได้แม้ปิดแล้ว. */
@@ -64,13 +66,20 @@ export class OpportunityActivitiesService {
             sizeBytes: true,
             uploadedBy: true,
             uploadedAt: true,
+            storageKey: true,
           },
         },
       },
-    })) as ({ createdBy: string; completedBy: string | null } & Record<
-      string,
-      unknown
-    >)[];
+    })) as unknown as ({
+      companyId: string;
+      createdBy: string;
+      completedBy: string | null;
+      photos: { storageKey: string }[];
+    } & Record<string, unknown>)[];
+    const numbers = await this.registry.numbersOf(
+      rows[0]?.companyId ?? '',
+      rows.flatMap((row) => row.photos.map((photo) => photo.storageKey)),
+    );
 
     const nameOf = await this.displayNames(
       rows.flatMap((row) => [row.createdBy, row.completedBy]),
@@ -78,6 +87,10 @@ export class OpportunityActivitiesService {
 
     return rows.map((row) => ({
       ...row,
+      photos: row.photos.map(({ storageKey, ...photo }) => ({
+        ...photo,
+        fileNo: numbers.get(storageKey) ?? null,
+      })),
       createdByName: nameOf.get(row.createdBy) ?? row.createdBy,
       completedByName: row.completedBy
         ? (nameOf.get(row.completedBy) ?? row.completedBy)
