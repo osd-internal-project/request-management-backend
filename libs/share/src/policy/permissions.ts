@@ -23,6 +23,12 @@ export const PERMISSIONS = {
     'request.cancel.own',
     'request.cancel.any',
     'request.complete',
+    /**
+     * A head hands a team's request to one of the team (17 ธ.ค. 2569): queued
+     * work to a named receiver, or work in hand to another member. Its own
+     * permission rather than `request.complete`, which every employee holds.
+     */
+    'request.transfer',
     'request.return',
     /** §7.1 amendment: park / resume work waiting on an external factor. */
     'request.hold',
@@ -62,7 +68,7 @@ export const PERMISSIONS = {
 
     /**
      * Lead, บริษัทเป้าหมาย และงาน AI agent ของ Lead — แยกจาก `crm.sales.*` เพื่อให้
-     * role ที่ทำได้แค่ Lead มีได้ (`docs/permission-taxonomy.md`).
+     * role ที่ทำได้แค่ Lead มีได้ (`docs/access/permission-taxonomy.md`).
      */
     'crm.lead.read',
     /** Lead ทั้งบริษัท — หัวหน้าขาย/ผู้บริหาร. */
@@ -75,6 +81,39 @@ export const PERMISSIONS = {
     'crm.sales.read.all',
     /** สร้าง/แก้/ปิดดีล. */
     'crm.sales.manage',
+    /*
+      แยก `crm.sales.*` ตามหน้าจอ (30 พ.ย. 2569, แผน BCD) ให้ role เปิดเฉพาะบางหน้าได้.
+      migration คัดลอก grant จาก `crm.sales.*` / `crm.customer.*` / `crm.lead.*` จึงไม่มีใครเสียสิทธิ์;
+      ทั้งบริษัท (`.read.all`) ยังใช้ `crm.sales.read.all` ตัวเดียว.
+    */
+    'crm.deal.read',
+    'crm.deal.manage',
+    'crm.quotation.read',
+    'crm.quotation.manage',
+    'crm.order.read',
+    'crm.order.manage',
+    /** ภาพรวม CRM, เป้าและพยากรณ์, รายงานยอดขาย. */
+    'crm.target.read',
+    /**
+     * แดชบอร์ดงานขายบน Lead (14 ธ.ค. 2569) — หนึ่งรหัสต่อหนึ่งหน้า: ผู้บริหาร,
+     * Sales Overview, Follow-up & Action Center, Weekly Summary. แถวที่นับยัง
+     * ถูกจำกัดด้วยขอบเขตของ Lead (`visibleLeadsWhere`). หน้าจอเท่านั้น ไม่มี twin.
+     */
+    'crm.salesexecutive.read',
+    'crm.salesoverview.read',
+    'crm.followup.read',
+    'crm.weeklysummary.read',
+    /** หน้าบันทึกการเข้าพบ — บันทึกกิจกรรมเองยังใช้ `crm.deal.manage` เพราะกิจกรรมเป็นของดีล. */
+    'crm.visit.manage',
+    /** Portfolio ลูกค้าเดิม และแท็บแผนบัญชี (`keeper.controller.ts`). */
+    'crm.keeper.read',
+    'crm.keeper.manage',
+    /** บริษัทเป้าหมาย. */
+    'crm.targetaccount.read',
+    'crm.targetaccount.manage',
+    /** เมนูงานส่งมอบ (CD-84) และคลังแบรนด์ (CD-273) — คุมเมนูเท่านั้น, route ยัง `@Authenticated` (2 ธ.ค. 2569). */
+    'crm.handover.read',
+    'crm.brand.read',
     /**
      * CD-82: ตั้งเป้ายอดขายรายเดือนของพนักงาน/ทีม/ฝ่ายในบริษัท. ปรับเป้าของงวดที่
      * เริ่มแล้วต้องผ่านคำขออนุมัติ (ประเภทตั้งที่ ตั้งค่า CRM) — สิทธิ์นี้ยื่นได้
@@ -110,6 +149,47 @@ export const PERMISSIONS = {
    * versions.
    */
   presales: ['presales.solution.read', 'presales.solution.manage'],
+  /**
+   * แท็บในหน้าลูกค้า 360° ทีละแท็บ (2 ธ.ค. 2569) — ใช้คู่กับ `crm.customer.read`;
+   * แท็บที่ข้อมูลมาจาก module อื่นต้องมีสิทธิ์ของ module นั้นด้วย (`CUSTOMER_TABS`).
+   */
+  c360: [
+    'c360.contacts.read',
+    'c360.account.read',
+    'c360.locations.read',
+    'c360.branches.read',
+    'c360.segments.read',
+    'c360.deals.read',
+    'c360.quotations.read',
+    'c360.pricing-exceptions.read',
+    'c360.versions.read',
+    'c360.installed-base.read',
+    'c360.entitlements.read',
+    'c360.orders.read',
+    'c360.requests.read',
+    'c360.contracts.read',
+    'c360.projects.read',
+    'c360.cases.read',
+    'c360.history.read',
+    'c360.timeline.read',
+    'c360.kyc.read',
+    'c360.financials.read',
+    'c360.assets.read',
+  ],
+  /**
+   * งานที่ส่งให้ AI agent (Vuvagent) ต่องาน — `read` เห็น record และการ์ดของงานนั้น,
+   * `manage` สั่งงาน. คู่กับ `AGENT_ACTIONS` ใน core-service `agent-actions.ts`.
+   */
+  agent: [
+    'agent.find.read',
+    'agent.find.manage',
+    'agent.research.read',
+    'agent.research.manage',
+    'agent.products.read',
+    'agent.products.manage',
+    'agent.proposal.read',
+    'agent.proposal.manage',
+  ],
   report: [
     'report.request.read',
     /** CD-92: see the embedded Metabase dashboards (menu + signed URLs). */
@@ -139,11 +219,13 @@ export const PERMISSIONS = {
    */
   esign: ['esign.manage'],
   /**
-   * การเบิก (docs/disbursement.md) — advances and petty cash. The requester
+   * การเบิก (docs/features/disbursement.md) — advances and petty cash. The requester
    * reads and clears their own without any of these; accounting verifies,
    * pays and closes; `fund.manage` keeps the petty-cash funds.
    */
   disbursement: [
+    /** เมนูรายการเบิก (เดิมเปิดด้วย `request.read`) — คุมเมนูเท่านั้น (2 ธ.ค. 2569). */
+    'disbursement.list.read',
     'disbursement.read.any',
     'disbursement.verify',
     'disbursement.pay',
@@ -154,7 +236,8 @@ export const PERMISSIONS = {
    * `pm.project.manage` opens projects from signed contracts and names their
    * manager and team. A project's manager and members see it without either.
    */
-  pm: ['pm.project.read', 'pm.project.manage'],
+  /** `pm.workspace.read` = เมนูโครงการ/workload/ตั้งค่า (เดิมเปิดด้วย `notification.read`) — คุมเมนูเท่านั้น. */
+  pm: ['pm.project.read', 'pm.project.manage', 'pm.workspace.read'],
   /**
    * CD-12 Pricing. `pricing.price.manage` keeps the standard price list
    * (CD-194); `pricing.price.read` sees it. A salesperson gets the price of a
@@ -182,6 +265,9 @@ export const PERMISSIONS = {
      */
     'hr.employee.read',
     'hr.employee.manage',
+    /** เมนู HR ของฉัน/timesheet/ลา และ เมนูหัวหน้า (ทีม, อนุมัติ, ใครว่าง) — คุมเมนูเท่านั้น. */
+    'hr.self.read',
+    'hr.team.read',
   ],
   /**
    * CD-21 Service & Support. `service.asset.read` sees the installed base
@@ -218,7 +304,8 @@ export const PERMISSIONS = {
    * rates them and writes drafts; `kb.article.manage` (knowledge owners)
    * edits anyone's, publishes, archives and keeps the categories.
    */
-  kb: ['kb.article.manage'],
+  /** `kb.article.read` = เมนูคลังความรู้/รอตรวจ/ช่องว่าง — คุมเมนูเท่านั้น. */
+  kb: ['kb.article.read', 'kb.article.manage'],
   admin: [
     'admin.role.manage',
     'admin.org.manage',
@@ -332,6 +419,7 @@ export const PERMISSIONS = {
     'integration.request.create',
     'integration.request.read',
     'integration.request.complete',
+    'integration.request.transfer',
     'integration.request.hold',
     'integration.request.return',
     'integration.request.cancel.own',
@@ -341,6 +429,15 @@ export const PERMISSIONS = {
     'integration.crm.customer.financial.read',
     'integration.crm.sales.read',
     'integration.crm.sales.manage',
+    'integration.crm.deal.read',
+    'integration.crm.deal.manage',
+    'integration.crm.quotation.read',
+    'integration.crm.quotation.manage',
+    'integration.crm.order.read',
+    'integration.crm.order.manage',
+    'integration.crm.target.read',
+    'integration.crm.targetaccount.read',
+    'integration.crm.targetaccount.manage',
     'integration.crm.lead.read',
     'integration.crm.lead.manage',
     'integration.crm.campaign.manage',
@@ -373,11 +470,16 @@ export const PERMISSIONS = {
      * workflow engine อ่านข้อเท็จจริงของ Lead ทุกใบในบริษัทของ key
      * (`readsAllLeads`) — รวม `GET crm/ai/leads/{id}` ที่ไม่มีข้อมูลติดต่อ.
      * ชื่อเดิม `integration.crm.lead.read` จนถึง 3 พ.ย. 2569 ซึ่งตอนนี้เป็น twin
-     * ของ `crm.lead.read` (คน) — `.read.all` = ทั้งบริษัท ตาม `docs/permission-taxonomy.md`.
+     * ของ `crm.lead.read` (คน) — `.read.all` = ทั้งบริษัท ตาม `docs/access/permission-taxonomy.md`.
      */
     'integration.crm.lead.read.all',
     /** workflow engine ส่งผลการเลื่อนขั้นที่ตัดสินแล้วกลับมา (`lwf-0001`). */
     'integration.crm.lead.stage',
+    /**
+     * CD-298 — OSD Workflow อ่านว่าคำขอ Pre-Sales อยู่ที่ใด และบันทึกด่านที่
+     * ตัดสินแล้วกลับมา (ASSIGNED … REVISION). ไม่เคยมอบให้ role ของคน.
+     */
+    'integration.presales.request.gate',
     /** ระบบภายนอกยิง Lead เข้ากองกลาง — เพิ่มได้อย่างเดียว อ่าน/แปลงไม่ได้. */
     'integration.crm.lead.create',
     /** AI agent ในนามบริษัท: `update` = รายละเอียด + intake data, `convert` = เปิดดีล. */
@@ -442,8 +544,8 @@ export const PERMISSIONS = {
  * interceptor holds no row to test a grant against.
  *
  * A grant never *widens* what a role holds: every check is an intersection
- * with the caller's own permissions, which is what keeps
- * `assertSeparationOfDuties` meaningful. It never *narrows* either — being the
+ * with the caller's own permissions, so roles stay the one place a right is
+ * given. It never *narrows* either — being the
  * requester, receiver, assignee, a named candidate, a delegate or the head of
  * the group works exactly as it did before any of this existed.
  */

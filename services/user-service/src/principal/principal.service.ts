@@ -14,7 +14,11 @@ import { OrgService } from '../org/org.service';
 import { PolicyService } from '../policy/policy.service';
 import { RolesService } from '../roles/roles.service';
 import { UsersRepository } from '../users/users.repository';
-import { KeycloakJwtPayload } from '../auth/strategies/jwt.strategy';
+import type { IamIdentity } from '../auth/iam-auth.service';
+import {
+  isIamPayload,
+  KeycloakJwtPayload,
+} from '../auth/strategies/jwt.strategy';
 import { pickActiveCompany } from './active-company';
 
 /**
@@ -67,6 +71,12 @@ export class PrincipalService {
     requestedCompanyId?: string,
     keyScopes: readonly string[] = [],
   ): Promise<Principal> {
+    // First: IAM puts `client_id` on people's tokens too, which the service
+    // account check below would read as a machine.
+    if (isIamPayload(payload, this.config)) {
+      return this.resolveIam(payload.sub, requestedCompanyId);
+    }
+
     // Resolved before provisioning so the roles can be cached on the profile:
     // screen A3 shows "role จาก Keycloak: …" for users who have not been
     // assigned yet, and that must work without an Admin API call.
@@ -91,6 +101,44 @@ export class PrincipalService {
     }
 
     return this.principalFor(user, requestedCompanyId);
+  }
+
+  /** Reads only — the link was made at login by {@link linkIamLogin}. */
+  private async resolveIam(
+    iamUserId: string,
+    requestedCompanyId?: string,
+  ): Promise<Principal> {
+    const user = await this.users.findByIamUserId(iamUserId);
+    if (!user) {
+      throw new AppError(
+        'UNAUTHORIZED',
+        'ต้องเข้าสู่ระบบใหม่เพื่อผูกบัญชี IAM',
+      );
+    }
+    if (user.status === 'SUSPENDED') {
+      throw new AppError('USER_SUSPENDED', 'บัญชีนี้ถูกปิดการใช้งาน');
+    }
+    return this.principalFor(user, requestedCompanyId);
+  }
+
+  /**
+   * AUTH-04 for an IAM login: ties the IAM Member to the user holding the same
+   * email, or creates one that waits in "รอจัดสังกัด". IAM Roles are not read.
+   */
+  async linkIamLogin(identity: IamIdentity): Promise<void> {
+    const { user, relinkedFrom } = await this.users.upsertFromIam(identity);
+    if (relinkedFrom === undefined) return;
+
+    await this.audit.record({
+      eventType: AuditEvent.IDENTITY_RELINKED,
+      companyId: user.primaryCompanyId,
+      actorId: user.id,
+      actorUsername: user.username,
+      resourceType: 'user',
+      resourceId: user.id,
+      before: { iamUserId: relinkedFrom },
+      after: { iamUserId: user.iamUserId, matchedBy: 'email' },
+    });
   }
 
   /**
@@ -222,6 +270,7 @@ export class PrincipalService {
       sensitiveFieldsAll,
       ledUnitIds,
       levelUnitIds,
+      memberUnitIds,
       scoped,
     ] = await Promise.all([
       this.policy.resolveVisibleSensitiveFields(permissions),
@@ -232,6 +281,7 @@ export class PrincipalService {
         activeCompanyId,
         visibilityLevels,
       ),
+      this.org.memberUnitIdsOf(orgUnitId, activeCompanyId),
       /*
         Resolved alongside the groups they lead, not after: this runs while
         building the principal for *every* request, and a serial round trip
@@ -253,6 +303,7 @@ export class PrincipalService {
       supervisorUserId: user.supervisorUserId,
       ledUnitIds,
       levelUnitIds,
+      memberUnitIds,
       scopedUnitIds: scoped.readUnits,
       scopedActUnitIds: scoped.actUnits,
       scopedUserIds: scoped.readUsers,
@@ -279,7 +330,7 @@ export class PrincipalService {
     payload: KeycloakJwtPayload,
     keycloakRoles: readonly string[],
   ): Promise<User> {
-    const { user, relinkedFrom } = await this.users.upsertFromClaims({
+    const { user, relinkedFrom, matchedBy } = await this.users.upsertFromClaims({
       keycloakRoles,
       keycloakId: payload.sub,
       username: payload.preferred_username,
@@ -304,7 +355,7 @@ export class PrincipalService {
         resourceType: 'user',
         resourceId: user.id,
         before: { keycloakId: relinkedFrom },
-        after: { keycloakId: user.keycloakId },
+        after: { keycloakId: user.keycloakId, matchedBy },
       });
     }
 

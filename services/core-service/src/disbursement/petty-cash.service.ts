@@ -37,7 +37,7 @@ const satangOf = (value: Prisma.Decimal | string | number) =>
 /**
  * เงินสดย่อย — the imprest funds, their cash on hand (the sum of the
  * ledger), and the top-ups that bring a fund back to its imprest.
- * docs/disbursement.md §6.
+ * docs/features/disbursement.md §6.
  */
 @Injectable()
 export class PettyCashService implements OnModuleInit {

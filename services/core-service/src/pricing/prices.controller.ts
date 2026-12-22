@@ -9,7 +9,11 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { CurrentPrincipal, Permissions } from '@request-management/share';
+import {
+  AnyPermission,
+  CurrentPrincipal,
+  Permissions,
+} from '@request-management/share';
 import type { Principal } from '@request-management/share';
 import {
   ListPricesQueryDto,
@@ -47,7 +51,12 @@ export class PricesController {
     summary: 'CD-194 ราคาที่มีผลของรหัสสินค้าที่ระบุ — ใช้เติมราคาในใบเสนอราคา',
   })
   @Get('lookup')
-  @Permissions('crm.sales.read', 'pricing.price.read', 'pricing.price.manage')
+  @AnyPermission(
+    'crm.sales.read',
+    'crm.quotation.read',
+    'pricing.price.read',
+    'pricing.price.manage',
+  )
   lookup(
     @Query() query: LookupPricesQueryDto,
     @CurrentPrincipal() actor: Principal,

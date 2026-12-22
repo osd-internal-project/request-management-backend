@@ -93,6 +93,63 @@ export const NOTIFICATION_TEMPLATES: readonly TemplateDefinition[] = [
     variables: { subject: SUBJECT },
   },
   {
+    eventType: 'request.edited',
+    label: 'คำขอถูกแก้ไขหลังส่ง (ถึงอีกฝ่าย)',
+    title: 'คำขอมีการแก้ไข',
+    body: '{{actor_name}} แก้ไข {{subject}}: {{summary}}',
+    variables: {
+      subject: { label: 'คำขอ', sample: 'REQ-OSD-2609-0012 · ขอซื้ออุปกรณ์' },
+      actor_name: { label: 'ผู้แก้ไข', sample: 'สมชาย ใจดี' },
+      summary: { label: 'สิ่งที่แก้', sample: 'จำนวน, รายละเอียด' },
+    },
+  },
+  {
+    eventType: 'request.handed_over',
+    label: 'คำขอถูกส่งต่อ (ถึงคนที่ต้องดำเนินการต่อ)',
+    title: 'คำขอ {{subject}} ถูกส่งต่อถึงคุณ',
+    body: '{{actor_name}} {{action}} — สถานะ: {{status}}{{reason}}',
+    variables: {
+      subject: { label: 'คำขอ', sample: 'REQ-OSD-2609-0012 · ขอซื้ออุปกรณ์' },
+      actor_name: { label: 'ผู้ส่งต่อ', sample: 'สมชาย ใจดี' },
+      action: { label: 'สิ่งที่ทำ', sample: 'มอบหมายงาน' },
+      status: { label: 'สถานะตอนนี้', sample: 'กำลังดำเนินการ' },
+      reason: { label: 'เหตุผล (ถ้ามี)', sample: ' (เหตุผล: ข้อมูลไม่ครบ)' },
+    },
+  },
+  {
+    eventType: 'request.team_queued',
+    label: 'คำขอเข้าคิวทีม รอคนในทีมกดรับ (ถึงสมาชิกทีม)',
+    title: 'คำขอ {{subject}} รอทีม {{team}} รับ',
+    body: '{{requester_name}} ส่งคำขอถึงทีม {{team}} — ยังไม่มีผู้รับ กดรับเรื่องได้ที่หน้าคำขอ',
+    variables: {
+      subject: { label: 'คำขอ', sample: 'REQ-OSD-2609-0012 · ขอซื้ออุปกรณ์' },
+      team: { label: 'ทีมผู้รับ', sample: 'ฝ่ายไอที' },
+      requester_name: { label: 'ผู้ขอ', sample: 'สมชาย ใจดี' },
+    },
+  },
+  {
+    eventType: 'request.team_queued_lead',
+    label: 'คำขอเข้าคิวทีม รอคนในทีมกดรับ (ถึงหัวหน้าทีม)',
+    title: 'คำขอ {{subject}} รอทีม {{team}} รับ',
+    body: '{{requester_name}} ส่งคำขอถึงทีม {{team}} — ยังไม่มีผู้รับ หัวหน้าโอนงานให้คนในทีมได้ที่หน้าคำขอ',
+    variables: {
+      subject: { label: 'คำขอ', sample: 'REQ-OSD-2609-0012 · ขอซื้ออุปกรณ์' },
+      team: { label: 'ทีมผู้รับ', sample: 'ฝ่ายไอที' },
+      requester_name: { label: 'ผู้ขอ', sample: 'สมชาย ใจดี' },
+    },
+  },
+  {
+    eventType: 'request.cancelled_notice',
+    label: 'คำขอถูกยกเลิก (ถึงคนที่ถืองานอยู่)',
+    title: 'คำขอ {{subject}} ถูกยกเลิก',
+    body: '{{actor_name}} ยกเลิกคำขอนี้{{reason}}',
+    variables: {
+      subject: { label: 'คำขอ', sample: 'REQ-OSD-2609-0012 · ขอซื้ออุปกรณ์' },
+      actor_name: { label: 'ผู้ยกเลิก', sample: 'สมชาย ใจดี' },
+      reason: { label: 'เหตุผล (ถ้ามี)', sample: ' (เหตุผล: ไม่ต้องการแล้ว)' },
+    },
+  },
+  {
     eventType: 'approval.overdue',
     label: 'รายการรออนุมัติเกินเวลา (ถึงผู้อนุมัติ)',
     title: 'รายการรออนุมัติเกินเวลาที่ตั้งไว้',

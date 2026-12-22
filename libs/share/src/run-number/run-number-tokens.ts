@@ -67,7 +67,7 @@ const COMPOSITE_GRAINS: Readonly<Record<string, readonly DateGrain[]>> = {
 
 /**
  * token จาก master data ที่แต่ละชนิดเอกสารอ้างได้.
- * ประกาศได้เฉพาะ token ที่ผู้เรียกส่งค่าให้จริง — docs/run-number.md.
+ * ประกาศได้เฉพาะ token ที่ผู้เรียกส่งค่าให้จริง — docs/architecture/run-number.md.
  */
 export const MASTER_TOKENS: Readonly<
   Record<RunNumberDocType, readonly RunNumberTokenDef[]>
@@ -76,6 +76,7 @@ export const MASTER_TOKENS: Readonly<
     { token: 'M:REQUEST_TYPE', label: 'รหัสประเภทคำขอ', sample: 'PS01' },
   ],
   CUSTOMER: [],
+  LEAD: [],
   OPPORTUNITY: [],
   SALE_ORDER: [],
   QUOTATION: [],

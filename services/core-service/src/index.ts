@@ -97,6 +97,7 @@ export { KycService } from './crm/kyc.service';
 export { ContractsService } from './crm/contracts.service';
 export { SalesReportService } from './crm/sales-report.service';
 export { CrmDashboardService } from './crm/crm-dashboard.service';
+export { LeadSalesDashboardService } from './crm/lead-sales-dashboard.service';
 export { SalesTargetsService } from './crm/sales-targets.service';
 export { CampaignsService } from './crm/campaigns.service';
 export { TargetAccountsService } from './crm/target-accounts.service';
@@ -124,6 +125,9 @@ export * from './crm/dto/lead-workflow.dto';
 // module itself, whose controllers would answer on the external port.
 export { PresalesModule } from './presales/presales.module';
 export { SolutionsService } from './presales/solutions.service';
+// CD-298 — the gates OSD Workflow records
+export { PresalesStatusService } from './presales/presales-status.service';
+export * from './presales/presales-status.dto';
 export { ProposalService } from './presales/proposal.service';
 export { SolutionQuotationService } from './presales/solution-quotation.service';
 export { HrModule } from './hr/hr.module';
@@ -173,7 +177,7 @@ export {
 // ERP config parsing — external-service builds the same `erp.b1` block.
 export { parseCompanyDbs } from './erp/sap-b1.config';
 
-// การเบิก — external-service exposes it beside the screens (docs/disbursement.md).
+// การเบิก — external-service exposes it beside the screens (docs/features/disbursement.md).
 export { DisbursementModule } from './disbursement/disbursement.module';
 export { DisbursementsService } from './disbursement/disbursements.service';
 export { PettyCashService } from './disbursement/petty-cash.service';

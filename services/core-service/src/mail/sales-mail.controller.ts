@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   AppError,
   CurrentPrincipal,
+  AnyPermission,
   Permissions,
 } from '@request-management/share';
 import type { Principal } from '@request-management/share';
@@ -42,7 +43,7 @@ export class SalesMailController {
       'งานขายอัตโนมัติของโอกาสการขาย — สิ่งที่แต่ละ workflow ต้องมี + เหตุที่ติดขัดล่าสุด',
   })
   @Get('opportunities/:id/sales-automation')
-  @Permissions('crm.sales.read')
+  @AnyPermission('crm.sales.read', 'crm.deal.read')
   automationForOpportunity(
     @Param('id') id: string,
     @CurrentPrincipal() principal: Principal,
@@ -70,7 +71,7 @@ export class SalesMailController {
     description: 'step = intro | quote | close',
   })
   @Post('opportunities/:id/sales-automation/:step/start')
-  @Permissions('crm.sales.manage')
+  @AnyPermission('crm.sales.manage', 'crm.deal.manage')
   startForOpportunity(
     @Param('id') id: string,
     @Param('step') step: string,
@@ -95,7 +96,7 @@ export class SalesMailController {
 
   @ApiOperation({ summary: 'อีเมลของโอกาสการขาย (รวมของ Lead ต้นทาง)' })
   @Get('opportunities/:id/emails')
-  @Permissions('crm.sales.read')
+  @AnyPermission('crm.sales.read', 'crm.deal.read')
   listForOpportunity(
     @Param('id') id: string,
     @CurrentPrincipal() principal: Principal,

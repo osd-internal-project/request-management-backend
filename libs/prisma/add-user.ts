@@ -34,7 +34,8 @@ import {
 const prisma = new PrismaClient();
 
 /** What every OSD employee carries; see the peers already in the chart. */
-const DEFAULT_ROLES = ['employee', 'receiver'];
+// crm_general keeps a new person's CRM as it was before it left `employee` (30 พ.ย. 2569).
+const DEFAULT_ROLES = ['employee', 'crm_general', 'receiver'];
 /** The `request-form` client role. One, because that is what maps to a system role (ROLE-03). */
 const KEYCLOAK_ROLE = 'employee';
 

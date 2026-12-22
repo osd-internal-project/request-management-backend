@@ -9,6 +9,7 @@ import {
 } from '@request-management/core-service';
 import { AuthModule } from '../auth/auth.module';
 import { NoFileStorage } from '../common/no-file-storage';
+import { ExternalPresalesWorkflowController } from './presales-workflow.controller';
 import { ExternalSolutionsController } from './solutions.controller';
 
 /**
@@ -24,7 +25,10 @@ import { ExternalSolutionsController } from './solutions.controller';
  */
 @Module({
   imports: [CorePresalesModule, HrModule, PricingModule, AuthModule],
-  controllers: [ExternalSolutionsController],
+  controllers: [
+    ExternalSolutionsController,
+    ExternalPresalesWorkflowController,
+  ],
   providers: [
     SolutionsService,
     ProposalService,

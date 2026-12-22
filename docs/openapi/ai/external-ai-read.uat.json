@@ -1,0 +1,1733 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "Request Form — AI Read API (request · customer · lead)",
+    "description": "API อ่านอย่างเดียวสำหรับ AI — คำขอ (request), ลูกค้า (customer) และผู้ติดต่อ, Lead\n\n**การยืนยันตัวตน:** `Authorization: Bearer <API key ของบริษัท>` เท่านั้น ไม่ต้องส่ง `X-Acting-User` หรือ `X-User-Token` — key ผูกกับบริษัทและเห็นข้อมูลทั้งบริษัท\n**สิทธิ์ (scopes) ที่ key ต้องมี:** `integration.crm.customer.read`, `integration.crm.lead.read`, `integration.request.read`\n\n**ลำดับการถามที่แนะนำ**\n- หาลูกค้า: `GET /crm/customers?search=<ชื่อ/เลขภาษี/ผู้ติดต่อ>` → `GET /crm/customers/{id}` (มีรายชื่อผู้ติดต่อ `contacts`) → `/summary`, `/timeline`, `/requests`, `/contracts`, `/kyc`\n- หาคำขอ: `GET /request/requests?q=<คำค้น>` หรือ `?status=` / `?overdue=true` → `GET /request/requests/{ref}` (`ref` = เลขที่เอกสารหรือ uuid) → `/tree`, `/comments`\n- จำนวนคำขอแยกตามสถานะ: `GET /request/requests/summary`\n- หา Lead: `GET /crm/leads?search=` → `GET /crm/leads/{id}` (มีผู้ติดต่อและกิจกรรม) · ขั้นทั้งหมด: `/crm/leads/statuses`\n\nรายการเป็นแบบแบ่งหน้า (`page`, `page_size`) · error ตอบเป็น `{ code, message, details? }`",
+    "version": "1.0"
+  },
+  "servers": [
+    {
+      "url": "https://ctd-uat.osd.co.th/external-api",
+      "description": "UAT"
+    }
+  ],
+  "security": [
+    {
+      "bearer": []
+    }
+  ],
+  "tags": [],
+  "paths": {
+    "/api/v1/request/requests": {
+      "get": {
+        "operationId": "RequestController_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "เลขหน้าที่ต้องการ เริ่มที่ 1",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "page_size",
+            "required": false,
+            "in": "query",
+            "description": "จำนวนรายการต่อหน้า",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "sort",
+            "required": false,
+            "in": "query",
+            "description": "`sort=field` เรียงขึ้น, `sort=-field` เรียงลง",
+            "schema": {
+              "example": "-createdAt",
+              "type": "string",
+              "pattern": "^-?[a-zA-Z_][a-zA-Z0-9_]*$"
+            }
+          },
+          {
+            "name": "view",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "involved",
+                "created",
+                "incoming",
+                "approver",
+                "awaiting"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "กรองตามสถานะคำขอ",
+            "schema": {
+              "$ref": "#/components/schemas/ExternalRequestStatus"
+            }
+          },
+          {
+            "name": "type_code",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ref_type",
+            "required": false,
+            "in": "query",
+            "description": "คำขอที่ผูกกับเอกสารชนิดนี้ — ใช้คู่กับ ref_id",
+            "schema": {
+              "example": "opportunity",
+              "type": "string"
+            }
+          },
+          {
+            "name": "ref_id",
+            "required": false,
+            "in": "query",
+            "description": "เลขที่เอกสารที่คำขอผูกอยู่ เช่นเลขดีล",
+            "schema": {
+              "example": "D-501",
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "ค้นหาเลขที่ / อ้างอิง",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "overdue",
+            "required": false,
+            "in": "query",
+            "description": "เฉพาะที่เกินกำหนดตาม SLA — นับทั้งใบที่ถูกทำเครื่องหมายแล้ว และใบที่เลยกำหนดจริงแต่ระบบยังไม่ได้กวาด",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "คำขอหนึ่งหน้า พร้อมจำนวนรวมสำหรับแบ่งหน้า",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalRequestPageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED` — ขาด header `X-Acting-User` หรือ body ผิดรูป",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalErrorDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHORIZED` — token หมดอายุ/ไม่ถูกต้อง หรือ API key ถูกเพิกถอนแล้ว",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` เมื่อ token ไม่ใช่บัญชีบริการ หรือขาดสิทธิ์ `integration.request.create`; `COMPANY_FORBIDDEN` เมื่อคนที่สวมสิทธิ์ ไม่ได้อยู่บริษัทนั้น",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalErrorDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND` — ไม่พบคำขอ หรืออีเมลใน `X-Acting-User` ไม่มีในระบบ/ยังไม่เคยเข้าสู่ระบบ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "คิวงานของผู้ใช้รายนี้ แบ่งตามมุมมองที่เลือก",
+        "tags": [
+          "external"
+        ],
+        "x-permission": [
+          "integration.request.read"
+        ],
+        "x-sensitive-resource": "request:{typeCode}"
+      }
+    },
+    "/api/v1/request/requests/summary": {
+      "get": {
+        "description": "รับ filter ชุดเดียวกับ `GET request/requests` และนับจากเงื่อนไขเดียวกัน ตัวเลขกับรายการเบื้องหลังจึงตรงกันเสมอ",
+        "operationId": "RequestController_summary",
+        "parameters": [
+          {
+            "name": "view",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "involved",
+                "created",
+                "incoming",
+                "approver",
+                "awaiting"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "กรองตามสถานะคำขอ",
+            "schema": {
+              "$ref": "#/components/schemas/ExternalRequestStatus"
+            }
+          },
+          {
+            "name": "type_code",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ref_type",
+            "required": false,
+            "in": "query",
+            "description": "คำขอที่ผูกกับเอกสารชนิดนี้ — ใช้คู่กับ ref_id",
+            "schema": {
+              "example": "opportunity",
+              "type": "string"
+            }
+          },
+          {
+            "name": "ref_id",
+            "required": false,
+            "in": "query",
+            "description": "เลขที่เอกสารที่คำขอผูกอยู่ เช่นเลขดีล",
+            "schema": {
+              "example": "D-501",
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "ค้นหาเลขที่ / อ้างอิง",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "overdue",
+            "required": false,
+            "in": "query",
+            "description": "เฉพาะที่เกินกำหนดตาม SLA — นับทั้งใบที่ถูกทำเครื่องหมายแล้ว และใบที่เลยกำหนดจริงแต่ระบบยังไม่ได้กวาด",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "จำนวนแยกตามสถานะ พร้อมยอดรวมงานที่ยังไม่จบ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalSummaryDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED` — ขาด header `X-Acting-User` หรือ body ผิดรูป",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalErrorDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHORIZED` — token หมดอายุ/ไม่ถูกต้อง หรือ API key ถูกเพิกถอนแล้ว",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` เมื่อ token ไม่ใช่บัญชีบริการ หรือขาดสิทธิ์ `integration.request.create`; `COMPANY_FORBIDDEN` เมื่อคนที่สวมสิทธิ์ ไม่ได้อยู่บริษัทนั้น",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalErrorDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND` — ไม่พบคำขอ หรืออีเมลใน `X-Acting-User` ไม่มีในระบบ/ยังไม่เคยเข้าสู่ระบบ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "จำนวนคำขอแยกตามสถานะ — ตอบคำถาม \"งานค้างกี่ใบ\" ในครั้งเดียว",
+        "tags": [
+          "external"
+        ],
+        "x-permission": [
+          "integration.request.read"
+        ]
+      }
+    },
+    "/api/v1/request/requests/{ref}": {
+      "get": {
+        "operationId": "RequestController_findOne",
+        "parameters": [
+          {
+            "name": "ref",
+            "required": true,
+            "in": "path",
+            "description": "เลขที่คำขอ หรือ uuid ก็ได้ — คนอ่านเลขที่จากอีเมลแล้วพิมพ์ ไม่ใช่ uuid",
+            "schema": {
+              "example": "REQ-OSD-PS01-26090003",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "คำขอใบนั้น",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalRequestDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED` — ขาด header `X-Acting-User` หรือ body ผิดรูป",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalErrorDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHORIZED` — token หมดอายุ/ไม่ถูกต้อง หรือ API key ถูกเพิกถอนแล้ว",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` เมื่อ token ไม่ใช่บัญชีบริการ หรือขาดสิทธิ์ `integration.request.create`; `COMPANY_FORBIDDEN` เมื่อคนที่สวมสิทธิ์ ไม่ได้อยู่บริษัทนั้น",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalErrorDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND` — ไม่พบคำขอ หรืออีเมลใน `X-Acting-User` ไม่มีในระบบ/ยังไม่เคยเข้าสู่ระบบ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "อ่านคำขอหนึ่งใบ ด้วยเลขที่เอกสารหรือ uuid",
+        "tags": [
+          "external"
+        ],
+        "x-permission": [
+          "integration.request.read"
+        ],
+        "x-sensitive-resource": "request:{typeCode}"
+      }
+    },
+    "/api/v1/request/requests/{ref}/tree": {
+      "get": {
+        "operationId": "RequestController_tree",
+        "parameters": [
+          {
+            "name": "ref",
+            "required": true,
+            "in": "path",
+            "description": "เลขที่คำขอ หรือ uuid ก็ได้ — คนอ่านเลขที่จากอีเมลแล้วพิมพ์ ไม่ใช่ uuid",
+            "schema": {
+              "example": "REQ-OSD-PS01-26090003",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ใบพ่อและใบลูกทั้งหมดของคำขอนี้",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalTreeDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED` — ขาด header `X-Acting-User` หรือ body ผิดรูป",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalErrorDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHORIZED` — token หมดอายุ/ไม่ถูกต้อง หรือ API key ถูกเพิกถอนแล้ว",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` เมื่อ token ไม่ใช่บัญชีบริการ หรือขาดสิทธิ์ `integration.request.create`; `COMPANY_FORBIDDEN` เมื่อคนที่สวมสิทธิ์ ไม่ได้อยู่บริษัทนั้น",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalErrorDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND` — ไม่พบคำขอ หรืออีเมลใน `X-Acting-User` ไม่มีในระบบ/ยังไม่เคยเข้าสู่ระบบ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ใบนี้ ใบพ่อ และทุกใบลูกที่แตกออกไป",
+        "tags": [
+          "external"
+        ],
+        "x-permission": [
+          "integration.request.read"
+        ]
+      }
+    },
+    "/api/v1/request/requests/{ref}/comments": {
+      "get": {
+        "operationId": "RequestController_comments",
+        "parameters": [
+          {
+            "name": "ref",
+            "required": true,
+            "in": "path",
+            "description": "เลขที่คำขอ หรือ uuid ก็ได้ — คนอ่านเลขที่จากอีเมลแล้วพิมพ์ ไม่ใช่ uuid",
+            "schema": {
+              "example": "REQ-OSD-PS01-26090003",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ความเห็นพร้อมชื่อคนเขียน",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalCommentListDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED` — ขาด header `X-Acting-User` หรือ body ผิดรูป",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalErrorDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHORIZED` — token หมดอายุ/ไม่ถูกต้อง หรือ API key ถูกเพิกถอนแล้ว",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` เมื่อ token ไม่ใช่บัญชีบริการ หรือขาดสิทธิ์ `integration.request.create`; `COMPANY_FORBIDDEN` เมื่อคนที่สวมสิทธิ์ ไม่ได้อยู่บริษัทนั้น",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalErrorDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND` — ไม่พบคำขอ หรืออีเมลใน `X-Acting-User` ไม่มีในระบบ/ยังไม่เคยเข้าสู่ระบบ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ความเห็นทั้งหมดในคำขอใบนี้ ใหม่สุดก่อน",
+        "tags": [
+          "external"
+        ],
+        "x-permission": [
+          "integration.request.read"
+        ]
+      }
+    },
+    "/api/v1/crm/customers": {
+      "get": {
+        "description": "status: draft · active · suspended · inactive",
+        "operationId": "ExternalCustomersController_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "เลขหน้าที่ต้องการ เริ่มที่ 1",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "page_size",
+            "required": false,
+            "in": "query",
+            "description": "จำนวนรายการต่อหน้า",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "sort",
+            "required": false,
+            "in": "query",
+            "description": "`sort=field` เรียงขึ้น, `sort=-field` เรียงลง",
+            "schema": {
+              "example": "-createdAt",
+              "type": "string",
+              "pattern": "^-?[a-zA-Z_][a-zA-Z0-9_]*$"
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "ค้นจากชื่อไทย ชื่ออังกฤษ รหัสลูกค้า เลขผู้เสียภาษี หรือผู้ติดต่อ (ชื่อ อีเมล เบอร์ LINE id) หรือที่อยู่ (ถนน แขวง เขต จังหวัด รหัสไปรษณีย์)",
+            "schema": {
+              "example": "ตัวอย่าง",
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "active",
+              "type": "string",
+              "enum": [
+                "draft",
+                "active",
+                "suspended",
+                "inactive"
+              ]
+            }
+          },
+          {
+            "name": "segment_value_id",
+            "required": false,
+            "in": "query",
+            "description": "id ค่ากลุ่มลูกค้าตามที่บริษัทตั้งค่าไว้",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "account_owner_user_id",
+            "required": false,
+            "in": "query",
+            "description": "id ผู้ดูแลบัญชีจาก `GET /request/users`",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "view",
+            "required": false,
+            "in": "query",
+            "description": "`mine` เฉพาะลูกค้าที่ฉันเป็นผู้ดูแลบัญชี",
+            "schema": {
+              "example": "mine",
+              "type": "string",
+              "enum": [
+                "mine",
+                "all"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ค้นทะเบียนลูกค้า",
+        "tags": [
+          "crm"
+        ],
+        "x-permission": [
+          "integration.crm.customer.read"
+        ],
+        "x-sensitive-resource": "customer"
+      }
+    },
+    "/api/v1/crm/customers/segment-options": {
+      "get": {
+        "operationId": "ExternalCustomersController_segmentOptions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "มิติและค่าการแบ่งกลุ่มที่ยังใช้งาน",
+        "tags": [
+          "crm"
+        ],
+        "x-permission": [
+          "integration.crm.customer.read"
+        ]
+      }
+    },
+    "/api/v1/crm/customers/{id}": {
+      "get": {
+        "description": "เลขผู้เสียภาษีถูกปกปิดถ้าไม่มีสิทธิ์อ่านข้อมูลอ่อนไหว (CM-08)",
+        "operationId": "ExternalCustomersController_findOne",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "รายละเอียดลูกค้า",
+        "tags": [
+          "crm"
+        ],
+        "x-permission": [
+          "integration.crm.customer.read"
+        ],
+        "x-sensitive-resource": "customer"
+      }
+    },
+    "/api/v1/crm/customers/{id}/contacts/consents": {
+      "get": {
+        "description": "อ่านสดจากระบบ PDPA กลาง ไม่ได้เก็บซ้ำไว้ที่นี่",
+        "operationId": "ExternalCustomersController_contactConsents",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "สถานะความยินยอมของผู้ติดต่อ",
+        "tags": [
+          "crm"
+        ],
+        "x-permission": [
+          "integration.crm.customer.read"
+        ]
+      }
+    },
+    "/api/v1/crm/customers/{id}/summary": {
+      "get": {
+        "operationId": "ExternalCustomersController_summary",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ตัวเลขสรุปหน้าลูกค้า 360°",
+        "tags": [
+          "crm"
+        ],
+        "x-permission": [
+          "integration.crm.customer.read"
+        ]
+      }
+    },
+    "/api/v1/crm/customers/{id}/timeline": {
+      "get": {
+        "description": "เขียนเพิ่มอย่างเดียว ไม่มีทางแก้หรือลบ",
+        "operationId": "ExternalCustomersController_timeline",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ไทม์ไลน์เหตุการณ์ของลูกค้า",
+        "tags": [
+          "crm"
+        ],
+        "x-permission": [
+          "integration.crm.customer.read"
+        ]
+      }
+    },
+    "/api/v1/crm/customers/{id}/history": {
+      "get": {
+        "description": "ใคร เมื่อไร ค่าก่อนและหลัง",
+        "operationId": "ExternalCustomersController_history",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ประวัติการแก้ไขรายฟิลด์",
+        "tags": [
+          "crm"
+        ],
+        "x-permission": [
+          "integration.crm.customer.read"
+        ]
+      }
+    },
+    "/api/v1/crm/customers/{id}/contracts": {
+      "get": {
+        "operationId": "ExternalCustomersController_contracts",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "สัญญาของลูกค้า (ทะเบียนสัญญา)",
+        "tags": [
+          "crm"
+        ],
+        "x-permission": [
+          "integration.crm.customer.read"
+        ]
+      }
+    },
+    "/api/v1/crm/customers/{id}/kyc": {
+      "get": {
+        "operationId": "ExternalCustomersController_kyc",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "KYC ของลูกค้า (สถานะ ผลตรวจรายชื่อต้องห้าม ประวัติการยืนยัน)",
+        "tags": [
+          "crm"
+        ],
+        "x-permission": [
+          "integration.crm.customer.read"
+        ]
+      }
+    },
+    "/api/v1/crm/customers/{id}/requests": {
+      "get": {
+        "description": "อ้างลูกค้าตรง ๆ หรืออ้างโอกาสการขาย/ใบเสนอราคาของลูกค้า — เฉพาะที่ผู้ดูเปิดได้ · ต้องมี request.read · `contractRequestTypeCode` ใช้แยกแท็บสัญญา",
+        "operationId": "ExternalCustomersController_requests",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "คำขอทั้งหมดที่เกี่ยวกับลูกค้า (หน้า 360°)",
+        "tags": [
+          "crm"
+        ],
+        "x-permission": [
+          "integration.crm.customer.read"
+        ]
+      }
+    },
+    "/api/v1/crm/leads": {
+      "get": {
+        "description": "view=mine|all|unassigned — unassigned คือกองกลางที่ยังไม่มีเจ้าของ",
+        "operationId": "ExternalLeadsController_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "เลขหน้าที่ต้องการ เริ่มที่ 1",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "page_size",
+            "required": false,
+            "in": "query",
+            "description": "จำนวนรายการต่อหน้า",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "sort",
+            "required": false,
+            "in": "query",
+            "description": "`sort=field` เรียงขึ้น, `sort=-field` เรียงลง",
+            "schema": {
+              "example": "-createdAt",
+              "type": "string",
+              "pattern": "^-?[a-zA-Z_][a-zA-Z0-9_]*$"
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "ค้นจากชื่อ ชื่อผู้ติดต่อ อีเมล หรือเบอร์โทร",
+            "schema": {
+              "example": "ตัวอย่าง",
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "รหัสขั้นจาก `GET /crm/leads/statuses`",
+            "schema": {
+              "example": "new",
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,29}$"
+            }
+          },
+          {
+            "name": "view",
+            "required": false,
+            "in": "query",
+            "description": "`mine` ของฉัน · `all` ทั้งหมดที่เห็นได้ · `unassigned` กองกลางที่ยังไม่มีเจ้าของ",
+            "schema": {
+              "example": "unassigned",
+              "type": "string",
+              "enum": [
+                "mine",
+                "all",
+                "unassigned"
+              ]
+            }
+          },
+          {
+            "name": "campaign_id",
+            "required": false,
+            "in": "query",
+            "description": "id แคมเปญจาก `GET /crm/campaigns`",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "new_customer",
+            "required": false,
+            "in": "query",
+            "description": "true = เฉพาะ Lead ที่ยังไม่ผูกลูกค้าในทะเบียน (ลูกค้าใหม่)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ค้นรายชื่อ Lead",
+        "tags": [
+          "crm"
+        ],
+        "x-permission": [
+          "integration.crm.lead.read"
+        ]
+      }
+    },
+    "/api/v1/crm/leads/statuses": {
+      "get": {
+        "description": "ส่งทั้งชุดรวมที่ปิดใช้งาน เพราะ Lead ที่ค้างบนขั้นที่เพิ่งปิดยังต้องมีชื่อและสีให้แสดง — หน้าจอเป็นคนกรอง active เอง. โค้ดตั้งได้ต่อบริษัท ไม่ใช่ enum",
+        "operationId": "ExternalLeadsController_listStatuses",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ขั้นของ Lead ทั้งชุด",
+        "tags": [
+          "crm"
+        ],
+        "x-permission": [
+          "integration.crm.lead.read"
+        ]
+      }
+    },
+    "/api/v1/crm/leads/{id}": {
+      "get": {
+        "description": "นอกขอบเขตที่มองเห็นตอบ 404 ไม่ใช่ 403 (SCOPE-03)",
+        "operationId": "ExternalLeadsController_findOne",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "รายละเอียด Lead พร้อมกิจกรรม",
+        "tags": [
+          "crm"
+        ],
+        "x-permission": [
+          "integration.crm.lead.read"
+        ]
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http"
+      }
+    },
+    "schemas": {
+      "ExternalCommentListDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExternalCommentRowDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 2
+          }
+        },
+        "required": [
+          "data",
+          "total"
+        ]
+      },
+      "ExternalCommentRowDto": {
+        "type": "object",
+        "properties": {
+          "author": {
+            "type": "string",
+            "description": "ชื่อคนเขียน",
+            "example": "สมชาย ใจดี"
+          },
+          "body": {
+            "type": "string",
+            "example": "รับเรื่องแล้ว กำลังจัดทำ Solution Design"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-09-04T04:30:55.987Z"
+          }
+        },
+        "required": [
+          "author",
+          "body",
+          "createdAt"
+        ]
+      },
+      "ExternalErrorDetailDto": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string",
+            "example": "x-acting-user"
+          },
+          "reason": {
+            "type": "string",
+            "example": "required"
+          }
+        },
+        "required": [
+          "field",
+          "reason"
+        ]
+      },
+      "ExternalErrorDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "รหัสคงที่จาก ErrorCatalog — ใช้ตัวนี้ตัดสินใจ ไม่ใช่ message",
+            "example": "REQ_STATE_INVALID"
+          },
+          "message": {
+            "type": "string",
+            "example": "คำขอนี้ถูกรับเรื่องไปแล้ว"
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExternalErrorDetailDto"
+            }
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ]
+      },
+      "ExternalNamedPersonDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "e0e90f78-98d3-4b74-b2bd-94e05700f989"
+          },
+          "displayName": {
+            "type": "string",
+            "example": "นายชนะกุล แก้วทรงเกษ"
+          }
+        },
+        "required": [
+          "id",
+          "displayName"
+        ]
+      },
+      "ExternalPersonDto": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string",
+            "example": "นายชนะกุล แก้วทรงเกษ"
+          }
+        },
+        "required": [
+          "displayName"
+        ]
+      },
+      "ExternalRequestDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "f7f7609e-9317-454e-875d-ec543bc4caf0"
+          },
+          "requestNo": {
+            "type": "string",
+            "description": "เลขที่คำขอ — ใช้แทน id ได้ทุก endpoint ที่รับ {ref}",
+            "example": "REQ-OSD-PS01-26090003"
+          },
+          "typeCode": {
+            "type": "string",
+            "example": "PS01"
+          },
+          "requestTypeId": {
+            "type": "string",
+            "example": "d6c845a2-cd99-454a-b4d1-1a6cfeb2be78"
+          },
+          "companyId": {
+            "type": "string",
+            "example": "42142ccf-d4ca-4d15-821c-489da9758f4f"
+          },
+          "status": {
+            "description": "สถานะของคำขอ",
+            "example": "submitted",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ExternalRequestStatus"
+              }
+            ]
+          },
+          "requesterId": {
+            "type": "string",
+            "example": "1a8a478b-9c8c-4ebc-a552-5a1122030a35"
+          },
+          "requester": {
+            "description": "ผู้ยื่น",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ExternalNamedPersonDto"
+              }
+            ]
+          },
+          "receiver": {
+            "description": "ผู้รับเรื่อง — null จนกว่าจะมีการระบุ",
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ExternalNamedPersonDto"
+              }
+            ]
+          },
+          "assignee": {
+            "description": "ผู้ถืองาน — ตั้งอัตโนมัติเมื่อ action `receive` สำเร็จ",
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ExternalNamedPersonDto"
+              }
+            ]
+          },
+          "requesterOrgUnitId": {
+            "type": "string",
+            "nullable": true
+          },
+          "receiverUserId": {
+            "type": "string",
+            "description": "ผู้รับเรื่อง",
+            "nullable": true,
+            "example": "e0e90f78-98d3-4b74-b2bd-94e05700f989"
+          },
+          "assigneeUserId": {
+            "type": "string",
+            "description": "ผู้ถืองาน — ตั้งอัตโนมัติเมื่อ action `receive` สำเร็จ",
+            "nullable": true,
+            "example": null
+          },
+          "receiverOrgUnitId": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          },
+          "parentRequestId": {
+            "type": "string",
+            "description": "คำขอต้นเรื่อง — null คือเป็นใบตั้งต้นเอง",
+            "nullable": true,
+            "example": null
+          },
+          "ancestorIds": {
+            "description": "ไล่ขึ้นไปถึงต้นเรื่องสุด เรียงจากใกล้ไปไกล",
+            "example": [],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "formData": {
+            "type": "object",
+            "description": "คำตอบตาม form_schema ของประเภทคำขอ",
+            "example": {
+              "subject": "ขอ Pre-Sales ออกแบบระบบจัดการคำขอ",
+              "urgency": "ปกติ",
+              "needed_by": "2026-09-30"
+            }
+          },
+          "receiverFormData": {
+            "type": "object",
+            "description": "คำตอบของผู้รับ ตาม receiver_form_schema — ว่างจนกว่าจะ complete",
+            "example": {}
+          },
+          "refType": {
+            "type": "string",
+            "nullable": true,
+            "example": "deal"
+          },
+          "refId": {
+            "type": "string",
+            "nullable": true,
+            "example": "D-902"
+          },
+          "source": {
+            "type": "string",
+            "description": "REQ-10 — คำขอที่เข้ามาทาง integration ถูกทำเครื่องหมายไว้",
+            "enum": [
+              "USER",
+              "SYSTEM"
+            ],
+            "example": "USER"
+          },
+          "submittedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "example": "2026-09-04T04:30:31.300Z"
+          },
+          "dueAt": {
+            "type": "string",
+            "description": "กำหนดเสร็จตาม SLA นับเฉพาะเวลาทำการ",
+            "format": "date-time",
+            "nullable": true,
+            "example": "2026-09-23T07:30:31.300Z"
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "example": null
+          },
+          "closedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "example": null
+          },
+          "cancelledAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "example": null
+          },
+          "cancelReason": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-09-04T04:30:31.253Z"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-09-04T04:30:31.368Z"
+          },
+          "typeSnapshot": {
+            "type": "object",
+            "description": "สำเนาประเภทคำขอ ณ เวลาที่ยื่น — กันสเปกเปลี่ยนย้อนหลัง"
+          },
+          "events": {
+            "description": "timeline ของคำขอ — โครงเต็มดูที่ Swagger ของ core-service",
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "comments": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "approvalCases": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "available_actions": {
+            "description": "มาเฉพาะแถวจาก `GET external/requests` — ใช้ดูคร่าว ๆ ได้ แต่ก่อนสั่งทำจริงให้เรียก `GET external/requests/{ref}/actions` เสมอ เพราะที่นั่นบอกฟิลด์ที่แต่ละ action ต้องใช้ด้วย",
+            "example": [
+              "receive",
+              "comment"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "requestNo",
+          "typeCode",
+          "requestTypeId",
+          "companyId",
+          "status",
+          "requesterId",
+          "requester",
+          "receiver",
+          "assignee",
+          "requesterOrgUnitId",
+          "receiverUserId",
+          "assigneeUserId",
+          "receiverOrgUnitId",
+          "parentRequestId",
+          "ancestorIds",
+          "formData",
+          "receiverFormData",
+          "source",
+          "submittedAt",
+          "dueAt",
+          "completedAt",
+          "closedAt",
+          "cancelledAt",
+          "cancelReason",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "ExternalRequestPageDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExternalRequestDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 2
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "page_size": {
+            "type": "number",
+            "example": 20
+          }
+        },
+        "required": [
+          "data",
+          "total",
+          "page",
+          "page_size"
+        ]
+      },
+      "ExternalRequestStatus": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "submitted",
+          "returned",
+          "pending_approval",
+          "approved",
+          "rejected",
+          "in_progress",
+          "on_hold",
+          "completed",
+          "closed",
+          "cancelled"
+        ],
+        "description": "สถานะของคำขอ"
+      },
+      "ExternalSummaryDto": {
+        "type": "object",
+        "properties": {
+          "counts": {
+            "type": "object",
+            "description": "จำนวนคำขอแยกตามสถานะ — มีเฉพาะสถานะที่นับได้มากกว่า 0 สถานะที่ไม่ปรากฏคือ 0 ไม่ใช่ \"ไม่ทราบ\"",
+            "example": {
+              "submitted": 2,
+              "in_progress": 3,
+              "pending_approval": 2
+            }
+          },
+          "open_total": {
+            "type": "number",
+            "description": "รวมเฉพาะงานที่ยังไม่จบ — ไม่นับ rejected · closed · cancelled",
+            "example": 7
+          },
+          "total": {
+            "type": "number",
+            "description": "รวมทุกสถานะที่นับได้",
+            "example": 19
+          },
+          "overdue": {
+            "type": "number",
+            "description": "จำนวนที่เกินกำหนดตาม SLA",
+            "example": 1
+          }
+        },
+        "required": [
+          "counts",
+          "open_total",
+          "total",
+          "overdue"
+        ]
+      },
+      "ExternalTreeDto": {
+        "type": "object",
+        "properties": {
+          "parent": {
+            "description": "คำขอต้นเรื่อง — null คือใบนี้เป็นต้นเรื่องเอง",
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ExternalTreeNodeDto"
+              }
+            ]
+          },
+          "descendants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExternalTreeNodeDto"
+            }
+          }
+        },
+        "required": [
+          "parent",
+          "descendants"
+        ]
+      },
+      "ExternalTreeNodeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "4d10cf13-8428-4bbd-941c-d189818cb9f7"
+          },
+          "requestNo": {
+            "type": "string",
+            "example": "REQ-OSD-PS01-26090004"
+          },
+          "typeCode": {
+            "type": "string",
+            "example": "PS01"
+          },
+          "status": {
+            "description": "สถานะของคำขอ",
+            "example": "submitted",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ExternalRequestStatus"
+              }
+            ]
+          },
+          "parentRequestId": {
+            "type": "string",
+            "nullable": true
+          },
+          "ancestorIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "requester": {
+            "$ref": "#/components/schemas/ExternalPersonDto"
+          },
+          "assignee": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ExternalPersonDto"
+              }
+            ]
+          },
+          "receiver": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ExternalPersonDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "requestNo",
+          "typeCode",
+          "status",
+          "parentRequestId",
+          "ancestorIds",
+          "requester",
+          "assignee",
+          "receiver"
+        ]
+      }
+    }
+  }
+}

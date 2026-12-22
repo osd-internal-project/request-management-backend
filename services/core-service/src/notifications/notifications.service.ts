@@ -7,7 +7,12 @@ import {
 } from '@request-management/share';
 import type { PageQueryDto, Principal } from '@request-management/share';
 import type { ApprovalCase, ApprovalStep, Prisma } from '@prisma/client';
-import { LoggingEmailTransport } from './notification-transport';
+import { NotificationTransport } from './notification-transport';
+import {
+  handOverRecipients,
+  type HandOverAction,
+  type HandOverFacts,
+} from '../requests/request-hand-over';
 import { TEAMS_CLIENT, type TeamsClient } from './teams/teams-client';
 import {
   emailSignature,
@@ -27,6 +32,27 @@ import {
 type CaseWithSteps = ApprovalCase & { steps: ApprovalStep[] };
 
 /** CD-67 levels as the message reads them. */
+const HAND_OVER_ACTION_LABELS: Record<HandOverAction, string> = {
+  submit: 'ส่งคำขอ',
+  receive: 'รับเรื่อง',
+  assign: 'มอบหมายงาน',
+  transfer: 'โอนงาน',
+  advance: 'เลื่อนขั้นงาน',
+  complete: 'ดำเนินการเสร็จ',
+  return: 'ส่งกลับให้แก้ไข',
+  approval: 'อนุมัติ',
+};
+
+const REQUEST_STATUS_LABELS: Record<string, string> = {
+  draft: 'ร่าง',
+  returned: 'ส่งกลับให้แก้ไข',
+  submitted: 'ส่งแล้ว รอรับเรื่อง',
+  in_progress: 'กำลังดำเนินการ',
+  on_hold: 'พักงาน',
+  completed: 'ดำเนินการเสร็จ รอปิดคำขอ',
+  approved: 'อนุมัติแล้ว',
+};
+
 const SEVERITY_LABELS: Record<string, string> = {
   critical: 'วิกฤต',
   high: 'สูง',
@@ -42,6 +68,12 @@ export interface NotificationPreferencesView {
   /** CD-51 — the Teams switch; `teams_available` false = TEAMS_MODE off. */
   teams: boolean;
   teams_available: boolean;
+  /**
+   * 18 ธ.ค. 2569 — approval cards in LINE (on by default). Counts only while
+   * `line_linked`: the card goes to the LINE linked to this company.
+   */
+  line_approval: boolean;
+  line_linked: boolean;
   /** CD-52 — Bangkok hour, working days. */
   digest_hour: number;
   categories: ({
@@ -70,7 +102,7 @@ export class NotificationsService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly email: LoggingEmailTransport,
+    private readonly email: NotificationTransport,
     @Optional()
     @Inject(TEAMS_CLIENT)
     private readonly teams: TeamsClient | null = null,
@@ -197,6 +229,243 @@ export class NotificationsService {
       values: { subject: subject.label },
       ...subject.link,
     });
+  }
+
+  /**
+   * A request was edited after it was sent: the other side hears about it,
+   * never the person who edited.
+   */
+  async requestEdited(
+    request: {
+      id: string;
+      companyId: string;
+      requestNo: string | null;
+      typeName: string;
+    },
+    recipients: readonly (string | null)[],
+    actor: { userId: string; displayName: string },
+    summary: string,
+  ): Promise<void> {
+    await this.emitTo(
+      recipients.filter((userId) => userId !== actor.userId),
+      {
+        companyId: request.companyId,
+        eventType: 'request.edited',
+        values: {
+          subject: [request.requestNo, request.typeName]
+            .filter(Boolean)
+            .join(' · '),
+          actor_name: actor.displayName,
+          summary,
+        },
+        resourceType: 'request',
+        resourceId: request.id,
+      },
+    );
+  }
+
+  /**
+   * The work now sits with someone else: tell them once. `before` is null when
+   * nobody in particular held it (an approval step just decided).
+   */
+  async requestHandedOver(
+    requestId: string,
+    before: HandOverFacts | null,
+    actor: { userId: string; displayName: string },
+    action: HandOverAction,
+    reason?: string | null,
+  ): Promise<void> {
+    const request = await this.prisma.request.findUnique({
+      where: { id: requestId },
+      select: {
+        companyId: true,
+        requestNo: true,
+        status: true,
+        requesterId: true,
+        receiverUserId: true,
+        assigneeUserId: true,
+        stepHolderUserId: true,
+        receiverOrgUnitId: true,
+        requestType: { select: { name: true } },
+      },
+    });
+    if (!request) return;
+
+    // 17 ธ.ค. 2569 — nobody holds it yet: the team is told instead.
+    const queued =
+      request.status === 'submitted' &&
+      !request.receiverUserId &&
+      request.receiverOrgUnitId !== null;
+    const wasQueued = before?.status === 'submitted' && !before.receiverUserId;
+    if (queued && !wasQueued) {
+      await this.requestQueuedToTeam(
+        requestId,
+        { ...request, receiverOrgUnitId: request.receiverOrgUnitId as string },
+        actor,
+      );
+    }
+
+    await this.emitTo(handOverRecipients(before, request, actor.userId), {
+      companyId: request.companyId,
+      eventType: 'request.handed_over',
+      values: {
+        subject: [request.requestNo, request.requestType.name]
+          .filter(Boolean)
+          .join(' · '),
+        actor_name: actor.displayName,
+        action: HAND_OVER_ACTION_LABELS[action],
+        status: REQUEST_STATUS_LABELS[request.status] ?? request.status,
+        reason: reason ? ` (เหตุผล: ${reason})` : '',
+      },
+      resourceType: 'request',
+      resourceId: requestId,
+    });
+  }
+
+  /**
+   * Tells the team when this request is waiting in its queue right now, and
+   * does nothing otherwise — for callers that do not know whether the step
+   * they just took left it there (an approval granted before the work).
+   */
+  async requestQueuedIfWaiting(
+    requestId: string,
+    actor: { userId: string },
+  ): Promise<void> {
+    const request = await this.prisma.request.findUnique({
+      where: { id: requestId },
+      select: {
+        companyId: true,
+        requestNo: true,
+        status: true,
+        requesterId: true,
+        receiverUserId: true,
+        receiverOrgUnitId: true,
+        requestType: { select: { name: true } },
+      },
+    });
+    if (
+      request?.status !== 'submitted' ||
+      request.receiverUserId ||
+      !request.receiverOrgUnitId
+    ) {
+      return;
+    }
+    await this.requestQueuedToTeam(
+      requestId,
+      { ...request, receiverOrgUnitId: request.receiverOrgUnitId },
+      actor,
+    );
+  }
+
+  /**
+   * A request went into a team's queue (17 ธ.ค. 2569): every member hears in
+   * the app; the team's head also by email and Teams, as their settings allow.
+   *
+   * Members in-app only because a แผนก can be large, and a queue offered to
+   * thirty people by mail is thirty people deciding it is someone else's. The
+   * head is the one person answerable for it sitting there.
+   */
+  private async requestQueuedToTeam(
+    requestId: string,
+    request: {
+      companyId: string;
+      requestNo: string | null;
+      requesterId: string;
+      receiverOrgUnitId: string;
+      requestType: { name: string };
+    },
+    actor: { userId: string },
+  ): Promise<void> {
+    const companyId = request.companyId;
+    const team = await this.prisma.orgUnit.findFirst({
+      where: { id: request.receiverOrgUnitId, companyId },
+      select: { name: true, managerUserId: true },
+    });
+    if (!team) return;
+
+    const units = (
+      await this.prisma.orgClosure.findMany({
+        where: { ancestorId: request.receiverOrgUnitId },
+        select: { descendantId: true },
+      })
+    ).map((row) => row.descendantId);
+    const members = await this.prisma.user.findMany({
+      where: {
+        status: 'ACTIVE',
+        companies: {
+          some: {
+            companyId,
+            orgUnitId: { in: [request.receiverOrgUnitId, ...units] },
+          },
+        },
+      },
+      select: { id: true },
+    });
+    const requester = await this.prisma.user.findUnique({
+      where: { id: request.requesterId },
+      select: { displayName: true, username: true },
+    });
+
+    const skip = new Set([actor.userId, request.requesterId]);
+    const lead = team.managerUserId;
+    const values = {
+      subject: [request.requestNo, request.requestType.name]
+        .filter(Boolean)
+        .join(' · '),
+      team: team.name,
+      requester_name: requester?.displayName || requester?.username || '',
+    };
+    const base = {
+      companyId,
+      values,
+      resourceType: 'request',
+      resourceId: requestId,
+    };
+
+    for (const { id } of members) {
+      if (skip.has(id) || id === lead) continue;
+      await this.emit(
+        { ...base, userId: id, eventType: 'request.team_queued' },
+        { inAppOnly: true },
+      );
+    }
+    if (lead && !skip.has(lead)) {
+      await this.emit({
+        ...base,
+        userId: lead,
+        eventType: 'request.team_queued_lead',
+      });
+    }
+  }
+
+  /** A request was cancelled while somebody was holding it: they stop working on it. */
+  async requestCancelled(
+    request: {
+      id: string;
+      companyId: string;
+      requestNo: string | null;
+      typeName: string;
+    },
+    holders: readonly (string | null)[],
+    actor: { userId: string; displayName: string },
+    reason: string | null,
+  ): Promise<void> {
+    await this.emitTo(
+      [...new Set(holders)].filter((userId) => userId !== actor.userId),
+      {
+        companyId: request.companyId,
+        eventType: 'request.cancelled_notice',
+        values: {
+          subject: [request.requestNo, request.typeName]
+            .filter(Boolean)
+            .join(' · '),
+          actor_name: actor.displayName,
+          reason: reason ? ` (เหตุผล: ${reason})` : '',
+        },
+        resourceType: 'request',
+        resourceId: request.id,
+      },
+    );
   }
 
   /** What a notification names and links to: the request when there is one. */
@@ -1934,14 +2203,18 @@ export class NotificationsService {
     };
   }
 
-  private async emit(event: {
-    userId: string;
-    companyId: string;
-    eventType: string;
-    values: Record<string, string>;
-    resourceType: string | null;
-    resourceId: string | null;
-  }): Promise<void> {
+  private async emit(
+    event: {
+      userId: string;
+      companyId: string;
+      eventType: string;
+      values: Record<string, string>;
+      resourceType: string | null;
+      resourceId: string | null;
+    },
+    /** In the app and nowhere else — no email, no Teams (17 ธ.ค. 2569). */
+    options: { inAppOnly?: boolean } = {},
+  ): Promise<void> {
     const { values, ...rest } = event;
     try {
       const entry = {
@@ -1967,7 +2240,8 @@ export class NotificationsService {
         preference?.categorySettings,
         categoryOf(entry.eventType),
       );
-      const held = setting.frequency === 'daily';
+      // An in-app-only notice is never held: the digest would mail it.
+      const held = !options.inAppOnly && setting.frequency === 'daily';
 
       const notification = await this.prisma.notification.create({
         data: { ...entry, heldForDigest: held },
@@ -1985,9 +2259,18 @@ export class NotificationsService {
         },
       });
 
+      if (options.inAppOnly) return;
+
       // CD-52: the email switch is honoured — before, it was recorded and
       // ignored. A held item's email goes with the digest.
-      if (!held && preference?.emailEnabled !== false && setting.email) {
+      if (
+        !held &&
+        preference?.emailEnabled !== false &&
+        setting.email &&
+        (await this.emailEnabledEvents(entry.companyId, [entry.eventType])).has(
+          entry.eventType,
+        )
+      ) {
         await this.deliverEmail(notification.id, entry);
       }
       // CD-51: queued, not sent here — TeamsDeliveryService sends it.
@@ -2000,6 +2283,21 @@ export class NotificationsService {
         error instanceof Error ? error.stack : undefined,
       );
     }
+  }
+
+  /**
+   * Which of these events the company's admin switched email on for.
+   * No row = off, so an event nobody touched sends no email.
+   */
+  async emailEnabledEvents(
+    companyId: string,
+    eventTypes: string[],
+  ): Promise<Set<string>> {
+    const rows = await this.prisma.notificationEmailSetting.findMany({
+      where: { companyId, eventType: { in: eventTypes }, enabled: true },
+      select: { eventType: true },
+    });
+    return new Set(rows.map((row) => row.eventType));
   }
 
   /**
@@ -2036,24 +2334,33 @@ export class NotificationsService {
       ? `${entry.body}\n\n${emailSignature(company.name, company.crmConfig)}`
       : entry.body;
 
-    // Recorded as `failed` when there is no mail server, because that is what
-    // happened — reporting it as sent would make the gap invisible.
-    const configured = this.email.isConfigured;
-
-    await this.email.send({
-      to: user.email,
-      subject: entry.title,
-      body,
-    });
+    // Recorded as `failed` when there is no mail server or it refused, because
+    // that is what happened. A mail failure never fails the action that raised it.
+    let error: string | null = this.email.isConfigured
+      ? null
+      : 'SMTP not configured (SMTP_HOST is not set)';
+    try {
+      await this.email.send({
+        to: user.email,
+        subject: entry.title,
+        body,
+      });
+    } catch (cause) {
+      error = (cause instanceof Error ? cause.message : String(cause)).slice(
+        0,
+        500,
+      );
+      this.logger.warn(`email to ${user.email} failed: ${error}`);
+    }
 
     await this.prisma.notificationDeliveryLog.create({
       data: {
         notificationId,
         channel: 'email',
         target: user.email,
-        status: configured ? 'sent' : 'failed',
-        error: configured ? null : 'SMTP not configured (open question B)',
-        sentAt: configured ? new Date() : null,
+        status: error === null ? 'sent' : 'failed',
+        error,
+        sentAt: error === null ? new Date() : null,
       },
     });
   }
@@ -2088,26 +2395,28 @@ export class NotificationsService {
    * that the channel exists.
    */
   async getPreferences(actor: Principal): Promise<NotificationPreferencesView> {
-    const found = await this.prisma.notificationPreference.findUnique({
-      where: {
-        userId_companyId: {
-          userId: actor.userId,
-          companyId: actor.activeCompanyId,
-        },
-      },
-    });
+    const key = { userId: actor.userId, companyId: actor.activeCompanyId };
+    const [found, line] = await Promise.all([
+      this.prisma.notificationPreference.findUnique({
+        where: { userId_companyId: key },
+      }),
+      this.prisma.userLineAccount.findUnique({
+        where: { userId_companyId: key },
+        select: { id: true },
+      }),
+    ]);
 
     return {
       in_app: true,
       in_app_locked: true,
       email: found?.emailEnabled ?? true,
-      /**
-       * Open question B: email is recorded but never sent, so a screen can say
-       * so instead of promising delivery that will not happen.
-       */
-      email_delivery_available: false,
+      // False while no mail server is set, so the screen does not promise
+      // delivery that will not happen.
+      email_delivery_available: this.email.isConfigured,
       teams: found?.teamsEnabled ?? true,
       teams_available: Boolean(this.teams),
+      line_approval: found?.lineApprovalEnabled ?? true,
+      line_linked: Boolean(line),
       // CD-52
       digest_hour: found?.digestHour ?? DEFAULT_DIGEST_HOUR,
       categories: NOTIFICATION_CATEGORIES.map((key) => ({
@@ -2130,6 +2439,7 @@ export class NotificationsService {
     dto: {
       email?: boolean;
       teams?: boolean;
+      line_approval?: boolean;
       digest_hour?: number;
       categories?: Record<string, { email?: boolean; frequency?: string }>;
     },
@@ -2179,6 +2489,9 @@ export class NotificationsService {
     const data = {
       ...(dto.email !== undefined ? { emailEnabled: dto.email } : {}),
       ...(dto.teams !== undefined ? { teamsEnabled: dto.teams } : {}),
+      ...(dto.line_approval !== undefined
+        ? { lineApprovalEnabled: dto.line_approval }
+        : {}),
       ...(dto.digest_hour !== undefined ? { digestHour: dto.digest_hour } : {}),
       ...(categorySettings
         ? {

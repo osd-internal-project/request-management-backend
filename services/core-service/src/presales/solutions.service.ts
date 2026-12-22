@@ -1289,7 +1289,10 @@ export class SolutionsService {
   }
 
   canAnswerAsSales(actor: Principal): boolean {
-    return actor.permissions.includes('crm.sales.manage');
+    return (
+      actor.permissions.includes('crm.sales.manage') ||
+      actor.permissions.includes('crm.deal.manage')
+    );
   }
 
   canManage(actor: Principal): boolean {
@@ -1319,7 +1322,10 @@ export class SolutionsService {
       ) {
         return solution;
       }
-      if (actor.permissions.includes('crm.sales.read')) {
+      if (
+        actor.permissions.includes('crm.sales.read') ||
+        actor.permissions.includes('crm.deal.read')
+      ) {
         const visible = await this.opportunities.findFirst({
           where: {
             id: solution.opportunityId,

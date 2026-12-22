@@ -45,21 +45,22 @@ function build(options: { held: string[]; revokedCount?: number }) {
 }
 
 describe('P7 — per-person overrides', () => {
-  it('a GRANT that would break §5.4 on the combined set is refused (422)', async () => {
+  it('an admin may be granted request.sensitive.read — 14 ธ.ค. 2569', async () => {
     const { service, overrides } = build({ held: ['admin.org.manage'] });
 
-    await expect(
-      service.createOverride(
-        'user-1',
-        {
-          permission_code: 'approval.decide',
-          effect: 'GRANT',
-          reason: 'ทดสอบ',
-        },
-        ADMIN,
-      ),
-    ).rejects.toMatchObject({ code: 'UNPROCESSABLE' });
-    expect(overrides.insert).not.toHaveBeenCalled();
+    await service.createOverride(
+      'user-1',
+      {
+        permission_code: 'request.sensitive.read',
+        effect: 'GRANT',
+        reason: 'ทดสอบ',
+      },
+      ADMIN,
+    );
+    expect(overrides.insert).toHaveBeenCalledWith(
+      expect.objectContaining({ permissionCode: 'request.sensitive.read' }),
+      expect.anything(),
+    );
   });
 
   it('a system.* code is refused for a company override (422)', async () => {

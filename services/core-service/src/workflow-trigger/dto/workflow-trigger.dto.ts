@@ -151,12 +151,27 @@ export class WorkflowTriggerEventDto {
   })
   filters_by_type!: boolean;
   @ApiProperty({
-    enum: ['request_type', 'lead_status', 'email_intent'],
+    enum: ['request_type', 'lead_status', 'email_intent', 'presales_action'],
     nullable: true,
     description:
-      '`request_type` = รหัสประเภทคำขอ (ตัวพิมพ์ใหญ่ เช่น SOL) · `lead_status` = รหัสสถานะ Lead (ตัวพิมพ์เล็ก เช่น qualified) · `email_intent` = ผลจัดประเภทคำตอบอีเมล (interested, needs_info, not_interested, confirmed, negotiation, purchase_order, unclear) · null = กรองไม่ได้',
+      '`request_type` = รหัสประเภทคำขอ (ตัวพิมพ์ใหญ่ เช่น SOL) · `lead_status` = รหัสสถานะ Lead (ตัวพิมพ์เล็ก เช่น qualified) · `email_intent` = ผลจัดประเภทคำตอบอีเมล (interested, needs_info, not_interested, confirmed, negotiation, purchase_order, unclear) · `presales_action` = ปุ่มด่านของคำขอ Pre-Sales (START_WORK, SUBMIT_REVIEW, …) · null = กรองไม่ได้',
   })
-  filter_kind!: 'request_type' | 'lead_status' | 'email_intent' | null;
+  filter_kind!:
+    'request_type' | 'lead_status' | 'email_intent' | 'presales_action' | null;
+  @ApiProperty({
+    enum: ['event', 'approval_level'],
+    description:
+      '`event` = เริ่มทุกครั้งที่เกิดเหตุการณ์ · `approval_level` = เริ่มเฉพาะเมื่อชั้นอนุมัติที่ติ๊ก "ส่งอนุมัติผ่าน LINE" เลือก trigger นี้ (ส่งทีละผู้อนุมัติ)',
+  })
+  started_by!: 'event' | 'approval_level';
+}
+
+/** อนุมัติผ่าน LINE — a trigger an approval level may point at. */
+export class LineApprovalOptionDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty({ description: 'ปิด = ชั้นที่เลือกไว้ไม่ส่งการ์ด จนกว่าจะเปิด' })
+  active!: boolean;
 }
 
 export class WorkflowTriggerLastStartDto {

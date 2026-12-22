@@ -23,7 +23,16 @@ const seller = {
   activeCompanyId: 'osd',
   ledUnitIds: [],
   scopedUnitIds: [],
-  permissions: ['crm.lead.read', 'crm.lead.manage'],
+  permissions: [
+    'agent.find.read',
+    'agent.find.manage',
+    'agent.research.read',
+    'agent.research.manage',
+    'agent.products.read',
+    'agent.products.manage',
+    'agent.proposal.read',
+    'agent.proposal.manage',
+  ],
 } as never;
 
 const outsider = {
@@ -89,9 +98,22 @@ describe('AGENT_ACTIONS', () => {
     }
   });
 
-  it('a caller without crm.lead.read can read no lead record', () => {
-    expect(readableActions(seller)).toEqual(['lead.find', 'lead.research', 'lead.suggest_products', 'lead.write_proposal']);
+  it('a caller without any agent.*.read can read no agent record', () => {
+    expect(readableActions(seller)).toEqual([
+      'lead.find',
+      'lead.research',
+      'lead.suggest_products',
+      'lead.write_proposal',
+    ]);
     expect(readableActions(outsider)).toEqual([]);
+  });
+
+  it('each job is its own right: holding only the proposal read sees only proposals', () => {
+    const proposalOnly = {
+      ...(seller as object),
+      permissions: ['agent.proposal.read'],
+    } as never;
+    expect(readableActions(proposalOnly)).toEqual(['lead.write_proposal']);
   });
 });
 
@@ -102,7 +124,7 @@ describe('route gates', () => {
         PERMISSIONS_KEY,
         handler(LeadFindController.prototype, 'find'),
       ),
-    ).toEqual(['crm.lead.manage']);
+    ).toEqual(['agent.find.manage']);
   });
 
   it('research needs the start right of lead.research', () => {
@@ -111,17 +133,20 @@ describe('route gates', () => {
         PERMISSIONS_KEY,
         handler(LeadFindController.prototype, 'research'),
       ),
-    ).toEqual(['crm.lead.manage']);
+    ).toEqual(['agent.research.manage']);
   });
 
   it('suggest products and write proposal need their own start right', () => {
-    for (const name of ['suggestProducts', 'writeProposal']) {
+    for (const [name, right] of [
+      ['suggestProducts', 'agent.products.manage'],
+      ['writeProposal', 'agent.proposal.manage'],
+    ]) {
       expect(
         Reflect.getMetadata(
           PERMISSIONS_KEY,
           handler(LeadFindController.prototype, name),
         ),
-      ).toEqual(['crm.lead.manage']);
+      ).toEqual([right]);
     }
   });
 
@@ -283,7 +308,17 @@ describe('AgentRecordsService reads', () => {
 
     const where = {
       AND: [
-        { companyId: 'osd', action: { in: ['lead.find', 'lead.research', 'lead.suggest_products', 'lead.write_proposal'] } },
+        {
+          companyId: 'osd',
+          action: {
+            in: [
+              'lead.find',
+              'lead.research',
+              'lead.suggest_products',
+              'lead.write_proposal',
+            ],
+          },
+        },
         { status: 'done' },
       ],
     };
@@ -310,7 +345,17 @@ describe('AgentRecordsService reads', () => {
       expect.objectContaining({
         where: {
           AND: [
-            { companyId: 'osd', action: { in: ['lead.find', 'lead.research', 'lead.suggest_products', 'lead.write_proposal'] } },
+            {
+              companyId: 'osd',
+              action: {
+                in: [
+                  'lead.find',
+                  'lead.research',
+                  'lead.suggest_products',
+                  'lead.write_proposal',
+                ],
+              },
+            },
             {
               status: 'processing',
               input: { path: ['lead_id'], equals: 'lead-1' },
@@ -550,7 +595,14 @@ describe('AgentRecordsService.watch', () => {
         where: {
           id: { in: ['rec-1'] },
           companyId: 'osd',
-          action: { in: ['lead.find', 'lead.research', 'lead.suggest_products', 'lead.write_proposal'] },
+          action: {
+            in: [
+              'lead.find',
+              'lead.research',
+              'lead.suggest_products',
+              'lead.write_proposal',
+            ],
+          },
         },
       }),
     );

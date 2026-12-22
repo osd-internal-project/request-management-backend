@@ -2049,7 +2049,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RefreshTokenDto"
+                "$ref": "#/components/schemas/LogoutDto"
               }
             }
           }
@@ -2671,6 +2671,22 @@
           "refreshToken": {
             "minLength": 1,
             "type": "string"
+          }
+        },
+        "required": [
+          "refreshToken"
+        ]
+      },
+      "LogoutDto": {
+        "type": "object",
+        "properties": {
+          "refreshToken": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "idToken": {
+            "type": "string",
+            "description": "IAM only — tells it which session to end without asking the person."
           }
         },
         "required": [

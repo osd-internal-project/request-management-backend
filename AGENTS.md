@@ -1,7 +1,7 @@
 # request-management backend — working rules
 
 This service implements the **CTD Foundation Sprint** specification. Start at
-[`docs/ctd-foundation-spec.md`](./docs/ctd-foundation-spec.md); the requirement
+[`docs/spec/ctd-foundation-spec.md`](./docs/spec/ctd-foundation-spec.md); the requirement
 codes it defines (`AUTH-01`, `SCOPE-03`, `REQ-02`, …) are referenced throughout
 the code and in test names.
 
@@ -11,7 +11,7 @@ the code and in test names.
 
 There is deliberately **no progress file**. What was built is established by running
 `yarn spec:check`, which reports every difference between the source specification and
-this repository and writes [`docs/spec-coverage.md`](./docs/spec-coverage.md). A
+this repository and writes [`docs/spec/spec-coverage.md`](./docs/spec/spec-coverage.md). A
 hand-maintained checklist is a claim; generated output is evidence.
 
 How to work a plan and report a checklist is in `~/.claude/AGENTS.md` and is not
@@ -56,6 +56,26 @@ merge passed 954/954. Before calling a change done:
 needs. Anything else is named, with the reason, before the commit — not found
 afterwards.
 
+**A proposal that states how the code behaves cites the line it read; anything not read is labelled "ยังไม่ได้ตรวจ".** On 14 Dec 2026 "lock the money fields and the approved fields" was offered without knowing the schema has no money marker (only `x-bind`, `level.condition.field`, `x-computed`), and the user had to ask whether the code had been read.
+
+**After a push, say what is left in one line: which branch is on prod and which services still need deploying (e.g. "เหลือ deploy core-service + frontend").** On 14 Dec 2026 a merge report ran to 3 paragraphs and the user had to ask whether only the deploy was left.
+
+**Imported data is mapped by the source's own field dictionary, and walked on screen before its SQL goes to prod: close a request, read its SLA badge, open the receiver form and grant a role.** On 14 Dec 2026 the OSD request import put the receiver's columns (W, X, AA, AC) in the requester's form and left 186 completion dates and 211 receivers empty, so the 22b repair had to fix prod afterwards.
+
+**"Deploy prod" covers both repos.** Compare `origin/main` with `deploy-osd-internal-prod` in backend *and* frontend, and push every one that lags without asking per repo. On 14 Dec 2026 the frontend Lead screens were left behind until the user asked.
+
+**"Deploy to 3 branches" is main → deploys/labs → deploy-osd-internal-prod in one run; a picked "prod later" means after labs in the same run, not a new order to wait for.** On 14 Dec 2026 prod was left out and reported as waiting, and the user had to point back to the first instruction.
+
+**Code finished in a session where the user has said to deploy is committed and pushed through all three branches in that same session — never left in the working tree with "ask about commit" under next steps.** On 14 Dec 2026 the employee-id and SLA work sat uncommitted while another session deployed "everything", and the user found it missing on screen.
+
+**"Push" is done when the user's own folders show nothing left: every finished change in them, from any session, is on all three branches, and the folders are synced to `origin/main` (back up with `git stash -u` first).** On 15 Dec 2026 a push covered only this session's work and the user still saw 45 changed files.
+
+**Prod's env values come from the user, never from the chart files in this repo.** On 15 Dec 2026 `values-prd.yaml` still said `MINIO_*` while prod already ran on `S3_*`; reading the chart as prod, the storage work was reverted to `MINIO_*` and the user had to correct it.
+
+**Structure and data travel separately to prod.** Schema changes go only through `libs/prisma/migrations/` and are pointed to by path. `source/osd-snapshot/sql/` holds data fixes only. Never copy a migration into a data file. On 14 Dec 2026 `lead_missing_fields` was re-wrapped as a numbered data SQL when the user only asked for its path.
+
+**A rule that measures time or status (SLA, due dates, overdue) is designed in the open before code.** Look up how established tools do it (Jira Service Management, ServiceNow, Zendesk), then show the user a table of every state, including finished, cancelled and no data, with what the screen shows and how it is calculated, citing sources. Code and tests follow only after the user approves it, one test per row. On 14 Dec 2026 the SLA badge was found to count against today for finished requests. It had been patched for `met` only (`1dbb501`), and the fix was proposed without citing any standard.
+
 **Extending an existing artifact reuses its renderer and look, on the same page.** Adding sub-flows to Request Flow Map as a separate table/chip page behind a "next" button was rejected (27 Oct 2026); draw with `renderCanvas` and append below.
 
 **A "general request" diagram or example is the real flowless lifecycle (`REQUEST_TRANSITIONS`, e.g. BS-01), never an invented template.** A v2 template that no type uses, and FI05 curls offered for "curl แบบ uat-disbursement-open-api … ของ request ทั่วไป", were both rejected (27 Oct 2026): "แบบ X" means X's format, not X's content.
@@ -79,6 +99,8 @@ audit the gaps: rights, visibility, money, timers, notifications, external/MCP, 
 dynamic form (read `formData` through `x-bind`, never fixed keys). Then show a "now → new" table.
 
 **The item-by-item list of what a data change will touch goes in the plan file, not only in chat** (10 Nov 2026).
+
+**A migration waiting for approval lives outside `libs/prisma/migrations/`.** Any `migrate deploy` from another session picks up every folder there — `20261130120000_permission_split_by_screen` reached the live DB a minute after it was written, before the user said yes (30 Nov 2026). Draft it in the scratchpad; move it in only after the yes.
 
 **Never run `prisma format` on `schema.prisma`.** It realigns every model in the
 file (a 160-line addition became 773 changed lines). Format only the block you add.
@@ -123,22 +145,25 @@ say so explicitly in the PR rather than doing it quietly.
 8. **Keycloak is a backend concern.** Only the backend holds realm and client
    configuration. There is no code path anywhere that accepts a password.
 
-### The one declared exception: `uat_superadmin`
+### The one declared exception: §5.4 separation of duties is dropped (user decision 14 ธ.ค. 2569)
 
-§5.4's separation-of-duties guardrail forbids a role holding both `admin.*` and
-`approval.decide` / `request.sensitive.read`. The `uat_superadmin` role breaks
-that rule deliberately, so that one UAT account can walk every screen. Stated
-here rather than done quietly, as the rules above require.
+§5.4 forbade anyone holding `admin.*` from also holding `request.sensitive.read`
+(`approval.decide` left the list on 30 พ.ย. 2569). The user decided "admin ดูได้": an
+admin is also an employee and works under their own roles. The rule is gone from
+role create/update, role grants, per-person overrides and shared roles, and the
+`admin` role itself now carries `request.sensitive.read` (`admin-role.ts`). The two
+customer-unmasking reads (`crm.customer.sensitive.read`, `crm.customer.financial.read`)
+are still per role, never an admin default.
 
-It is contained rather than excused:
+Why it went: the `admin` role holds no `request.create` by design, so an admin who
+works needs a work role beside it — and head, executive, CFO, CEO and receiver all
+carry `request.sensitive.read`. Each collision was fixed one role at a time (22b
+stripped it from OSD's receiver) until an admin on prod still could not open
+`/requests/new`. Fix the rule, not the next role that hits it.
 
-- created **only** by `yarn uat:seed`, which writes Prisma directly and refuses
-  to run under `NODE_ENV=production` or without `UAT_SEED_ALLOW=1`
-- `assertSeparationOfDuties` is **untouched**. Every API path still enforces
-  §5.4, so this role can never be created — or re-saved — from the admin screen.
-  Saving it from the Roles page answers 422, which is the intended outcome.
-- it must not exist in production. If you find it there, delete the role row;
-  nothing else depends on it.
+`uat_superadmin` (every permission, `yarn uat:seed`, refuses `NODE_ENV=production` and
+needs `UAT_SEED_ALLOW=1`) is no longer a breach of anything, but it still must not exist
+in production. If you find it there, delete the role row; nothing else depends on it.
 
 ### The second declared exception: system tenant access (P6, user decision 12 พ.ย. 2569)
 
@@ -175,14 +200,14 @@ that hands one account a company list it has no roles in.
 |---|---|
 | Shared guards, error catalog, pagination, scope maths | `libs/share/src/` |
 | The permission catalog (declared in code) | `libs/share/src/policy/permissions.ts` |
-| How a new permission is named and split out | `docs/permission-taxonomy.md` |
+| How a new permission is named and split out | `docs/access/permission-taxonomy.md` |
 | One Prisma schema for every service | `libs/prisma/schema.prisma` |
 | Identity, org, roles, policy, audit | `services/user-service/src/` |
 | Request, approval, SLA, notification, CRM | `services/core-service/src/` |
 | The outward-facing API (machines, MCP) | `services/external-service/src/` |
 | เลขรันทุกชนิดเอกสาร (`run_number_*` เป็นของที่นี่เท่านั้น) | `services/run-number-service/src/` |
 | What external-service may import from core | `services/core-service/src/index.ts` |
-| Design reasoning too long for a comment | `docs/<topic>.md`, one file per topic |
+| Design reasoning too long for a comment | `docs/<category>/<topic>.md`, one file per topic — categories in `docs/README.md` |
 
 Data access goes through repositories extending `BaseRepository`, provided by
 the feature module that owns them — never `PrismaService` directly from a
@@ -224,6 +249,12 @@ key's scopes through the `x-api-key-scopes` header core forwards on
 `resolve-by-email`, honoured only on the integration client's own token.
 `route-policy.spec.ts` fails for any user-service route with no access policy.
 
+**`AUTH_PROVIDER=iam` moves people's login to Platform IAM; machines stay on Keycloak**
+(22 Dec 2026, [`docs/access/iam-login.md`](./docs/access/iam-login.md)). user-service then
+verifies two issuers. IAM Roles and Scopes are not read. A person is found by
+`users.iamUserId`, linked by email at login; `keycloakId` is left alone. IAM puts
+`client_id` on people's tokens, so ask `isIamPayload` before `isServiceAccount`.
+
 **The org tree lives in this database** (D-08), not in Keycloak groups. It is
 the source of truth for supervisors, which drives data scope, approval step 1,
 and escalation — none of which a Keycloak group can express.
@@ -235,14 +266,16 @@ in `20261117100000_user_company_org_unit` copy it across until they move).
 
 ## หน้าจอ: อ่าน §16 ก่อนเขียนเสมอ
 
-**ทุกหน้าจอต้องอ้าง `docs/ctd-foundation-spec.md` §16** ซึ่งระบุเมนู คอลัมน์
+**ทุกหน้าจอต้องอ้าง `docs/spec/ctd-foundation-spec.md` §16** ซึ่งระบุเมนู คอลัมน์
 ตาราง ป้ายสถานะ และข้อความจริงของทั้ง 8 หน้า อย่าออกแบบหน้าจอจาก requirement
 text — §16 มีของจริงอยู่แล้ว
 
 **ตรวจความครบของเอกสารด้วยการนับหัวข้อ ไม่ใช่ไล่รหัส** — สารบัญต้นฉบับมี 16
-หัวข้อ `grep -c '^## ' docs/ctd-foundation-spec.md` ต้องได้ 16 การ audit ที่ไล่
+หัวข้อ `grep -c '^## ' docs/spec/ctd-foundation-spec.md` ต้องได้ 16 การ audit ที่ไล่
 เฉพาะรหัส requirement มองไม่เห็น §16 เพราะ mockup ไม่มีรหัส และนั่นคือเหตุผลที่
 มันหายไปโดยไม่มีใครจับได้หลายรอบ
+
+**A3/A4 ถูกแก้โดยตั้งใจ (user decision 30 พ.ย. 2569)** — `/pages/admin/org` เป็น 3 แท็บ `ผังทีม · คน · บทบาท` แทน 4 แท็บของ §16 (`Role และ Permission · Scope Rules · Keycloak Mapping` + ข้อความ "role หลักมาจาก Keycloak", "map จาก Keycloak", "+ ผูกมือ", "ทุกคน · อัตโนมัติ") เพราะ Keycloak ไม่ให้สิทธิ์แล้ว (29 ก.ย.). การมองเห็นข้อมูลย้ายไปแผงแผนก, Keycloak Mapping อยู่ใต้ ⋯ ของแท็บบทบาท. `yarn spec:check` จึงรายงาน A3 12/14 และ A4 32/36 (1 ธ.ค. 2569) — นั่นคือการเบี่ยงที่ประกาศไว้ ไม่ใช่งานค้าง. ภาพที่อนุมัติ: artifact `FLKkspWmAAsDcZfv7SGW7Q`.
 
 **ไฟล์ artifact ที่แนบมาคือเปลือก** เนื้อหาจริงอยู่ใน
 `<artifact>_files/saved_resource.html` อ่านเปลือกจะได้แต่ CSS กับ script
@@ -371,6 +404,8 @@ Quickest check that the database is genuinely wired up:
 health endpoint is static and will say `ok` either way. That distinction is how
 the Prisma failure went unnoticed.
 
+**A new env var is done only when every deploy path delivers it.** Adding `process.env.X` means, in the same piece of work: the chart's `configmap:`/`secrets:` and the `set_secrets` list in `deploy-<service>.yml` on `deploy-osd-internal-prod` / `deploy-osd-uat` (a GitHub secret nobody lists never reaches the pod), and `.env.labs.example` for labs. `SMTP_*` shipped in code only and prd reported "email not configured" with all four secrets set (2026-12-16).
+
 ## Adding an endpoint
 
 1. Declare its permission with `@Permissions('module.action')`. If the
@@ -388,7 +423,7 @@ the Prisma failure went unnoticed.
    in `integration-presets.ts` that ticks existing scopes, not a new right.
 2. Filter every read through the module's rule in `libs/share/src/access/` —
    a new module states its owner columns once in `visibleOwnedWhere` (see
-   `docs/system-plane.md`).
+   `docs/architecture/system-plane.md`).
 3. If it changes state, make it transactional and accept `Idempotency-Key`.
 4. Write the audit entry inside the same transaction as the change.
 5. Add a test named for the requirement code, plus a negative case for a user
@@ -445,7 +480,7 @@ a company's intake channel, under their own scope `integration.request.intake`,
 which cannot reach an `X-Acting-User` route). The LINE webhook
 `request/intake/line/:companyCode` is the one `@Public()` business route on
 this service: LINE cannot carry our key, so LINE's signature over the raw body
-is checked instead (docs/customer-intake.md). There is nobody at the other
+is checked instead (docs/features/customer-intake.md). There is nobody at the other
 end of those — a customer's web form, a workflow engine, another module. Adding
 a fifth is a decision to state out loud here, not a default and not a paragraph
 in the controller.
@@ -527,7 +562,7 @@ another company's id answers 404, a finished one 409. The leads it finds arrive
 through `crm/leads/intake` with `intake_data.agent_record_id`, not through this route.
 Closing a `lead.write_proposal` record makes CTD fetch its `proposal_url` — only from the
 connection's own host, after commit — into a `kind=proposal` Lead file (9 Nov 2026,
-`docs/lead-proposal.md`).
+`docs/features/lead-proposal.md`).
 An eleventh is again a decision to state here.
 
 **The eleventh: `crm/ai` sales — `leads/:id/emails`, `emails/:id`,
@@ -554,7 +589,7 @@ for the product, the quantity and the answers to that product's own questions
 asks for what is missing in the same thread — to whoever wrote that message, never an address the
 caller names. A product with no bundle or no standard price is not quoted and not asked about: the
 Lead's owner is told to go to Pricing or Pre-Sales.
-`docs/sales-email-flow.md`. A twelfth is again a decision to state here.
+`docs/features/sales-email-flow.md`. A twelfth is again a decision to state here.
 
 **The twelfth: every GET in the company's name (12 Nov 2026, user decision).** A key
 bound to a company, whose integration has `app` mode on (or has no integration), may call
@@ -668,7 +703,7 @@ methods with Prisma writes, audit rows, timeline events and unit tests.
 `grep -rn NotImplementedException services/ libs/` returns nothing;
 `services/core-service/src/common/not-implemented.ts` is declared and imported
 nowhere. The lifecycle and what is genuinely still absent are in
-[`docs/crm-flow.md`](./docs/crm-flow.md).
+[`docs/features/crm-flow.md`](./docs/features/crm-flow.md).
 
 The domain rules most at risk of drifting are written and unit-tested:
 

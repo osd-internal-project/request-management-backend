@@ -71,7 +71,9 @@ function serviceWith(options: {
       findFirst: jest.fn(() =>
         Promise.resolve(options.accepted ? { id: 'event-1' } : null),
       ),
-      create: jest.fn(() => Promise.resolve({})),
+      create: jest.fn((_args: { data: Record<string, unknown> }) =>
+        Promise.resolve({}),
+      ),
     },
     approvalCase: { update: jest.fn(() => Promise.resolve({})) },
   };
@@ -83,6 +85,8 @@ function serviceWith(options: {
       steps: [{ stepNo: 1 }],
     }),
   );
+
+  const slaStop = jest.fn(() => Promise.resolve());
 
   const service = new RequestsService(
     {
@@ -105,7 +109,7 @@ function serviceWith(options: {
       openCase,
     } as never,
     {
-      stop: jest.fn(() => Promise.resolve()),
+      stop: slaStop,
       pause: jest.fn(() => Promise.resolve()),
     } as never,
     {} as never,
@@ -117,7 +121,10 @@ function serviceWith(options: {
     {} as never, // flows
   );
 
-  return { service, updates, openCase };
+  const events = () =>
+    prisma.requestEvent.create.mock.calls.map(([args]) => args.data);
+
+  return { service, updates, openCase, events, slaStop };
 }
 
 describe('completing a request decides whether the result is checked', () => {
@@ -147,10 +154,10 @@ describe('completing a request decides whether the result is checked', () => {
     expect(updates.map((update) => update.status)).toEqual(['closed']);
   });
 
-  it('refuses to close a completed result still owed an approval', async () => {
-    expect.assertions(2);
+  it('refuses to close a completed result whose approval case never opened, and says so', async () => {
+    expect.assertions(4);
 
-    const { service, updates } = serviceWith({
+    const { service, updates, events } = serviceWith({
       hasMatrix: true,
       accepted: false,
       request: inProgressRequest({ status: 'completed' }),
@@ -160,8 +167,78 @@ describe('completing a request decides whether the result is checked', () => {
       await service.close('req-1', principal(REQUESTER));
     } catch (error) {
       expect((error as AppError).code).toBe('REQ_STATE_INVALID');
+      expect((error as AppError).message).toBe(
+        'ประเภทนี้ต้องตรวจผลงานตามตารางอนุมัติ แต่ยังไม่มีเคสตรวจของคำขอนี้ จึงปิดไม่ได้ — แจ้งผู้ดูแลระบบ',
+      );
     }
     expect(updates).toHaveLength(0);
+    expect(events()).toHaveLength(0);
+  });
+
+  /**
+   * REQ-OSD-EN-02-26100001 (14 Dec 2026): `20-requests.sql` imported 544
+   * completed requests with no `request.accepted`, on types with no matrix,
+   * and every one answered "ยังรอการอนุมัติผลงาน" — an approval nobody owed.
+   */
+  it('closes a completed request on a type with no matrix even when nothing accepted it yet', async () => {
+    const { service, updates, events, slaStop } = serviceWith({
+      hasMatrix: false,
+      accepted: false,
+      request: inProgressRequest({ status: 'completed' }),
+    });
+
+    const result = await service.close('req-1', principal(REQUESTER));
+
+    expect(result).toMatchObject({ status: 'closed' });
+    expect(updates.map((update) => update.status)).toEqual(['closed']);
+    expect(events().map((event) => [event.type, event.data])).toEqual([
+      ['request.accepted', { reason: 'no_approval_matrix', accepted_at: 'close' }],
+      ['request.closed', undefined],
+    ]);
+    expect(slaStop).toHaveBeenCalledWith(expect.anything(), 'req-1', 'met');
+  });
+
+  it('does not accept twice when the result was already accepted', async () => {
+    const { service, events } = serviceWith({
+      hasMatrix: false,
+      accepted: true,
+      request: inProgressRequest({ status: 'completed' }),
+    });
+
+    await service.close('req-1', principal(REQUESTER));
+
+    expect(events().map((event) => event.type)).toEqual(['request.closed']);
+  });
+
+  it('refuses anyone but the requester', async () => {
+    expect.assertions(2);
+
+    const { service, updates } = serviceWith({
+      hasMatrix: false,
+      request: inProgressRequest({ status: 'completed' }),
+    });
+
+    try {
+      await service.close('req-1', principal(WORKER));
+    } catch (error) {
+      expect((error as AppError).code).toBe('FORBIDDEN');
+    }
+    expect(updates).toHaveLength(0);
+  });
+
+  it('answers not found for a request outside the caller\'s reach', async () => {
+    expect.assertions(1);
+
+    const { service } = serviceWith({
+      hasMatrix: false,
+      request: inProgressRequest({ status: 'completed', companyId: 'company-other' }),
+    });
+
+    try {
+      await service.close('req-1', principal(REQUESTER));
+    } catch (error) {
+      expect((error as AppError).code).toBe('NOT_FOUND');
+    }
   });
 
   it('opens a case and waits for the check when the type has one', async () => {

@@ -42,7 +42,7 @@ export class ActivityPhotosController {
     summary: 'แนบรูปกับกิจกรรม (JPEG/PNG/WebP/HEIC ≤ 15 MB, ≤ 10 รูป)',
   })
   @Post(':id/activities/:activityId/photos')
-  @Permissions('crm.sales.manage')
+  @Permissions('crm.deal.manage')
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {
@@ -68,7 +68,7 @@ export class ActivityPhotosController {
 
   @ApiOperation({ summary: 'ไฟล์รูปของกิจกรรม' })
   @Get(':id/activities/:activityId/photos/:photoId')
-  @Permissions('crm.sales.read')
+  @Permissions('crm.deal.read')
   async download(
     @Param('id') id: string,
     @Param('activityId') activityId: string,
@@ -90,7 +90,7 @@ export class ActivityPhotosController {
 
   @ApiOperation({ summary: 'ลบรูป (เฉพาะคนที่แนบ)' })
   @Delete(':id/activities/:activityId/photos/:photoId')
-  @Permissions('crm.sales.manage')
+  @Permissions('crm.deal.manage')
   @HttpCode(HttpStatus.NO_CONTENT)
   async remove(
     @Param('id') id: string,

@@ -29,7 +29,7 @@ import {
   matchesEvent,
   nextAttemptDelayMs,
   startOf,
-  TRIGGER_EVENT_KEYS,
+  EVENT_STARTED_KEYS,
 } from './workflow-trigger-rules';
 
 const BATCH = 20;
@@ -66,7 +66,8 @@ export class WorkflowTriggerDispatchService
   ) {}
 
   onModuleInit(): void {
-    for (const name of TRIGGER_EVENT_KEYS) {
+    // `approval.line` is started by an approval level (LineApprovalDispatchService), not an event
+    for (const name of EVENT_STARTED_KEYS) {
       this.events.on(name as DomainEvent['name'], (event) =>
         this.enqueue(event)
           .then(() => undefined)

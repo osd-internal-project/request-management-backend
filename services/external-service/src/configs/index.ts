@@ -1,4 +1,4 @@
-import { keyringFromEnv } from '@request-management/share';
+import { keyringFromEnv, s3OptionsFromEnv, storageEndpointSet } from '@request-management/share';
 import { parseCompanyDbs } from '@request-management/core-service';
 
 export default () => ({
@@ -15,7 +15,7 @@ export default () => ({
 
   /**
    * ที่ที่ขอเลขรัน — service นี้รัน `RequestsModule` ของ core ในโปรเซสตัวเอง
-   * จึงเรียก `RunNumberClient` ด้วย (docs/run-number.md).
+   * จึงเรียก `RunNumberClient` ด้วย (docs/architecture/run-number.md).
    */
   runNumberServiceUrl:
     process.env.RUN_NUMBER_SERVICE_URL ?? 'http://localhost:3004/api/v1',
@@ -65,17 +65,10 @@ export default () => ({
    * download answers `STORAGE_UNAVAILABLE` (`documents/document-storage.ts`).
    */
   storage:
-    process.env.MINIO_ENDPOINT || process.env.STORAGE_MODE === 'memory'
+    storageEndpointSet() || process.env.STORAGE_MODE === 'memory'
       ? {
-          mode: process.env.STORAGE_MODE ?? 'minio',
-          minio: {
-            endPoint: process.env.MINIO_ENDPOINT ?? '',
-            port: Number(process.env.MINIO_PORT ?? 9000),
-            useSSL: process.env.MINIO_USE_SSL === 'true',
-            accessKey: process.env.MINIO_ACCESSKEY ?? '',
-            secretKey: process.env.MINIO_SECRETKEY ?? '',
-            bucket: process.env.MINIO_BUCKET ?? '',
-          },
+          mode: process.env.STORAGE_MODE ?? 's3',
+          s3: s3OptionsFromEnv(),
         }
       : undefined,
 
@@ -218,6 +211,19 @@ export default () => ({
     pollIntervalMs: 0,
     /** ตอนเริ่ม ย้อนดู inbox กี่ชั่วโมง. */
     pollLookbackHours: Number(process.env.MAIL_POLL_LOOKBACK_HOURS ?? 24),
+  },
+  notifications: {
+    /** Same values as core-service: this process raises notifications too. */
+    smtp: {
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT ?? 587),
+      secure: process.env.SMTP_SECURE === 'true',
+      user: process.env.SMTP_USER,
+      pass: process.env.SMTP_PASS,
+      from: process.env.SMTP_FROM,
+      tlsServername: process.env.SMTP_TLS_SERVERNAME,
+      helo: process.env.SMTP_HELO,
+    },
   },
   teams: {
     mode: process.env.TEAMS_MODE ?? 'off',

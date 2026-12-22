@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import {
   AppError,
   PrismaTransactionService,
+  RUN_NUMBER_FALLBACK,
   formatRunNumber,
   periodKeyOf,
   unresolvedTokens,
@@ -15,67 +16,6 @@ import {
   RunNumberSettingRepository,
 } from './run-number.repository';
 
-/**
- * รูปแบบสำรองเมื่อบริษัทยังไม่มีแถวของชนิดเอกสารนั้น.
- * ถ้าถูกใช้จริง แปลว่ามีบริษัทที่ migration seed ตกหล่น.
- */
-const FALLBACK: Readonly<Record<RunNumberDocType, RunNumberFormat>> = {
-  REQUEST: {
-    pattern: 'REQ-{COMPANY_PREFIX}-{TYPE}-{YYMM}{SEQ}',
-    seqPadding: 4,
-    startNumber: 1,
-    resetPeriod: 'monthly',
-  },
-  CUSTOMER: {
-    pattern: 'CUS-{COMPANY_PREFIX}-{SEQ}',
-    seqPadding: 6,
-    startNumber: 1,
-    resetPeriod: 'none',
-  },
-  OPPORTUNITY: {
-    pattern: 'OPP-{COMPANY_PREFIX}-{SEQ}',
-    seqPadding: 6,
-    startNumber: 1,
-    resetPeriod: 'none',
-  },
-  SALE_ORDER: {
-    pattern: 'SO-{COMPANY_PREFIX}-{SEQ}',
-    seqPadding: 6,
-    startNumber: 1,
-    resetPeriod: 'none',
-  },
-  QUOTATION: {
-    pattern: 'QT-{COMPANY_PREFIX}-{SEQ}',
-    seqPadding: 6,
-    startNumber: 1,
-    resetPeriod: 'none',
-  },
-  PROJECT: {
-    pattern: 'PRJ-{COMPANY_PREFIX}-{SEQ}',
-    seqPadding: 6,
-    startNumber: 1,
-    resetPeriod: 'none',
-  },
-  ADVANCE: {
-    pattern: 'ADV-{COMPANY_PREFIX}-{YYYY}-{SEQ}',
-    seqPadding: 5,
-    startNumber: 1,
-    resetPeriod: 'yearly',
-  },
-  PETTY_CASH: {
-    pattern: 'PC-{COMPANY_PREFIX}-{YYYY}-{SEQ}',
-    seqPadding: 5,
-    startNumber: 1,
-    resetPeriod: 'yearly',
-  },
-  PETTY_REPLENISH: {
-    pattern: 'PCR-{COMPANY_PREFIX}-{YYYY}-{SEQ}',
-    seqPadding: 5,
-    startNumber: 1,
-    resetPeriod: 'yearly',
-  },
-};
-
 export interface IssueResult {
   readonly number: string;
   readonly seq: number;
@@ -85,7 +25,7 @@ export interface IssueResult {
 
 /**
  * REQ-02 / CM-02 — ออกเลขรัน และเป็นที่เดียวที่ `run_number_counters` ถูกบวก.
- * ลำดับบวกด้วย statement เดียวเพื่อกันเลขซ้ำ (NFR-03) — docs/run-number.md.
+ * ลำดับบวกด้วย statement เดียวเพื่อกันเลขซ้ำ (NFR-03) — docs/architecture/run-number.md.
  */
 @Injectable()
 export class RunNumberService {
@@ -172,7 +112,7 @@ export class RunNumberService {
     const exact = rows.find((row) => row.scopeKey === scopeKey);
     const fallback = rows.find((row) => row.scopeKey === '*');
 
-    return exact ?? fallback ?? FALLBACK[docType];
+    return exact ?? fallback ?? RUN_NUMBER_FALLBACK[docType];
   }
 
   /**

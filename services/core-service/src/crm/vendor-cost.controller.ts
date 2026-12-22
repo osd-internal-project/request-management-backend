@@ -30,6 +30,7 @@ import {
 } from 'class-validator';
 import {
   CurrentPrincipal,
+  AnyPermission,
   Permissions,
   SensitiveResource,
 } from '@request-management/share';
@@ -144,7 +145,7 @@ export class VendorCostController {
     summary: 'CD-206 ต้นทุนที่สินค้าแต่ละตัวใช้ตอนนี้ (ล่าสุด สกุลเงินตรง)',
   })
   @Get('lookup')
-  @Permissions('crm.sales.read')
+  @AnyPermission('crm.sales.read', 'crm.quotation.read')
   lookup(
     @Query() query: LookupVendorCostsQueryDto,
     @CurrentPrincipal() principal: Principal,

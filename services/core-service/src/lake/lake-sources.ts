@@ -108,6 +108,7 @@ export const LAKE_SOURCES: readonly LakeSource[] = [
       'contactName',
       'contactPosition',
       'phone',
+      'mobile',
       'email',
       'taxId',
       'addressLine',
@@ -227,6 +228,7 @@ export const LAKE_SOURCES: readonly LakeSource[] = [
     watermark: 't."updatedAt"',
     exclude: [
       'keycloakId',
+      'iamUserId',
       'email',
       'username',
       'firstName',

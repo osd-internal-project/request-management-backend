@@ -149,6 +149,22 @@ enum SlaCoverage {
   H8X5
 }
 
+/// When a request's work clock starts counting (14 ธ.ค. 2569): at submit, or at
+/// the first receive/assign (PO D1, 25 ก.ย. 2569 — the default). A case type
+/// (severity targets) always runs from submit.
+enum SlaStart {
+  SUBMIT
+  RECEIVE
+}
+
+/// What happens to a request sent to a team with no receiver named (17 ธ.ค. 2569).
+/// POOL waits in the team's queue until a member takes it or a head transfers it;
+/// AUTO hands it to the member holding the least open work (the 17 พ.ย. rule).
+enum ReceiveMode {
+  POOL
+  AUTO
+}
+
 /// CD-67 — ระดับความรุนแรงของเคส/ข้อร้องเรียน. กำหนดเวลาตอบกลับและแก้ไขของแต่ละ
 /// ระดับตั้งต่อประเภทคำขอใน `SlaConfig.severityTargets` — ประเภทที่ตั้งไว้ = ประเภทเคส
 /// (ต้องเลือกระดับตอนยื่น).
@@ -422,6 +438,7 @@ model Company {
   notificationPreferences NotificationPreference[]
   notificationTemplates   NotificationTemplate[]
   notificationRules       NotificationRule[]
+  notificationEmailSettings NotificationEmailSetting[]
   intakeChannels          RequestIntakeChannel[]
   targetAccounts          TargetAccount[]
   customers               Customer[]
@@ -456,6 +473,8 @@ model Company {
 model User {
   id          String     @id @default(uuid())
   keycloakId  String     @unique
+  /// Member id (`sub`) ใน Platform IAM — ผูกด้วยอีเมลตอน login ครั้งแรก (AUTH_PROVIDER=iam)
+  iamUserId   String?    @unique
   username    String     @unique
   email       String?    @unique
   displayName String
@@ -568,6 +587,7 @@ model User {
   ownedCustomers          Customer[]               @relation("CustomerAccountOwner")
   careConversations       CareConversation[]       @relation("CareAgent")
   lineAccounts            UserLineAccount[]
+  avatar                  UserAvatar?
 
   @@index([orgUnitId])
   @@index([supervisorUserId])
@@ -967,8 +987,14 @@ model RequestType {
   id                String  @id @default(uuid())
   code              String  @unique
   name              String
+  /// What this type is for, in the admin's words: shown where a requester picks
+  /// the type and behind the info button on a request. Plain text, null = none.
+  description       String?
   receiverOrgUnitId String?
   receiverUserId    String?
+  /// A request sent to the team alone: queue it (POOL) or pick a member (AUTO).
+  /// Existing types were migrated as AUTO so their behaviour did not change.
+  receiveMode       ReceiveMode @default(POOL)
 
   /// JSON Schema for the form the **requester** fills in.
   formSchema         Json
@@ -992,6 +1018,9 @@ model RequestType {
 
   slaHours    Int?
   slaCoverage SlaCoverage @default(H24X7)
+  slaStartsAt SlaStart    @default(RECEIVE)
+  /// Hours before `dueAt` the holder is nudged (wall clock). null = 4.
+  slaWarnHours Int?
 
   /// Whether ยื่นคำขอ demands `refId` — §16 marks it required, but only on the
   /// DSC mockup, and most types have no opportunity to point at. Per type rather than
@@ -1195,6 +1224,8 @@ model Request {
   approvalCases ApprovalCase[]
   /// P3 — the disbursement this request opened, so its visibility follows the request
   disbursement  Disbursement?         @relation("DisbursementRequest")
+  /// CD-297 — the Pre-Sales facts of a "ขอ Solution" request, kept as columns.
+  presales      PresalesRequest?
   slaClock      SlaClock?
   flowVersion   RequestFlowVersion?   @relation(fields: [flowVersionId], references: [id])
   stepRuns      RequestStepRun[]
@@ -1450,7 +1481,7 @@ model DocNumberCounter {
 /// §03: เจ้าของตารางนี้คือ `run-number-service` — service อื่นออกเลขผ่าน
 /// `POST internal/run-numbers/issue` ห้าม query ตรง. `doc_number_configs` และ
 /// `crm_company_configs.codePrefix/codePadding` คือที่เก่าของข้อมูลนี้ ยังไม่ถูกลบ
-/// (ดู docs/run-number.md).
+/// (ดู docs/architecture/run-number.md).
 model RunNumberSetting {
   id        String @id @default(uuid())
   companyId String
@@ -1644,6 +1675,10 @@ model ApprovalStep {
   escalationLevel Int     @default(0)
   /// Why a `skipped` step was never asked: `condition` or `same_approver`.
   skipReason      String?
+  /// 18 ธ.ค. 2569 — copied from the level's `line.workflowTriggerId` at open: the
+  /// `approval.line` workflow trigger that sends this step's candidates a LINE card.
+  /// Null = no LINE for this step. Not a relation: a retired trigger must not block the case.
+  lineWorkflowTriggerId String?
 
   votes ApprovalVote[]
 
@@ -1773,6 +1808,10 @@ model HolidayCalendar {
   /// Minutes from midnight, e.g. 510 = 08:30.
   workdayStartMinute Int   @default(510)
   workdayEndMinute   Int   @default(1050)
+  /// พักเที่ยงในช่วงทำงาน (นาทีจากเที่ยงคืน เช่น 720–780 = 12:00–13:00); NULL = ไม่มีพัก.
+  /// OSD 14 ธ.ค. 2569: 08:30–17:30 หักพัก = 8 ชม./วัน ตรงกับ SLA ที่ตั้งเป็นวัน × 8.
+  breakStartMinute   Int?
+  breakEndMinute     Int?
   /// ISO weekday numbers that are working days (1 = Monday).
   workingWeekdays    Int[] @default([1, 2, 3, 4, 5])
   /// ["2026-01-01", …]
@@ -1834,6 +1873,9 @@ model NotificationPreference {
   emailEnabled Boolean @default(true)
   /// CD-51 — Teams master switch (the channel exists only when TEAMS_MODE is set).
   teamsEnabled Boolean @default(true)
+  /// 18 ธ.ค. 2569 — take approval cards in LINE (needs a linked LINE in this company).
+  /// On by default: a person with no row counts as on.
+  lineApprovalEnabled Boolean @default(true)
 
   /// CD-52 — per category `{ approval: { email: true, frequency: "daily" }, … }`;
   /// a category not listed is email on, immediate.
@@ -1871,6 +1913,24 @@ model NotificationTemplate {
 
   @@unique([companyId, eventType])
   @@map("notification_templates")
+}
+
+/// The admin's email switch for one notification event, per company. No row =
+/// off: that event's email is not sent (the bell and Teams are unaffected).
+model NotificationEmailSetting {
+  id        String  @id @default(uuid())
+  companyId String
+  eventType String
+  enabled   Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  updatedBy String?
+
+  company Company @relation(fields: [companyId], references: [id])
+
+  @@unique([companyId, eventType])
+  @@map("notification_email_settings")
 }
 
 /// CD-53 — a company's setting for one reminder rule (contract renewal, overdue
@@ -1990,7 +2050,7 @@ model BiDashboard {
   active              Boolean @default(true)
   /// CD-92 — sign the embed with the viewer's company as a locked `company`
   /// parameter, so a dashboard over the Data Mart shows only that company's
-  /// rows. The dashboard must declare the parameter (see docs/metabase.md);
+  /// rows. The dashboard must declare the parameter (see docs/features/metabase.md);
   /// one that does not would reject the token, hence off by default.
   lockCompany         Boolean @default(false)
 
@@ -2676,6 +2736,15 @@ model CrmCompanyConfig {
   /// เกินสองเท่า = แดง). 0 = ไม่ใช้สัญญาณนี้.
   healthNoContactDays Int @default(60)
 
+  /// ตัวเลือก "แหล่งที่มา" ของ Lead `[{code, label, active}]` — แก้จากหน้าตั้งค่า CRM.
+  /// `[]` = ยังไม่เคยตั้ง → ใช้ชุดตั้งต้น (`DEFAULT_LEAD_SOURCES`).
+  leadSources Json @default("[]")
+
+  /// ตัวเลือก Product Group / Sub Product ของ Lead
+  /// `[{name, active, solution, subProducts: [{name, active}]}]` — แก้จากหน้า
+  /// ตั้งค่า Product Group. `[]` = ชุดตั้งต้น (`DEFAULT_LEAD_PRODUCT_GROUPS`).
+  leadProductGroups Json @default("[]")
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   updatedBy String?
@@ -2836,11 +2905,20 @@ model Lead {
   id        String @id @default(uuid())
   companyId String
 
+  /// รหัส Lead ที่คนอ่านได้ (3 ธ.ค. 2569) — `LEAD-{docPrefix}-xxxxxx` จาก
+  /// run-number-service เหมือน OPP/SO/QT. NULL ได้เฉพาะแถวที่ migration เติมไม่ถึง.
+  leadCode String? @unique
+
   name        String
   contactName String?
   phone       String?
+  /// มือถือของผู้ติดต่อหลัก — แยกจาก `phone` (เบอร์สำนักงาน).
+  mobile      String?
   email       String?
   note        String?
+
+  /// ผู้ติดต่อหลักเป็นผู้มีอำนาจตัดสินใจ — คู่กับ `lead_contacts.isDecisionMaker`.
+  contactIsDecisionMaker Boolean @default(false)
 
   /// ตำแหน่ง/ฝ่ายของผู้ติดต่อ (หน้ารายละเอียด Lead, 10 ก.ย. 2569).
   contactPosition String?
@@ -2866,6 +2944,9 @@ model Lead {
   /// แหล่งที่มา — free code วันนี้ (LINE OA, เว็บไซต์, งานอีเวนต์, AI SMART
   /// จะเข้ามาเป็นค่าหนึ่งในระยะ 2).
   sourceCode String?
+
+  /// รายละเอียดของแหล่งที่มา เช่น ประเภท Event เมื่อแหล่งที่มาเป็นงานอีเวนต์ — free text.
+  sourceDetail String?
 
   /// CD-71 — แคมเปญการตลาดที่ Lead นี้มาจาก (ถ้ามี) — วัดผลแคมเปญได้ถึงยอดขาย.
   campaignId String?
@@ -2897,6 +2978,8 @@ model Lead {
 
   /// โอกาสการขายที่เกิดจากการแปลง — ข้อมูลไหลต่อ ไม่พิมพ์ซ้ำ.
   convertedOpportunityId String? @unique
+  /// เวลาที่แปลงเป็นโอกาสการขาย — เขียนพร้อม `convertedOpportunityId`.
+  convertedAt            DateTime?
 
   /// instance ของ workflow `lwf-0001` บน OSD Workflow ที่กำลังเดิน Lead ใบนี้
   /// (PO 10 ก.ย. 2569: "Workflow owns Process, Core owns Data").
@@ -3031,7 +3114,11 @@ model LeadContact {
   name     String
   position String?
   phone    String?
+  mobile   String?
   email    String?
+
+  /// ผู้มีอำนาจตัดสินใจ — ติ๊กได้หลายคนต่อ Lead.
+  isDecisionMaker Boolean @default(false)
 
   active Boolean @default(true)
 
@@ -4867,7 +4954,7 @@ model CustomerTouchpoint {
 /// CD-66 — one company's setting for one intake channel: whether it is open,
 /// which staff user stands as the requester, which request types a customer
 /// may raise through it, and (web form) the public link and wording.
-/// Connector secrets (LINE) are not stored here — see docs/customer-intake.md.
+/// Connector secrets (LINE) are not stored here — see docs/features/customer-intake.md.
 model RequestIntakeChannel {
   id              String        @id @default(uuid())
   companyId       String
@@ -8813,7 +8900,7 @@ model ProjectDeliveryDocument {
 }
 
 /// การเบิก — which request type raises which kind of disbursement, per company
-/// (config over code). docs/disbursement.md
+/// (config over code). docs/features/disbursement.md
 model DisbursementSettings {
   id                String   @id @default(uuid())
   companyId         String   @unique
@@ -8853,7 +8940,7 @@ model CostCenter {
 }
 
 /// การเบิก — one per request (FI05 advance / FI06 petty cash), created once the request is approved.
-/// docs/disbursement.md
+/// docs/features/disbursement.md
 ///   kind: ADVANCE · PETTY_CASH
 ///   status: APPROVED · PARTIALLY_PAID · PAID · CLEARING · CLOSED · CANCELLED
 ///           (rows from the old flow may also hold PENDING_HEAD · RETURNED · PENDING_VERIFY · PENDING_EXEC · REJECTED)
@@ -9789,4 +9876,120 @@ model UserLineAccount {
   @@unique([userId, companyId])
   @@unique([companyId, lineUserId])
   @@map("user_line_accounts")
+}
+
+/// A person's profile picture. One per person, shared by every company they
+/// work in (unlike LINE, which is per company). A new upload replaces the
+/// stored object; removing deletes the row and the audit log keeps the event.
+model UserAvatar {
+  userId     String   @id
+  storageKey String
+  mimeType   String
+  sizeBytes  Int
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_avatars")
+}
+
+// ---------------------------------------------------------------------------
+// CD-297 Pre-Sales request (spec v1.0 §3.1) — a Platform Request of the
+// company's "ขอ Solution" type; what Pre-Sales filters and sorts on is copied
+// out of its form here.
+// ---------------------------------------------------------------------------
+
+/// ประเภทโครงการ — the list the request form picks from
+/// (`x-options-source: presales_project_types`). Never deleted, only closed.
+model PresalesProjectType {
+  id        String   @id @default(uuid())
+  companyId String
+  code      String
+  name      String
+  sortOrder Int      @default(0)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  createdBy String
+  updatedAt DateTime @updatedAt
+  updatedBy String?
+
+  @@unique([companyId, code])
+  @@index([companyId, active])
+  @@map("presales_project_types")
+}
+
+/// One per submitted "ขอ Solution" request, rewritten at every (re)submit from
+/// the form fields tagged `x-bind: presales.*`. The request stays the record;
+/// this is its index — the Inbox and reports read it, nobody edits it.
+///   priority: LOW · MEDIUM · HIGH · URGENT
+model PresalesRequest {
+  id                String    @id @default(uuid())
+  companyId         String
+  requestId         String    @unique
+  /// The deal the request names (`refId` of an `opportunity` reference).
+  opportunityCode   String?
+  title             String
+  projectTypeCode   String?
+  /// As picked, so a renamed or closed type still reads.
+  projectTypeName   String?
+  priority          String?
+  /// THB, before VAT; null = the customer has not said.
+  customerBudget    Decimal?  @db.Decimal(18, 2)
+  expectedCloseDate DateTime? @db.Date
+  /// When Sales needs the Solution by.
+  requiredDate      DateTime? @db.Date
+  /// CD-298 — the gate OSD Workflow last put the request at, while it is open:
+  ///   ASSIGNED · IN_PROGRESS · TECHNICAL_REVIEW · APPROVAL · APPROVED · REVISION
+  /// The workflow decides; core records (as with a Lead's stage). Null follows
+  /// the request's own status.
+  gate              String?
+  /// CD-298 — where the engineer says the work is, inside IN_PROGRESS:
+  ///   ANALYSIS · WAITING_INFO · SURVEY · DESIGNING · PRODUCT_MAPPING · BOM_DRAFT
+  workPhase         String?
+  /// The OSD Workflow instance that last set the gate.
+  workflowInstanceId String?
+  /// A gate button pressed in CTD that the workflow has not answered yet
+  /// (`PRESALES_ACTIONS`); cleared when a gate is recorded.
+  pendingAction      String?
+  pendingActionAt    DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  request Request                      @relation(fields: [requestId], references: [id])
+  events  PresalesRequestStatusEvent[]
+
+  @@index([companyId, opportunityCode])
+  @@index([companyId, projectTypeCode])
+  @@index([companyId, requiredDate])
+  @@map("presales_requests")
+}
+
+/// CD-298 — every change of gate or work phase, written in the transaction
+/// that makes it. Append-only.
+///   kind: gate · phase · action (a gate button pressed in CTD)
+///   source: workflow · user
+model PresalesRequestStatusEvent {
+  id                 String   @id @default(uuid())
+  companyId          String
+  presalesRequestId  String
+  kind               String
+  fromValue          String?
+  toValue            String
+  note               String?
+  source             String
+  /// The CTD user (a phase change) or the service account (a gate).
+  actorUserId        String?
+  /// Who completed the task in OSD Workflow — recorded, never authenticated.
+  actorLabel         String?
+  workflowInstanceId String?
+  /// The workflow's own id for the step, so a retried call writes one row.
+  eventId            String?
+  createdAt          DateTime @default(now())
+
+  presalesRequest PresalesRequest @relation(fields: [presalesRequestId], references: [id])
+
+  @@unique([companyId, eventId])
+  @@index([presalesRequestId, createdAt])
+  @@map("presales_request_status_events")
 }

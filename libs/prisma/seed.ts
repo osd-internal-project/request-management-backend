@@ -25,6 +25,8 @@ import {
   permissionType,
 } from '../share/src/policy/permissions';
 import { adminPermissions } from '../share/src/policy/admin-role';
+import { withSplitGrants } from '../share/src/policy/permission-split';
+import { withCustomerTabGrants } from '../share/src/policy/customer-tabs';
 import { ensureSystemAdminRole, SYSTEM_ADMIN_ROLE_CODE } from './system-role';
 
 const prisma = new PrismaClient();
@@ -76,8 +78,27 @@ const SEED_ROLES: {
       'request.hold',
       'approval.decide',
       'notification.read',
-      // CM-01: ทะเบียนลูกค้าเปิดให้พนักงานสร้าง–แก้ตามสิทธิ์ — scope narrows
-      // what they *see* (own book + own drafts), not whether the menu exists.
+      // เมนูที่เคยเปิดทุกคนในโค้ด (2 ธ.ค. 2569) — admin ถอดจากพนักงานได้บนหน้าบทบาท
+      'hr.self.read',
+      'hr.team.read',
+      'pm.workspace.read',
+      'kb.article.read',
+      'crm.brand.read',
+      'crm.handover.read',
+      'disbursement.list.read',
+    ],
+  },
+  {
+    /*
+      CRM ที่เคยอยู่ใน "พนักงาน" (ย้ายออก 30 พ.ย. 2569, migration
+      20261130120000_permission_split_by_screen) — แผนกที่ต้องเห็นเฉพาะบางหน้า เช่น BCD
+      ถอนบทบาทนี้แล้วถือบทบาทของตัวเองแทน. CM-01: scope narrows what they *see*
+      (own book + own drafts), not whether the menu exists.
+    */
+    code: 'crm_general',
+    name: 'CRM ทั่วไป',
+    description: 'สิทธิ์ CRM ที่เคยอยู่ในบทบาทพนักงาน',
+    permissions: [
       'crm.customer.read',
       'crm.customer.manage',
       'crm.sales.read',
@@ -95,6 +116,8 @@ const SEED_ROLES: {
       'request.read',
       'request.cancel.own',
       'request.return',
+      // 17 ธ.ค. 2569 — a head hands the team's requests to a member.
+      'request.transfer',
       'approval.decide',
       'approval.delegate',
       'notification.read',
@@ -117,6 +140,7 @@ const SEED_ROLES: {
       'request.read',
       'request.cancel.any',
       'request.return',
+      'request.transfer',
       'request.sensitive.read',
       'approval.decide',
       'approval.delegate',
@@ -274,9 +298,9 @@ const SEED_ROLES: {
     ],
   },
   {
-    // §5.2 is explicit that admins configure the system but hold no approval
-    // authority — they cannot approve on anyone's behalf. §5.4 turns that into
-    // an enforced guardrail: see `assertSeparationOfDuties`.
+    // §5.2: admins configure the system but hold no approval authority of
+    // their own. An admin who also works gets their work roles beside this one
+    // (§5.4's guardrail was dropped 14 Dec 2026 — user decision).
     code: 'admin',
     name: 'ผู้ดูแลระบบ',
     description: 'ทีมที่ดูแลการตั้งค่า — ไม่มีสิทธิ์อนุมัติแทนใคร',
@@ -416,7 +440,7 @@ const SEED_ROLES: {
   },
   {
     // Sales who work leads only (OSD (Lead), 3 พ.ย. 2569) — not `employee`,
-    // which also carries deals; see `docs/permission-taxonomy.md`.
+    // which also carries deals; see `docs/access/permission-taxonomy.md`.
     code: 'sales_lead',
     name: 'ฝ่ายขาย (Lead)',
     description: 'ดูแล Lead บริษัทเป้าหมาย และสั่งงาน AI agent ของ Lead',
@@ -450,7 +474,7 @@ const SEED_ROLES: {
       'pm.project.read',
       'delivery.read',
       'delivery.receivable.read',
-      // การเบิก (docs/disbursement.md) — accounting checks, pays and clears FI05/FI06; receiving the
+      // การเบิก (docs/features/disbursement.md) — accounting checks, pays and clears FI05/FI06; receiving the
       // request itself is `request.complete`, from `receiver`.
       'disbursement.verify',
       'disbursement.pay',
@@ -564,9 +588,12 @@ async function seedRoles(companyId: string) {
         visibilityLevel: role.visibilityLevel ?? null,
         permissions: {
           createMany: {
-            data: role.permissions.map((permissionCode) => ({
-              permissionCode,
-            })),
+            // Same tables as the split and customer-tab migrations, so a fresh seed and a migrated database agree.
+            data: withCustomerTabGrants(withSplitGrants(role.permissions)).map(
+              (permissionCode) => ({
+                permissionCode,
+              }),
+            ),
             skipDuplicates: true,
           },
         },
@@ -740,7 +767,7 @@ async function seedSensitiveFields() {
  * longer changes who approves the discount.
  *
  * No ceilings: the amount tiers were withdrawn on 31 Aug 2026 (declared
- * amendment, §8 of `docs/ctd-foundation-spec.md`) and wait on CD-26.
+ * amendment, §8 of `docs/spec/ctd-foundation-spec.md`) and wait on CD-26.
  *
  * An environment seeded earlier has the after-work ladder `request:DSC`;
  * it is retired with a new version (never edited), or DSC would be approved
@@ -990,7 +1017,36 @@ async function seedSolutionRequestType(companyId: string) {
       });
     }
   }
+  await seedPresalesProjectTypes(companyId);
   console.log('  solution request types: SOL, SOLA, DEMO, VQ');
+}
+
+/**
+ * CD-297 — the first project types (decided in CD-296). Only what is missing:
+ * a company's own names, order and closed rows are left alone.
+ */
+const DEFAULT_PROJECT_TYPES = [
+  { code: 'NETWORK', name: 'Network' },
+  { code: 'SECURITY', name: 'Security' },
+  { code: 'SERVER_STORAGE', name: 'Server & Storage' },
+  { code: 'CLOUD', name: 'Cloud & Virtualization' },
+  { code: 'VOICE', name: 'Contact Center / Voice' },
+  { code: 'SOFTWARE_SI', name: 'Software / System Integration' },
+  { code: 'MANAGED_SERVICE', name: 'Managed Service / MA' },
+  { code: 'OTHER', name: 'อื่น ๆ' },
+];
+
+async function seedPresalesProjectTypes(companyId: string) {
+  await prisma.presalesProjectType.createMany({
+    data: DEFAULT_PROJECT_TYPES.map((type, index) => ({
+      companyId,
+      code: type.code,
+      name: type.name,
+      sortOrder: (index + 1) * 10,
+      createdBy: 'seed',
+    })),
+    skipDuplicates: true,
+  });
 }
 
 /**
@@ -1664,6 +1720,10 @@ async function seedRequestTypes(
       formSchema: {
         type: 'object',
         required: [
+          'title',
+          'project_type',
+          'priority',
+          'required_date',
           'requirement',
           'scope',
           'site',
@@ -1672,6 +1732,51 @@ async function seedRequestTypes(
           'budget_range',
         ],
         properties: {
+          // CD-297 — what Pre-Sales lists and sorts by. The `x-bind` tags are
+          // how the module finds them (`presales-request-rules.ts`); an admin
+          // may rename or reword a field but not remove a tagged one.
+          title: {
+            type: 'string',
+            title: 'หัวข้อคำขอ',
+            maxLength: 200,
+            'x-bind': 'presales.title',
+            'x-order': 1,
+          },
+          project_type: {
+            type: 'string',
+            title: 'ประเภทโครงการ',
+            'x-options-source': 'presales_project_types',
+            'x-bind': 'presales.project_type',
+            'x-order': 2,
+          },
+          priority: {
+            type: 'string',
+            title: 'ความสำคัญ',
+            enum: ['ต่ำ', 'ปานกลาง', 'สูง', 'เร่งด่วน'],
+            'x-bind': 'presales.priority',
+            'x-order': 3,
+          },
+          required_date: {
+            type: 'string',
+            format: 'date',
+            title: 'วันที่ต้องการ Solution',
+            'x-bind': 'presales.required_date',
+            'x-order': 4,
+          },
+          expected_close_date: {
+            type: 'string',
+            format: 'date',
+            title: 'วันที่คาดว่าจะปิดการขาย',
+            'x-bind': 'presales.expected_close_date',
+            'x-order': 5,
+          },
+          customer_budget: {
+            type: 'number',
+            title: 'งบประมาณของลูกค้า (บาท ก่อน VAT) ถ้าทราบตัวเลข',
+            minimum: 0,
+            'x-bind': 'presales.customer_budget',
+            'x-order': 6,
+          },
           requirement: {
             type: 'string',
             title: 'ปัญหา / ความต้องการของลูกค้า',

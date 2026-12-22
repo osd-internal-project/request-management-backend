@@ -49,14 +49,14 @@ export class HandoversController {
       '`editable` = ดีลชนะแล้วและยังไม่ได้ส่ง (หรือถูกตีกลับ) · `items` = รายการตรวจปัจจุบันรวมคำตอบที่บันทึกไว้',
   })
   @Get('opportunities/:id/handover')
-  @Permissions('crm.sales.read')
+  @Permissions('crm.deal.read')
   forDeal(@Param('id') id: string, @CurrentPrincipal() principal: Principal) {
     return this.handovers.forDeal(id, principal);
   }
 
   @ApiOperation({ summary: 'บันทึกร่างงานส่งมอบ' })
   @Put('opportunities/:id/handover')
-  @Permissions('crm.sales.manage')
+  @Permissions('crm.deal.manage')
   save(
     @Param('id') id: string,
     @Body() dto: SaveHandoverDto,
@@ -69,7 +69,7 @@ export class HandoversController {
     summary: 'ส่งมอบงานให้ทีมถัดไป (รายการตรวจไม่ครบ = ส่งไม่ได้)',
   })
   @Post('opportunities/:id/handover/submit')
-  @Permissions('crm.sales.manage')
+  @Permissions('crm.deal.manage')
   submit(
     @Param('id') id: string,
     @Body() dto: SaveHandoverDto,

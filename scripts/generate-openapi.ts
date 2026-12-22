@@ -295,7 +295,7 @@ const MODULE_DOCS: Readonly<Record<string, ModuleDoc>> = {
       'จึงไม่มี `/mcp/request-types` และไม่มี URL ต่อ tool\n\n' +
       'รายการ tool จริงอยู่ที่ `docs/openapi/external-tools.json` ' +
       'ซึ่ง `tools/list` อ่านจากไฟล์นั้นตรง ๆ ' +
-      'วิธีเรียกและวิธีตั้งค่าใน LibreChat อยู่ใน `docs/EXTERNAL_API.md` §4.4\n\n' +
+      'วิธีเรียกและวิธีตั้งค่าใน LibreChat อยู่ใน `docs/api/EXTERNAL_API.md` §4.4\n\n' +
       'แยกไฟล์ออกมาเพราะเหตุนี้: ปล่อยให้ปนอยู่กับ path ที่ยิงแบบ REST ได้ ' +
       'ทำให้ integrator เข้าใจว่ายิงแบบเดียวกันได้',
     tags: [
@@ -425,7 +425,7 @@ function writeExternalDocuments(document: OpenAPIObject, prefix: string): void {
 const VERBS = ['get', 'post', 'put', 'patch', 'delete'] as const;
 
 /**
- * `docs/EXTERNAL_API_INDEX.md` — every external route on one page, with both
+ * `docs/api/EXTERNAL_API_INDEX.md` — every external route on one page, with both
  * gates, for the integration guide to point at (6 Oct 2026).
  *
  * Generated here, never typed: `EXTERNAL_API.md` forbids a hand-kept copy of
@@ -473,8 +473,8 @@ function writeEndpointIndex(
     lines.push('');
   }
 
-  writeFileSync('docs/EXTERNAL_API_INDEX.md', lines.join('\n'));
-  console.log('external index → docs/EXTERNAL_API_INDEX.md');
+  writeFileSync('docs/api/EXTERNAL_API_INDEX.md', lines.join('\n'));
+  console.log('external index → docs/api/EXTERNAL_API_INDEX.md');
 }
 
 async function generate(

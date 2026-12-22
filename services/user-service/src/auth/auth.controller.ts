@@ -23,9 +23,13 @@ import { AuditEvent } from '../audit/audit-events';
 import { PrincipalService } from '../principal/principal.service';
 import { AuthService } from './auth.service';
 import { CallbackDto } from './dto/callback.dto';
+import { LogoutDto } from './dto/logout.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { SwitchCompanyDto } from './dto/switch-company.dto';
+import { IamAuthService } from './iam-auth.service';
+import { decodeJwtPayload } from './jwt-payload';
 import { JwtStrategy } from './strategies/jwt.strategy';
+import type { KeycloakJwtPayload } from './strategies/jwt.strategy';
 
 /** The §11.2 shape of `GET /auth/me`, which the frontend reads once per login. */
 interface MeResponse {
@@ -112,6 +116,7 @@ export class AuthController {
     private readonly authService: AuthService,
     private readonly principals: PrincipalService,
     private readonly audit: AuditService,
+    private readonly iam: IamAuthService,
   ) {}
 
   /**
@@ -142,6 +147,13 @@ export class AuthController {
       redirectUri: dto.redirectUri,
     });
 
+    // IAM's access token names nobody: only this login's ID token carries the
+    // email, so the account is linked here or not at all. A failure fails the
+    // login, because every later request finds the person by that link.
+    if (this.iam.enabled) {
+      await this.principals.linkIamLogin(this.iam.identityOf(tokens));
+    }
+
     // AUTH-04/AUTH-07: provision the profile and record the login now, so a
     // first-time user shows up in the "รอจัดสังกัด" queue immediately rather
     // than only once they happen to call another endpoint.
@@ -157,14 +169,16 @@ export class AuthController {
     return this.authService.refresh(dto.refreshToken);
   }
 
-  /** AUTH-03: revoke the app session *and* end the Keycloak SSO session. */
+  /** AUTH-03: revoke the app session *and* end the SSO session. */
   @Post('logout')
   @Public()
   @HttpCode(HttpStatus.OK)
-  async logout(@Body() dto: RefreshTokenDto) {
-    await this.authService.logout(dto.refreshToken);
+  async logout(@Body() dto: LogoutDto) {
+    await this.authService.logout(dto.refreshToken, dto.idToken);
 
-    return { end_session_url: this.authService.endSessionUrl() };
+    // Keycloak's logout stays as it was: it never needed the hint.
+    const hint = this.iam.enabled ? dto.idToken : undefined;
+    return { end_session_url: this.authService.endSessionUrl(hint) };
   }
 
   @Get('me')
@@ -230,7 +244,10 @@ export class AuthController {
     request: Request,
   ): Promise<void> {
     try {
-      const claims = JwtStrategy.decodeClaims(accessToken);
+      // IAM's token has no `preferred_username`, which decodeClaims insists on.
+      const claims = this.iam.enabled
+        ? (decodeJwtPayload(accessToken) as KeycloakJwtPayload | null)
+        : JwtStrategy.decodeClaims(accessToken);
       if (!claims) return;
 
       const principal = await this.principals.resolve(claims);

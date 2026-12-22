@@ -85,7 +85,7 @@ interface StatusRow {
 const SYSTEM = { actorId: null, actorUsername: 'system' } as const;
 
 /**
- * การเบิก ↔ its request (docs/request-module-linkage.md): created when the request enters its work
+ * การเบิก ↔ its request (docs/architecture/request-module-linkage.md): created when the request enters its work
  * step — after the head and the executive approved and accounting received it.
  * Requests on a flow from before v3 (one with a pay step) keep the old path: created at submit,
  * following the ticket's steps, and holding it at the money steps.
@@ -111,6 +111,7 @@ export class DisbursementRequestSyncService implements OnModuleInit {
       target: 'disbursement',
       label: 'การเบิก',
       typeCodes: (companyId) => this.typeCodes(companyId),
+      fallback: DISBURSEMENT_BINDINGS,
       required: async (typeCode, companyId) =>
         requiredBindings(
           (await this.kindsOf(typeCode, companyId)).includes('ADVANCE') ? 'ADVANCE' : 'PETTY_CASH',
@@ -286,7 +287,7 @@ export class DisbursementRequestSyncService implements OnModuleInit {
       );
     }
 
-    // Issued before the transaction, like every run number (docs/run-number.md).
+    // Issued before the transaction, like every run number (docs/architecture/run-number.md).
     const docNo = await this.runNumbers.issueUnused(
       {
         companyId: request.companyId,

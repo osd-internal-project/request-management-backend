@@ -176,6 +176,8 @@ describe('CD-51 NotificationsService queues Teams', () => {
       notificationTemplate: {
         findUnique: jest.fn(() => Promise.resolve(null)),
       },
+      // the preferences view says whether LINE is linked (อนุมัติผ่าน LINE)
+      userLineAccount: { findUnique: jest.fn(() => Promise.resolve(null)) },
       notificationPreference: {
         findUnique: jest.fn(() =>
           Promise.resolve(
@@ -196,6 +198,9 @@ describe('CD-51 NotificationsService queues Teams', () => {
       },
       user: { findUnique: jest.fn(() => Promise.resolve(null)) },
       company: { findUnique: jest.fn(() => Promise.resolve(null)) },
+      notificationEmailSetting: {
+        findMany: jest.fn(() => Promise.resolve([])),
+      },
     };
     const service = new NotificationsService(
       prisma as never,

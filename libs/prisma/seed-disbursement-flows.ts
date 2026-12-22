@@ -1,10 +1,11 @@
 /**
  * Puts FI05 / FI06 on their flow-v2 tickets and maps the work steps for the
  * disbursement screen. `yarn disbursement-flow:seed` — idempotent; run after
- * `petty:seed` and `petty-claim:seed`. docs/disbursement.md §3
+ * `petty:seed` and `petty-claim:seed`. docs/features/disbursement.md §3
  */
 import { Prisma, PrismaClient } from '@prisma/client';
 import { disbursementFlow, WORK_STEPS } from './disbursement-flows';
+import { stepRows, transitionRows, type Flow } from './disbursement-flow-rows';
 
 const prisma = new PrismaClient();
 
@@ -15,13 +16,6 @@ const TYPES = [
   { code: 'FI05', kind: 'ADVANCE' as const },
   { code: 'FI06', kind: 'PETTY_CASH' as const },
 ];
-
-type Flow = ReturnType<typeof disbursementFlow>;
-type StepRow = Omit<Prisma.RequestFlowStepCreateManyInput, 'flowVersionId'>;
-type TransitionRow = Omit<
-  Prisma.RequestFlowTransitionCreateManyInput,
-  'flowVersionId'
->;
 
 async function seedDisbursementFlows(): Promise<void> {
   const company = await prisma.company.findUnique({
@@ -62,47 +56,6 @@ async function seedDisbursementFlows(): Promise<void> {
   });
   console.log(`  work steps: ${Object.values(WORK_STEPS).join(' · ')}`);
   console.log(`  executive step: head of ${finance.name} (proposed — edit in the flow builder)`);
-}
-
-/** The columns `RequestFlowAdminService.publish` writes for a v2 step. */
-function stepRows(flow: Flow): StepRow[] {
-  return flow.steps.map((step, index) => ({
-    code: step.code,
-    name: step.name,
-    sortOrder: index + 1,
-    formSchema:
-      'form_schema' in step && step.form_schema
-        ? (step.form_schema as Prisma.InputJsonValue)
-        : Prisma.DbNull,
-    subRequestTypes: [],
-    requiresApproval: false,
-    assigneeRule: Prisma.DbNull,
-    slaHours: null,
-    scopeStatus: step.scope_status,
-    receiverRule: Prisma.DbNull,
-    returnToStepCode: 'return_to_step' in step ? step.return_to_step : null,
-    approvalLevels:
-      'approval_levels' in step ? step.approval_levels : Prisma.DbNull,
-    requiredDocs: [],
-  }));
-}
-
-/** Sort order counts per source step and direction, as the admin publish does. */
-function transitionRows(flow: Flow): TransitionRow[] {
-  const counters = new Map<string, number>();
-  return flow.transitions.map((exit) => {
-    const backward = 'backward' in exit ? exit.backward : false;
-    const key = `${exit.from_step}:${backward ? 'b' : 'f'}`;
-    const sortOrder = (counters.get(key) ?? 0) + 1;
-    counters.set(key, sortOrder);
-    return {
-      fromStepCode: exit.from_step,
-      toStepCode: exit.to_step,
-      sortOrder,
-      condition: Prisma.DbNull,
-      backward,
-    };
-  });
 }
 
 /** Writes version N+1 only when the latest differs; requests in flight keep theirs. */

@@ -1,0 +1,377 @@
+{
+  "info": {
+    "name": "Request Form — External Legal",
+    "description": "คลังสัญญา — อ่านอย่างเดียว\n\n**ทุก route มีสองประตู** และ Swagger ของแต่ละ route บอกไว้ทั้งคู่: bearer ต้องถือสิทธิ์ `integration.*` ของ route นั้น (ประตูของเครื่อง) และคนที่ระบุใน header `X-Acting-User` ต้องถือสิทธิ์ของงานนั้นเอง (ประตูของคน) — ระบบทำงานในนามคนนั้น timeline จึงบันทึกชื่อคนจริง ไม่ใช่ชื่อบัญชีบริการ\n\n**bearer รับได้สองแบบ**\n\n1. access token ของ service account จาก Keycloak (client_credentials) อายุสั้น ต้องขอใหม่เมื่อหมดอายุ\n2. **API key** ที่ขึ้นต้นด้วย `rfk_` — ไม่มีวันหมดอายุ ไม่ต้องต่ออายุ ระบบแลกเป็น token ให้เองตอนใช้ ออกด้วย `yarn apikey:issue` และเพิกถอนด้วย `yarn apikey:revoke` (มีผลทันที)\n\nทั้งสองแบบส่งเหมือนกัน: `Authorization: Bearer <ค่า>` และได้สิทธิ์ชุดเดียวกัน — key ตัดสินว่า *เข้าได้ไหม* token บอกว่า *ทำอะไรได้*\n\n**ขอทำสัญญา** = ยื่นคำขอประเภท `contractRequestTypeCode` ของดีลผ่าน `POST /request/requests` พร้อม `ref_type=opportunity` · ร่าง ตรวจ อนุมัติ และลงนามทำบนหน้าจอฝ่ายกฎหมาย · ผู้ใช้ใน `X-Acting-User` ต้องถือ `legal.contract.read` และสัญญาลับพิเศษเห็นเฉพาะผู้มีสิทธิ์\n\n---\n\n## ไฟล์นี้ generate มา\n\nสร้างจาก `docs/openapi/external-legal.json` ด้วย `yarn postman` — **แก้ในนี้แล้วจะหายตอน generate รอบหน้า** ถ้าต้องแก้ ให้แก้ที่ decorator ใน controller แล้วรัน `yarn openapi && yarn postman`\n\n## ก่อนเริ่ม\n\n1. import ไฟล์ environment ที่อยู่ข้างกันแล้วเลือกใช้\n2. ขอ token ของบัญชีบริการ แล้วใส่ใน collection variable `access_token` (ทุก request ใช้เป็น bearer)\n3. กรอกอีเมลใน `x-acting-user` — ต้องเป็นคนที่เคย login เว็บแล้วและถูกจัดเข้าผังองค์กร ไม่งั้นได้ 404 ที่ไม่บอกเหตุผล\n4. กรอกตัวแปร id ของ folder ที่จะยิง\n\nแต่ละ request รันเดี่ยว ไม่ได้ส่งค่าต่อกันเป็นฉาก — ฉากที่เขียนมือไว้อยู่ที่ `docs/api/postman/backup/2026-09-16/`\n\ntest ของทุก request ยืนยันแค่ 2xx เท่านั้น",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "1. contracts",
+      "description": "`/api/v1/legal/contracts` — 5 operations. Fill in this folder’s id variables before running its requests.",
+      "item": [
+        {
+          "name": "ค้นคลังสัญญา — GET /contracts",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/legal/contracts?page=&page_size=&sort=-createdAt&search=&text=&kind=&status=&customer_id=&opportunity_id=&ends_from=&ends_to=&min_value=&max_value=&confidential=",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "legal",
+                "contracts"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true,
+                  "description": "เลขหน้าที่ต้องการ เริ่มที่ 1"
+                },
+                {
+                  "key": "page_size",
+                  "value": "",
+                  "disabled": true,
+                  "description": "จำนวนรายการต่อหน้า"
+                },
+                {
+                  "key": "sort",
+                  "value": "-createdAt",
+                  "disabled": true,
+                  "description": "`sort=field` เรียงขึ้น, `sort=-field` เรียงลง"
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "disabled": true,
+                  "description": "เลขที่/ชื่อสัญญา/คู่สัญญา/ลูกค้า/หมายเหตุ"
+                },
+                {
+                  "key": "text",
+                  "value": "",
+                  "disabled": true,
+                  "description": "ข้อความในเนื้อสัญญา (ไฟล์ PDF ที่แนบ)"
+                },
+                {
+                  "key": "kind",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "customer_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "opportunity_id",
+                  "value": "",
+                  "disabled": true,
+                  "description": "id โอกาสการขายที่สัญญานี้มาจาก"
+                },
+                {
+                  "key": "ends_from",
+                  "value": "",
+                  "disabled": true,
+                  "description": "หมดอายุตั้งแต่ (YYYY-MM-DD)"
+                },
+                {
+                  "key": "ends_to",
+                  "value": "",
+                  "disabled": true,
+                  "description": "หมดอายุถึง (YYYY-MM-DD)"
+                },
+                {
+                  "key": "min_value",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "max_value",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "confidential",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "`opportunity_id` = สัญญาที่เกิดจากดีลนั้น · `search` = เลขที่/ชื่อ/คู่สัญญา · สัญญาลับพิเศษเห็นเฉพาะผู้มีสิทธิ์"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "รายละเอียดสัญญา — GET /contracts/{id}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/legal/contracts/{{contracts_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "legal",
+                "contracts",
+                "{{contracts_id}}"
+              ]
+            },
+            "description": "สถานะ วันลงนาม ดีลและคำขอต้นทาง โครงการที่เปิดจากสัญญานี้ และรายชื่อไฟล์ (ตัวไฟล์ดาวน์โหลดจากหน้าเว็บ)"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ข้อกำหนดของสัญญา — ความรับผิด ค่าปรับ การรับประกัน ระดับบริการ — GET /contracts/{id}/terms",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/legal/contracts/{{contracts_id}}/terms",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "legal",
+                "contracts",
+                "{{contracts_id}}",
+                "terms"
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "แผนการวางบิลตามงวด (CD-164) — GET /contracts/{id}/installments",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/legal/contracts/{{contracts_id}}/installments",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "legal",
+                "contracts",
+                "{{contracts_id}}",
+                "installments"
+              ]
+            },
+            "description": "ทุกงวด พร้อมสัดส่วนต่อมูลค่าสัญญา ผลรวม และส่วนต่าง"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ข้อผูกพันของสัญญา (CD-163) — GET /contracts/{id}/obligations",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/legal/contracts/{{contracts_id}}/obligations",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "legal",
+                "contracts",
+                "{{contracts_id}}",
+                "obligations"
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "access_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "contracts_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "x_acting_user",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "x_company_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "x_user_token",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}

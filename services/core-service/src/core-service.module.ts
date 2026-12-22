@@ -38,6 +38,7 @@ import { WorkflowTriggerHttpModule } from './workflow-trigger/workflow-trigger-h
 import { ProcessLogHttpModule } from './process-log/process-log-http.module';
 import { MailHttpModule } from './mail/mail-http.module';
 import { LineHttpModule } from './line/line-http.module';
+import { ProfileHttpModule } from './profile/profile-http.module';
 import { LeadFilesHttpModule } from './crm/lead-files-http.module';
 import { AssignmentHttpModule } from './assignment/assignment-http.module';
 import { CareHttpModule } from './care/care-http.module';
@@ -72,6 +73,7 @@ import configs from './configs';
     ProcessLogHttpModule,
     MailHttpModule,
     LineHttpModule,
+    ProfileHttpModule,
     LeadFilesHttpModule,
     // ตารางทีม — ใครได้งานของแต่ละบทบาท (เส้นทาง Lead ถึงบริการ Phase 0)
     AssignmentHttpModule,
@@ -105,7 +107,7 @@ import configs from './configs';
     CareHttpModule,
     // CD-20 Delivery
     DeliveryHttpModule,
-    // การเบิก — advances and petty cash (docs/disbursement.md)
+    // การเบิก — advances and petty cash (docs/features/disbursement.md)
     DisbursementHttpModule,
     CostCentersHttpModule,
     // CD-22 KBMS

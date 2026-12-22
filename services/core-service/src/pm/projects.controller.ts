@@ -33,6 +33,7 @@ import {
   Permissions,
 } from '@request-management/share';
 import type { Principal } from '@request-management/share';
+import { assertCustomerTab } from '../crm/customer-tab-access';
 import {
   AchieveMilestoneDto,
   AttachCloseDocumentDto,
@@ -212,6 +213,7 @@ export class ProjectsController {
     @Param('customerId') customerId: string,
     @CurrentPrincipal() principal: Principal,
   ) {
+    assertCustomerTab(principal, 'c360.projects.read');
     return this.statusReports.ofCustomer(customerId, principal);
   }
 
@@ -2592,6 +2594,7 @@ export class ProjectReleasesController {
         { field: 'customer_id', reason: 'required' },
       ]);
     }
+    assertCustomerTab(principal, 'c360.versions.read');
     return this.releases.forCustomer(customerId, principal);
   }
 }

@@ -187,8 +187,37 @@ describe('REQ-04 return reasons must come from the type list', () => {
     );
   });
 
-  it('refuses anything when the type declares no reasons', () => {
-    expect(() => assertKnownReturnReason([], 'DOC_INCOMPLETE')).toThrow();
+  it('returns the code it accepted', () => {
+    expect(assertKnownReturnReason(REASONS, 'DOC_INCOMPLETE')).toBe(
+      'DOC_INCOMPLETE',
+    );
+  });
+
+  it('asks for a code when the type declares a list', () => {
+    expect(() => assertKnownReturnReason(REASONS, undefined, 'ขาดเอกสาร')).toThrow(
+      expect.objectContaining({ code: 'VALIDATION_FAILED' }),
+    );
+  });
+
+  /**
+   * 17 ธ.ค. 2569: a type without a list can still be returned — the code is
+   * not asked for, and the remark carries the reason.
+   */
+  it('returns without a code when the type declares no reasons', () => {
+    expect(assertKnownReturnReason([], undefined, 'แนบใบเสนอราคาไม่ครบ')).toBeNull();
+    expect(assertKnownReturnReason(undefined, '', 'แนบใบเสนอราคาไม่ครบ')).toBeNull();
+  });
+
+  it('still wants a remark when there is no code to record', () => {
+    expect(() => assertKnownReturnReason([], undefined, '  ')).toThrow(
+      expect.objectContaining({ code: 'VALIDATION_FAILED' }),
+    );
+  });
+
+  it('refuses a code when the type declares no reasons', () => {
+    expect(() =>
+      assertKnownReturnReason([], 'DOC_INCOMPLETE', 'ขาดเอกสาร'),
+    ).toThrow(expect.objectContaining({ code: 'VALIDATION_FAILED' }));
   });
 
   /**
@@ -757,6 +786,26 @@ describe('REQ-01 — choices, formats and boolean labels an admin saves', () => 
     expect(
       reasonsOf({ ok: { type: 'boolean', 'x-true-label': true } })[0],
     ).toContain('x-true-label');
+  });
+
+  it('accepts the three widths and a field with none', () => {
+    expect(
+      reasonsOf({
+        a: { type: 'string', 'x-width': 'third' },
+        b: { type: 'string', 'x-width': 'half' },
+        c: { type: 'string', 'x-width': 'full' },
+        d: { type: 'string' },
+      }),
+    ).toEqual([]);
+  });
+
+  it('refuses a width the form grid does not know', () => {
+    expect(reasonsOf({ a: { type: 'string', 'x-width': 'quarter' } })).toEqual([
+      'x-width ต้องเป็น third / half / full',
+    ]);
+    expect(reasonsOf({ a: { type: 'string', 'x-width': 2 } })).toEqual([
+      'x-width ต้องเป็น third / half / full',
+    ]);
   });
 });
 

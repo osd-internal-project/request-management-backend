@@ -1,11 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import {
+  AppError,
   BaseRepository,
   PrismaService,
   TQueryClient,
   TxOption,
 } from '@request-management/share';
 import type { Prisma, User } from '@prisma/client';
+import type { IamIdentity } from '../auth/iam-auth.service';
 
 /** Claims we can trust from a verified Keycloak access token. */
 export interface KeycloakUserClaims {
@@ -17,6 +19,13 @@ export interface KeycloakUserClaims {
   lastName?: string | null;
   /** Realm roles on the token, cached for display on screen A3. */
   keycloakRoles?: readonly string[];
+}
+
+/** Which claim found the existing row at login. */
+export type IdentityMatch = 'keycloakId' | 'username' | 'email';
+
+function sameText(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase();
 }
 
 /** What the user directory prints beside a realm account (see below). */
@@ -45,6 +54,10 @@ export class UsersRepository extends BaseRepository<PrismaService['user']> {
     option?: TxOption,
   ): Promise<User | null> {
     return this.findUnique({ where: { keycloakId } }, option);
+  }
+
+  findByIamUserId(iamUserId: string, option?: TxOption): Promise<User | null> {
+    return this.findUnique({ where: { iamUserId } }, option);
   }
 
   findById(id: string, option?: TxOption): Promise<User | null> {
@@ -80,11 +93,19 @@ export class UsersRepository extends BaseRepository<PrismaService['user']> {
    * INSERT and die on the username constraint, locking them out of a system
    * they are perfectly entitled to use. Adopting the new id keeps their org
    * placement, roles, and history intact.
+   *
+   * The fallback ignores letter case and also tries `email` (15 Dec 2026, user
+   * decision: `email_verified` is not required). Two rows answering is a
+   * conflict, never a guess.
    */
   async upsertFromClaims(
     claims: KeycloakUserClaims,
     option?: TxOption,
-  ): Promise<{ user: User; relinkedFrom: string | null }> {
+  ): Promise<{
+    user: User;
+    relinkedFrom: string | null;
+    matchedBy: IdentityMatch | null;
+  }> {
     const now = new Date();
 
     const profile = {
@@ -97,9 +118,15 @@ export class UsersRepository extends BaseRepository<PrismaService['user']> {
       lastLoginAt: now,
     };
 
-    const existing =
-      (await this.findByKeycloakId(claims.keycloakId, option)) ??
-      (await this.findUnique({ where: { username: claims.username } }, option));
+    const sameSubject = await this.findByKeycloakId(claims.keycloakId, option);
+    const existing = sameSubject ?? (await this.findByNameOrEmail(claims, option));
+    const matchedBy: IdentityMatch | null = sameSubject
+      ? 'keycloakId'
+      : existing
+        ? sameText(existing.username, claims.username)
+          ? 'username'
+          : 'email'
+        : null;
 
     if (existing) {
       // A Thai name comes from the HR register; the shared id24 realm only holds the English one.
@@ -122,7 +149,7 @@ export class UsersRepository extends BaseRepository<PrismaService['user']> {
       );
       const relinkedFrom =
         existing.keycloakId === claims.keycloakId ? null : existing.keycloakId;
-      return { user, relinkedFrom };
+      return { user, relinkedFrom, matchedBy };
     }
 
     const user = await this.create(
@@ -135,7 +162,111 @@ export class UsersRepository extends BaseRepository<PrismaService['user']> {
       },
       option,
     );
-    return { user, relinkedFrom: null };
+    return { user, relinkedFrom: null, matchedBy: null };
+  }
+
+  /**
+   * AUTH-04 for a Platform IAM login. IAM has no username, so an unlinked Member
+   * is matched by email alone; `username` and `keycloakId` are never touched,
+   * which keeps Keycloak tokens for the same person working (MCP, X-User-Token)
+   * and lets a deployment switch back.
+   *
+   * `relinkedFrom` is present only when an existing row changed its link:
+   * `null` for the first one, the old id when the Member was recreated.
+   */
+  async upsertFromIam(
+    identity: IamIdentity,
+    option?: TxOption,
+  ): Promise<{ user: User; relinkedFrom?: string | null }> {
+    const now = new Date();
+    const linked = await this.findByIamUserId(identity.sub, option);
+    const existing =
+      linked ?? (await this.findOneByEmail(identity.email, option));
+
+    if (existing) {
+      const user = await this.update(
+        {
+          where: { id: existing.id },
+          data: {
+            iamUserId: identity.sub,
+            lastLoginAt: now,
+            firstLoginAt: existing.firstLoginAt ?? now,
+          },
+        },
+        option,
+      );
+      return linked ? { user } : { user, relinkedFrom: existing.iamUserId };
+    }
+
+    const user = await this.create(
+      {
+        data: {
+          iamUserId: identity.sub,
+          // Not a Keycloak subject; a later Keycloak login replaces it by email.
+          keycloakId: `iam:${identity.sub}`,
+          username: identity.email.toLowerCase(),
+          email: identity.email,
+          displayName: identity.name ?? identity.email,
+          firstName: identity.firstName,
+          lastName: identity.lastName,
+          firstLoginAt: now,
+          lastLoginAt: now,
+        },
+      },
+      option,
+    );
+    return { user };
+  }
+
+  private async findOneByEmail(
+    email: string,
+    option?: TxOption,
+  ): Promise<User | null> {
+    const rows: User[] = await this.findMany(
+      { where: { email: { equals: email, mode: 'insensitive' } }, take: 2 },
+      option,
+    );
+    if (rows.length > 1) {
+      throw new AppError(
+        'USER_IDENTITY_CONFLICT',
+        'บัญชีนี้ตรงกับผู้ใช้มากกว่าหนึ่งคนในระบบ กรุณาติดต่อผู้ดูแลระบบ',
+        [{ field: 'email', reason: 'ตรงกับผู้ใช้มากกว่าหนึ่งคน' }],
+      );
+    }
+    return rows[0] ?? null;
+  }
+
+  /** The one row this login's username or email names; two rows is a conflict. */
+  private async findByNameOrEmail(
+    claims: KeycloakUserClaims,
+    option?: TxOption,
+  ): Promise<User | null> {
+    const rows: User[] = await this.findMany(
+      {
+        where: {
+          OR: [
+            { username: { equals: claims.username, mode: 'insensitive' } },
+            ...(claims.email
+              ? [{ email: { equals: claims.email, mode: 'insensitive' as const } }]
+              : []),
+          ],
+        },
+        take: 2,
+      },
+      option,
+    );
+
+    if (rows.length > 1) {
+      throw new AppError(
+        'USER_IDENTITY_CONFLICT',
+        'บัญชีนี้ตรงกับผู้ใช้มากกว่าหนึ่งคนในระบบ กรุณาติดต่อผู้ดูแลระบบ',
+        [
+          { field: 'username', reason: 'ตรงกับผู้ใช้มากกว่าหนึ่งคน' },
+          { field: 'email', reason: 'ตรงกับผู้ใช้มากกว่าหนึ่งคน' },
+        ],
+      );
+    }
+    return rows[0] ?? null;
   }
 
   /** Members of one org unit, with the supervisor A3 prints beside each name. */

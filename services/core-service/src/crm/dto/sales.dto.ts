@@ -88,10 +88,27 @@ export class CreateLeadDto {
   @MaxLength(50)
   phone?: string;
 
+  @ApiPropertyOptional({
+    example: '089-123-4567',
+    description: 'มือถือของผู้ติดต่อ — แยกจาก `phone` (เบอร์สำนักงาน)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  mobile?: string;
+
   @ApiPropertyOptional({ example: 'somchai@example.com' })
   @IsOptional()
   @IsEmail()
   email?: string;
+
+  @ApiPropertyOptional({
+    example: true,
+    description: 'ผู้ติดต่อหลักเป็นผู้มีอำนาจตัดสินใจ',
+  })
+  @IsOptional()
+  @IsBoolean()
+  contact_is_decision_maker?: boolean;
 
   @ApiPropertyOptional({ example: 'สนใจระบบ ERP สำหรับ 50 ผู้ใช้' })
   @IsOptional()
@@ -107,6 +124,16 @@ export class CreateLeadDto {
   @IsString()
   @MaxLength(64)
   source_code?: string;
+
+  @ApiPropertyOptional({
+    example: 'Trade Show',
+    description:
+      'รายละเอียดของแหล่งที่มา เช่น ประเภท Event เมื่อแหล่งที่มาเป็นงานอีเวนต์',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  source_detail?: string;
 
   /** CD-71 — รหัสแคมเปญที่ Lead นี้มาจาก; ว่าง = ไม่ผูก. */
   @ApiPropertyOptional({ example: 'EXPO-2026-Q4' })
@@ -171,10 +198,14 @@ export class CreateLeadDto {
   @MaxLength(120)
   product_group?: string;
 
-  @ApiPropertyOptional({ example: 'Finance' })
+  @ApiPropertyOptional({
+    example: 'Finance',
+    description:
+      'Product Group ที่เป็น Solution เลือกได้หลายรายการ คั่นด้วยจุลภาค เช่น "Router, Switch"',
+  })
   @IsOptional()
   @IsString()
-  @MaxLength(120)
+  @MaxLength(1000)
   sub_product?: string;
 
   @ApiPropertyOptional({
@@ -405,8 +436,18 @@ export class LeadContactDto {
   phone?: string;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  mobile?: string;
+
+  @IsOptional()
   @IsEmail()
   email?: string;
+
+  /** true = ผู้มีอำนาจตัดสินใจ — ติ๊กได้หลายคน. */
+  @IsOptional()
+  @IsBoolean()
+  is_decision_maker?: boolean;
 
   /** true = ตั้งเป็นผู้ติดต่อหลัก — คนเดิมย้ายลงมาเป็นผู้ติดต่อเพิ่มเติม. */
   @IsOptional()
@@ -1200,6 +1241,36 @@ export class CrmDashboardQueryDto {
   @IsOptional()
   @IsIn(['mine', 'team'])
   view?: 'mine' | 'team';
+}
+
+/**
+ * แดชบอร์ดงานขายบน Lead — ตัวกรองเจ้าของ (แคบลงได้อย่างเดียว) และช่วงรายงานของ
+ * หน้า Follow-up / Weekly Summary. `from`/`to` ต้องมาคู่กัน.
+ */
+export class LeadSalesDashboardQueryDto {
+  @ApiPropertyOptional({
+    description:
+      'เฉพาะ Lead ของพนักงานคนนี้ · `unassigned` = กองกลาง — นอกขอบเขตที่เห็นได้ถูกเมิน',
+  })
+  @IsOptional()
+  @IsString()
+  owner_id?: string;
+
+  @ApiPropertyOptional({
+    example: '2026-12-14',
+    description: 'วันแรกของช่วงรายงาน (เวลาไทย) — ต้องส่งคู่กับ `to`',
+  })
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  from?: string;
+
+  @ApiPropertyOptional({
+    example: '2026-12-20',
+    description: 'วันสุดท้ายของช่วง นับรวม (เวลาไทย) — ยาวได้ไม่เกิน 1 ปี',
+  })
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  to?: string;
 }
 
 export const SALES_TARGET_SCOPES = ['user', 'org_unit'] as const;

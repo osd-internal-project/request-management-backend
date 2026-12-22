@@ -46,8 +46,8 @@ export class ExternalSolutionsController {
       'ดีลที่มองไม่เห็นตอบ 404',
   })
   @Get('opportunities/:id/solutions')
-  @Permissions('integration.crm.sales.read')
-  @ActingPermissions('crm.sales.read')
+  @Permissions('integration.crm.deal.read')
+  @ActingPermissions('crm.deal.read')
   forDeal(@Param('id') id: string, @CurrentPrincipal() actor: Principal) {
     return this.solutions.forDeal(id, actor);
   }

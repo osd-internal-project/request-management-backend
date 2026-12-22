@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """CD-91 — create the "ยอดขายและคำขอค้าง" dashboard in Metabase, reading the
-Data Mart (`mart` schema) only. Card definitions are in docs/metabase.md.
+Data Mart (`mart` schema) only. Card definitions are in docs/features/metabase.md.
 
 Same contract as build_dashboards.py: stdlib only, running twice creates a
 second copy — meant for a fresh instance or after deleting the old one.

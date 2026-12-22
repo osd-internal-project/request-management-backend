@@ -18,6 +18,7 @@ import {
   SensitiveResource,
 } from '@request-management/share';
 import type { Principal } from '@request-management/share';
+import { assertCustomerTab, withoutHiddenTabs } from './customer-tab-access';
 import { KycService } from './kyc.service';
 import { ContractsService } from './contracts.service';
 import { CustomersService } from './customers.service';
@@ -159,8 +160,14 @@ export class CustomersController {
   @Get(':id')
   @Permissions('crm.customer.read')
   @SensitiveResource('customer')
-  findOne(@Param('id') id: string, @CurrentPrincipal() principal: Principal) {
-    return this.customers.findOne(id, principal);
+  async findOne(
+    @Param('id') id: string,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return withoutHiddenTabs(
+      await this.customers.findOne(id, principal),
+      principal,
+    );
   }
 
   /** CD-89 / C360-02 — ใบแจ้งหนี้และการรับชำระ อ่านสดจาก SAP (read-only). */
@@ -173,6 +180,7 @@ export class CustomersController {
   @Get(':id/invoices')
   @Permissions('crm.customer.financial.read')
   invoices(@Param('id') id: string, @CurrentPrincipal() principal: Principal) {
+    assertCustomerTab(principal, 'c360.financials.read');
     return this.invoiceReader.list(id, principal);
   }
 
@@ -187,6 +195,7 @@ export class CustomersController {
     @Param('id') id: string,
     @CurrentPrincipal() principal: Principal,
   ) {
+    assertCustomerTab(principal, 'c360.contacts.read');
     return this.customers.contactConsents(id, principal);
   }
 
@@ -205,6 +214,7 @@ export class CustomersController {
   @Get(':id/contracts')
   @Permissions('crm.customer.read')
   contracts(@Param('id') id: string, @CurrentPrincipal() principal: Principal) {
+    assertCustomerTab(principal, 'c360.contracts.read');
     return this.contractsService.list(id, principal);
   }
 
@@ -240,6 +250,7 @@ export class CustomersController {
   @Get(':id/kyc')
   @Permissions('crm.customer.read')
   kyc(@Param('id') id: string, @CurrentPrincipal() principal: Principal) {
+    assertCustomerTab(principal, 'c360.kyc.read');
     return this.kycService.customerKyc(id, principal);
   }
 
@@ -252,6 +263,13 @@ export class CustomersController {
   @Get(':id/requests')
   @Permissions('crm.customer.read')
   requests(@Param('id') id: string, @CurrentPrincipal() principal: Principal) {
+    // the requests, cases and contracts tabs are all cut from these rows
+    assertCustomerTab(
+      principal,
+      'c360.requests.read',
+      'c360.cases.read',
+      'c360.contracts.read',
+    );
     return this.customers.requestsOf(id, principal);
   }
 
@@ -434,6 +452,7 @@ export class CustomersController {
   @Get(':id/history')
   @Permissions('crm.customer.read')
   history(@Param('id') id: string, @CurrentPrincipal() principal: Principal) {
+    assertCustomerTab(principal, 'c360.history.read');
     return this.customers.history(id, principal);
   }
 
@@ -449,6 +468,7 @@ export class CustomersController {
     @Query() query: TimelineQueryDto,
     @CurrentPrincipal() principal: Principal,
   ) {
+    assertCustomerTab(principal, 'c360.timeline.read');
     return this.customers.timelineOf(id, principal, query);
   }
 

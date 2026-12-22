@@ -1,0 +1,319 @@
+{
+  "info": {
+    "name": "Request Form — External PreSales",
+    "description": "Solution ของดีล — อ่านอย่างเดียว\n\n**ทุก route มีสองประตู** และ Swagger ของแต่ละ route บอกไว้ทั้งคู่: bearer ต้องถือสิทธิ์ `integration.*` ของ route นั้น (ประตูของเครื่อง) และคนที่ระบุใน header `X-Acting-User` ต้องถือสิทธิ์ของงานนั้นเอง (ประตูของคน) — ระบบทำงานในนามคนนั้น timeline จึงบันทึกชื่อคนจริง ไม่ใช่ชื่อบัญชีบริการ\n\n**bearer รับได้สองแบบ**\n\n1. access token ของ service account จาก Keycloak (client_credentials) อายุสั้น ต้องขอใหม่เมื่อหมดอายุ\n2. **API key** ที่ขึ้นต้นด้วย `rfk_` — ไม่มีวันหมดอายุ ไม่ต้องต่ออายุ ระบบแลกเป็น token ให้เองตอนใช้ ออกด้วย `yarn apikey:issue` และเพิกถอนด้วย `yarn apikey:revoke` (มีผลทันที)\n\nทั้งสองแบบส่งเหมือนกัน: `Authorization: Bearer <ค่า>` และได้สิทธิ์ชุดเดียวกัน — key ตัดสินว่า *เข้าได้ไหม* token บอกว่า *ทำอะไรได้*\n\n**เริ่ม Pre-Sales ไม่ได้อยู่ที่นี่** — ยื่นคำขอประเภท `solutionRequestTypeCode` ของดีล (จาก `GET /crm/opportunities/{id}`) ผ่าน `POST /request/requests` พร้อม `ref_type=opportunity` และ `ref_id=<เลขดีล>` การออกแบบ Solution ทำบนหน้าจอของทีม Pre-Sales\n\n---\n\n## ไฟล์นี้ generate มา\n\nสร้างจาก `docs/openapi/external-presales.json` ด้วย `yarn postman` — **แก้ในนี้แล้วจะหายตอน generate รอบหน้า** ถ้าต้องแก้ ให้แก้ที่ decorator ใน controller แล้วรัน `yarn openapi && yarn postman`\n\n## ก่อนเริ่ม\n\n1. import ไฟล์ environment ที่อยู่ข้างกันแล้วเลือกใช้\n2. ขอ token ของบัญชีบริการ แล้วใส่ใน collection variable `access_token` (ทุก request ใช้เป็น bearer)\n3. กรอกอีเมลใน `x-acting-user` — ต้องเป็นคนที่เคย login เว็บแล้วและถูกจัดเข้าผังองค์กร ไม่งั้นได้ 404 ที่ไม่บอกเหตุผล\n4. กรอกตัวแปร id ของ folder ที่จะยิง\n\nแต่ละ request รันเดี่ยว ไม่ได้ส่งค่าต่อกันเป็นฉาก — ฉากที่เขียนมือไว้อยู่ที่ `docs/api/postman/backup/2026-09-16/`\n\ntest ของทุก request ยืนยันแค่ 2xx เท่านั้น",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "1. opportunities",
+      "description": "`/api/v1/presales/opportunities` — 1 operations. Fill in this folder’s id variables before running its requests.",
+      "item": [
+        {
+          "name": "Solution ทั้งหมดของดีล — GET /opportunities/{id}/solutions",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/presales/opportunities/{{opportunities_id}}/solutions",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "presales",
+                "opportunities",
+                "{{opportunities_id}}",
+                "solutions"
+              ]
+            },
+            "description": "แต่ละใบพร้อมเวอร์ชัน สถานะอนุมัติ และจำนวนความต้องการ/ประเด็นที่ค้าง — ดีลที่มองไม่เห็นตอบ 404"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. solutions",
+      "description": "`/api/v1/presales/solutions` — 4 operations. Fill in this folder’s id variables before running its requests.",
+      "item": [
+        {
+          "name": "Solution พร้อมเวอร์ชันล่าสุด — GET /solutions/{id}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/presales/solutions/{{solutions_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "presales",
+                "solutions",
+                "{{solutions_id}}"
+              ]
+            },
+            "description": "ความต้องการ ประเด็นชี้แจง ความเสี่ยง Demo/POC TOR และเวอร์ชันปัจจุบัน (ขอบเขต สมมติฐาน BOQ) — อัตราค่าแรงเห็นเฉพาะผู้ถือ hr.rate.read"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Solution ที่เวอร์ชันที่ระบุ — GET /solutions/{id}/versions/{no}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/presales/solutions/{{solutions_id}}/versions/{{solutions_no}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "presales",
+                "solutions",
+                "{{solutions_id}}",
+                "versions",
+                "{{solutions_no}}"
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ข้อเสนอทางเทคนิค (CD-137) — GET /solutions/{id}/versions/{no}/proposal",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/presales/solutions/{{solutions_id}}/versions/{{solutions_no}}/proposal",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "presales",
+                "solutions",
+                "{{solutions_id}}",
+                "versions",
+                "{{solutions_no}}",
+                "proposal"
+              ]
+            },
+            "description": "เฉพาะเวอร์ชันที่อนุมัติแล้ว ไม่มีต้นทุน — ฉบับที่ส่งให้ลูกค้าได้"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ใบเสนอราคาที่สร้างจาก Solution นี้ (CD-198) — GET /solutions/{id}/quotations",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/presales/solutions/{{solutions_id}}/quotations",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "presales",
+                "solutions",
+                "{{solutions_id}}",
+                "quotations"
+              ]
+            },
+            "description": "เลขที่ เวอร์ชัน สถานะ และยอดสุทธิ — รายละเอียดเต็มที่ `GET crm/quotations/{id}`"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "access_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "opportunities_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "solutions_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "solutions_no",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "x_acting_user",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "x_company_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "x_user_token",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}

@@ -290,6 +290,68 @@ export class ListCustomersQueryDto extends PageQueryDto {
   @IsOptional()
   @IsIn(['mine', 'all'])
   view?: 'mine' | 'all';
+
+  // --- ค้นหาเพิ่มเติม: each narrows the list further (AND), unlike `search`,
+  // which matches any one of its fields.
+
+  @ApiPropertyOptional({
+    example: 'CUS-OSD-0001',
+    description: 'บางส่วนของรหัสลูกค้า',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  customer_code?: string;
+
+  @ApiPropertyOptional({ description: 'บางส่วนของชื่อไทยหรือชื่ออังกฤษ' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  name?: string;
+
+  @ApiPropertyOptional({ example: '00000', description: 'บางส่วนของรหัสสาขา' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(5)
+  branch_code?: string;
+
+  @ApiPropertyOptional({ description: 'บางส่วนของชื่อสาขา' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  branch_name?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'เลขผู้เสียภาษี — ค้นบางส่วนได้เมื่อมีสิทธิ์เห็นเลข ไม่มีสิทธิ์ต้องตรงทั้งเลข (CM-08)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(13)
+  tax_id?: string;
+
+  @ApiPropertyOptional({
+    description: 'บางส่วนของรหัสลูกค้าในระบบอื่น (รหัสเดิม, SAP)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  external_code?: string;
+
+  @ApiPropertyOptional({
+    description: 'id ลูกค้ารายหลัก — ได้รายหลักนั้นและสาขาในเครือ',
+  })
+  @IsOptional()
+  @IsString()
+  head_office_id?: string;
+
+  @ApiPropertyOptional({
+    example: 'true',
+    description: '`true` เฉพาะลูกค้าที่มีสาขาในเครือ (ใช้เติมตัวเลือกรายหลัก)',
+  })
+  @IsOptional()
+  @IsIn(['true'])
+  has_branches?: 'true';
 }
 
 export class CheckDuplicateDto {
@@ -585,8 +647,66 @@ export class LaborRateDto {
 /**
  * CM-02: รูปแบบรหัสลูกค้า (prefix / จำนวนหลัก) ไม่อยู่ที่นี่แล้ว — ตั้งที่
  * run-number-service (`run_number_settings`, docType `CUSTOMER`) ดู
- * docs/run-number.md. คอลัมน์เก่าใน `crm_company_configs` รอ migration ลบ.
+ * docs/architecture/run-number.md. คอลัมน์เก่าใน `crm_company_configs` รอ migration ลบ.
  */
+/** One choice of a Lead's แหล่งที่มา (ตั้งค่า CRM). */
+export class LeadSourceDto {
+  /** ค่าที่ลง `leads.source_code` — ตัวพิมพ์เล็ก ตัวเลข ขีด ขีดล่าง. */
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  code!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  label!: string;
+
+  /** false = เลิกให้เลือก แต่ Lead เดิมยังแสดงชื่อนี้. */
+  @IsOptional()
+  @IsBoolean()
+  active?: boolean;
+}
+
+/** One Sub Product of a Lead's Product Group. */
+export class LeadSubProductDto {
+  /** ค่าที่ลง `leads.sub_product` — ห้ามมีจุลภาค. */
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  name!: string;
+
+  @IsOptional()
+  @IsBoolean()
+  active?: boolean;
+}
+
+/** One choice of a Lead's Product Group, with its Sub Products. */
+export class LeadProductGroupDto {
+  /** ค่าที่ลง `leads.product_group`. */
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  name!: string;
+
+  /** false = เลิกให้เลือก แต่ Lead เดิมยังแสดงชื่อนี้. */
+  @IsOptional()
+  @IsBoolean()
+  active?: boolean;
+
+  /** true = Solution: Lead เลือก Sub Product ได้หลายรายการจากทุกกลุ่ม. */
+  @IsOptional()
+  @IsBoolean()
+  solution?: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => LeadSubProductDto)
+  sub_products?: LeadSubProductDto[];
+}
+
 export class UpdateCrmConfigDto {
   /** CM-03 similarity threshold, 0.5–1.0 (PO: จูนได้จากหน้าจอ). */
   @IsOptional()
@@ -1038,6 +1158,28 @@ export class UpdateCrmConfigDto {
   @ValidateNested({ each: true })
   @Type(() => LaborRateDto)
   presales_labor_rates?: LaborRateDto[];
+
+  /**
+   * ตัวเลือก "แหล่งที่มา" ของ Lead ตามลำดับที่แสดง (แทนที่ทั้งรายการ);
+   * `[]` = กลับไปใช้ชุดตั้งต้น.
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => LeadSourceDto)
+  lead_sources?: LeadSourceDto[];
+
+  /**
+   * Product Group และ Sub Product ของ Lead ตามลำดับที่แสดง (แทนที่ทั้งรายการ);
+   * `[]` = กลับไปใช้ชุดตั้งต้น (Solution).
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => LeadProductGroupDto)
+  product_groups?: LeadProductGroupDto[];
 
   /** CD-61: KYC ใช้ได้กี่เดือนก่อนต้องทบทวน ตามระดับความเสี่ยง. */
   @IsOptional()

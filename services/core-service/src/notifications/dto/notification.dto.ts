@@ -41,6 +41,15 @@ export class UpdateNotificationPreferencesDto {
   @IsBoolean()
   teams?: boolean;
 
+  /**
+   * 18 ธ.ค. 2569 — รับงานอนุมัติทาง LINE (ชั้นอนุมัติที่ติ๊ก "ส่งอนุมัติผ่าน LINE"
+   * และ LINE ที่ผูกกับบริษัทนี้). ค่าตั้งต้นเปิด.
+   */
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  line_approval?: boolean;
+
   /** CD-52 — hour (Bangkok, 0–23) the daily digest goes out on working days. */
   @ApiPropertyOptional({ example: 8, minimum: 0, maximum: 23 })
   @IsOptional()
@@ -132,6 +141,18 @@ export class SaveNotificationTemplateDto {
   @IsString()
   @MaxLength(2000)
   body!: string;
+}
+
+/** The admin's email switch for one event, or for every event at once. */
+export class SetNotificationEmailDto {
+  @ApiPropertyOptional({ description: 'Defaults to the active company.' })
+  @IsOptional()
+  @IsString()
+  company_id?: string;
+
+  @ApiProperty()
+  @IsBoolean()
+  enabled!: boolean;
 }
 
 /** CD-53 — a company's setting for one reminder rule; params per the catalog. */

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Create the 3 CTD dashboards (Request / Approval / SLA) in a Metabase
-instance, from the card definitions in docs/metabase.md.
+instance, from the card definitions in docs/features/metabase.md.
 
 Idempotent-ish: running twice creates duplicates — meant for a fresh instance
 or after deleting the old collection. Stdlib only.

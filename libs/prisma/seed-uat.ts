@@ -7,17 +7,13 @@
  * can open every screen and see every row **of the company it is currently
  * looking at** (`*.read.all`) — the header switcher moves between companies.
  *
- * That combination is a deliberate, declared breach of §5.4: the guardrail in
- * `assertSeparationOfDuties` refuses a role that holds `admin.*` together with
- * `approval.decide` or `request.sensitive.read`. It is contained rather than
- * excused —
+ * Every right in one role is for walking screens in UAT, not for real work.
+ * It is contained —
  *
- *   - the guardrail itself is untouched, so no API path can produce this role,
- *     and re-saving it from the Roles screen answers 422 (that is intended)
  *   - this script writes Prisma directly and refuses to run in production
  *   - the role must not exist in a production database
  *
- * See open question L in docs/open-questions.md.
+ * See open question L in docs/spec/open-questions.md.
  *
  * Idempotent — safe to re-run.
  */
@@ -38,8 +34,8 @@ const EXCLUDED_PREFIX = 'integration.';
 function assertNonProduction(): void {
   if (process.env.NODE_ENV === 'production') {
     throw new Error(
-      `${ROLE_CODE} must never exist in production — it breaks the §5.4 ` +
-        'separation-of-duties guardrail by design. Refusing to run.',
+      `${ROLE_CODE} must never exist in production — it holds every ` +
+        'permission in the catalog. Refusing to run.',
     );
   }
 

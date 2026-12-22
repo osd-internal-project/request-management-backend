@@ -5,6 +5,7 @@ import {
   inApprovalRouteWhere,
   reachableUnitIds,
   involvedRequestsWhere,
+  teamQueueBranches,
   visibleRequestsWhere,
   visibleUsersWhere,
 } from './access-rules';
@@ -510,5 +511,46 @@ describe('visibility follows a scope grant to a person', () => {
         subject({ scopedUserIds: [COVERED], readsWholeCompany: true }),
       ),
     ).toEqual({ companyId: OSD });
+  });
+});
+
+describe('a team queue: requests sent to my team with nobody named (17 ธ.ค. 2569)', () => {
+  const queued = {
+    status: 'submitted',
+    receiverUserId: null,
+    receiverOrgUnitId: { in: ['ou-rnd', 'ou-company'] },
+  };
+
+  it('reaches the queue of every unit I sit in or under', () => {
+    const where = visibleRequestsWhere(
+      subject({ memberUnitIds: ['ou-rnd', 'ou-company'] }),
+    );
+
+    expect(branches(where)).toContainEqual(queued);
+  });
+
+  it('reaches only work still waiting — not everything the team receives', () => {
+    const [branch] = teamQueueBranches({ memberUnitIds: ['ou-rnd'] });
+
+    expect(branch).toEqual({
+      status: 'submitted',
+      receiverUserId: null,
+      receiverOrgUnitId: { in: ['ou-rnd'] },
+    });
+  });
+
+  it('adds nothing for a principal built without it (rolling deploy)', () => {
+    const where = visibleRequestsWhere(subject());
+
+    expect(branches(where)).not.toContainEqual(
+      expect.objectContaining({ receiverUserId: null }),
+    );
+    expect(teamQueueBranches({})).toEqual([]);
+  });
+
+  it('stays inside the active company', () => {
+    expect(
+      visibleRequestsWhere(subject({ memberUnitIds: ['ou-rnd'] })).companyId,
+    ).toBe(OSD);
   });
 });

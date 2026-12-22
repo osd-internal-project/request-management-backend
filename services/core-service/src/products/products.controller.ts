@@ -96,7 +96,7 @@ export class ProductsController {
 
   @Get()
   // CD-242 — the service team picks SAP items for a billed job's charge.
-  @AnyPermission('crm.sales.read', 'service.asset.manage')
+  @AnyPermission('crm.sales.read', 'crm.quotation.read', 'service.asset.manage')
   @ApiOperation({
     summary: 'ค้นสินค้า/บริการจาก SAP (สำเนาใน CTD) ของบริษัทที่ทำงานอยู่',
   })

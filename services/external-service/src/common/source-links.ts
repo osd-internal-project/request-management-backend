@@ -54,6 +54,8 @@ export const TOOL_SOURCES: Readonly<Record<string, ToolSource>> = {
   request_get_requests_ref: { rows: 'request', source: PAGES.requests },
   request_get_requests_ref_actions: { rows: 'request', source: PAGES.requests },
   request_get_requests_ref_tree: { rows: 'request', source: PAGES.requests },
+  // Rows are comments, not requests — link the page, not each row.
+  request_get_requests_ref_comments: { source: PAGES.requests },
   // A directory lookup for filling a form — there is no person page.
   request_get_users: { source: null },
   request_post_requests: { rows: 'request', source: PAGES.requests },

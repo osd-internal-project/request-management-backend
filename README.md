@@ -1,10 +1,10 @@
 # request-management backend
 
 Implements the **CTD Foundation Sprint** specification — see
-[`docs/ctd-foundation-spec.md`](./docs/ctd-foundation-spec.md) for the requirement index,
-[`docs/api-spec.md`](./docs/api-spec.md) for the API contract,
-[`docs/data-model.md`](./docs/data-model.md) for the schema, and
-[`docs/open-questions.md`](./docs/open-questions.md) for what is still unanswered.
+[`docs/spec/ctd-foundation-spec.md`](./docs/spec/ctd-foundation-spec.md) for the requirement index,
+[`docs/api/api-spec.md`](./docs/api/api-spec.md) for the API contract,
+[`docs/architecture/data-model.md`](./docs/architecture/data-model.md) for the schema, and
+[`docs/spec/open-questions.md`](./docs/spec/open-questions.md) for what is still unanswered.
 [`AGENTS.md`](./AGENTS.md) holds the rules the spec makes non-negotiable.
 
 **Sprint S1 (identity foundation) is implemented**; S2 (approval engine) and S3 (Platform Request)
@@ -41,7 +41,7 @@ what it may import and the one thing it may never. Routes are grouped by module:
 | `api/v1/mcp` | the same request calls over JSON-RPC, for tool callers |
 
 Full documentation, including the two gates every route applies, is in
-[`docs/EXTERNAL_API.md`](./docs/EXTERNAL_API.md).
+[`docs/api/EXTERNAL_API.md`](./docs/api/EXTERNAL_API.md).
 
 ```
 ├── package.json                  # private root: workspaces + orchestration + prisma scripts
@@ -156,12 +156,12 @@ frontend BFF drives the two legs and stores the resulting tokens in httpOnly coo
 | GET | `/api/auth/me` | identity, companies, roles, permissions, scope |
 | POST | `/api/auth/switch-company` | change the active company without re-authenticating |
 
-The full endpoint map is in [`docs/api-spec.md`](./docs/api-spec.md).
+The full endpoint map is in [`docs/api/api-spec.md`](./docs/api/api-spec.md).
 
 ## Database (Prisma — structure only)
 
 `libs/prisma/schema.prisma` holds the full CTD data model — 30 tables across Identity & Org,
-Request, Approval, and Support. See [`docs/data-model.md`](./docs/data-model.md).
+Request, Approval, and Support. See [`docs/architecture/data-model.md`](./docs/architecture/data-model.md).
 
 `PrismaService` warns rather than throwing when the database is unreachable, so the service still
 boots for local work without one.
@@ -257,10 +257,10 @@ Images are tagged `<package.json version>-<short sha>`, which is never pushed ov
 
 The deploy half runs on a self-hosted runner on the labs VM and needs that machine prepared
 first — runner, Docker, network, env files, Keycloak redirect URIs. All of it is in
-[`docs/labs-server-setup.md`](./docs/labs-server-setup.md). **With no self-hosted runner online
+[`docs/ops/labs-server-setup.md`](./docs/ops/labs-server-setup.md). **With no self-hosted runner online
 for this repo, the deploy job sits in `Queued` indefinitely without erroring.**
 
-[`docs/labs-deploy.md`](./docs/labs-deploy.md) covers the day-to-day side: what triggers a
+[`docs/ops/labs-deploy.md`](./docs/ops/labs-deploy.md) covers the day-to-day side: what triggers a
 deploy, how to ship work that was written on another branch, how to roll back, and what to look
 at when a deploy fails.
 
