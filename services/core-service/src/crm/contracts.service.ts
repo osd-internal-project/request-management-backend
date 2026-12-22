@@ -19,6 +19,7 @@ import { contractVisibleWhere } from './contract-visibility';
 import { CustomerTimelineService } from './customer-timeline.service';
 import { OpportunityRepository } from './sales.repositories';
 import { CrmConfigRepository } from './segment.repositories';
+import { DocumentNumbersService } from '../run-number/document-numbers.service';
 
 export interface ContractInput {
   contract_no?: string;
@@ -66,6 +67,7 @@ export class ContractsService implements OnModuleInit {
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
     private readonly riskAssessments: ContractRiskAssessmentRepository,
+    private readonly numbers: DocumentNumbersService,
   ) {}
 
   onModuleInit(): void {
@@ -112,6 +114,7 @@ export class ContractsService implements OnModuleInit {
       );
     }
     await this.assertNumberFree(customer.companyId, dto.contract_no.trim());
+    const runNo = await this.numbers.next('CONTRACT', customer.companyId);
 
     return this.transactions.execute(async (prisma) => {
       const row = (await this.contracts.create(
@@ -119,6 +122,7 @@ export class ContractsService implements OnModuleInit {
           data: {
             companyId: customer.companyId,
             customerId,
+            runNo,
             contractNo: dto.contract_no!.trim(),
             title: dto.title!.trim(),
             startOn: startOn ? asDate(startOn) : null,
@@ -312,11 +316,13 @@ export class ContractsService implements OnModuleInit {
     const value = Number(form.contract_value);
     const contractNo = request.requestNo ?? request.id;
     const startOn = isoDay(form.start_date);
+    const runNo = await this.numbers.next('CONTRACT', request.companyId);
 
     const row = (await this.contracts.create({
       data: {
         companyId: request.companyId,
         customerId,
+        runNo,
         contractNo,
         title: deal?.title ?? (counterparty || contractNo),
         startOn: startOn ? asDate(startOn) : null,

@@ -56,6 +56,7 @@ import { CustomerExternalCodeRepository } from '../crm/customer-child.repositori
 import { IntegrationSyncJobRepository } from '../crm/integration-job.repository';
 import { CompanyRepository } from '../crm/product.repositories';
 import { CompanyMemberRepository } from '../access/company-member.repository';
+import { documentNumbersStub } from '../run-number/document-numbers.stub';
 
 const DB_URL = process.env.CORE_DB_TEST_URL;
 
@@ -634,6 +635,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
         audit,
         transactions,
         { agreedOf: () => Promise.resolve([]) } as never,
+        documentNumbersStub(),
       );
       const manager = {
         userId: staff,
@@ -863,6 +865,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
           {} as never,
           audit,
           transactions,
+          documentNumbersStub(),
         ),
         {
           forRequests: () =>
@@ -974,6 +977,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
         audit,
         transactions,
         { agreedOf: () => Promise.resolve([]) } as never,
+        documentNumbersStub(),
       );
       const draft = await billings.prepare(manager, order.id);
       expect(draft.netTotal).toBe(3300);
@@ -1368,6 +1372,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
         audit,
         transactions,
         { get: () => 0 } as never,
+        documentNumbersStub(),
       );
       const told: string[] = [];
       const before = await prisma.serviceAsset.findUniqueOrThrow({
@@ -1461,6 +1466,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
         new CompanyMemberRepository(client),
         audit,
         transactions,
+        documentNumbersStub(),
       );
       const manager = {
         userId: staff,
@@ -1608,6 +1614,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
         } as never,
         audit,
         transactions,
+        documentNumbersStub(),
       );
       const manager = {
         userId: staff,

@@ -1,6 +1,7 @@
 import type { Principal } from '@request-management/share';
 import type { ErpVendor } from '../erp/erp-client';
 import { PartnersService } from './partners.service';
+import { documentNumbersStub } from '../run-number/document-numbers.stub';
 
 const presales = {
   userId: 'ps-1',
@@ -94,6 +95,7 @@ function harness(
     audit as never,
     transactions as never,
     storage as never,
+    documentNumbersStub(),
   );
   return { service, partners, files, erp, audit, storage };
 }

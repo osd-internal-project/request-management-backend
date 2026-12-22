@@ -37,9 +37,11 @@ import {
   ContentFileRepository,
   ContentItemRepository,
 } from './macom.repositories';
+import { DocumentNumbersService } from '../run-number/document-numbers.service';
 
 export interface ContentRow {
   id: string;
+  runNo: string | null;
   companyId: string;
   campaignId: string | null;
   channel: string;
@@ -103,6 +105,7 @@ export class ContentService implements OnModuleInit, OnModuleDestroy {
     private readonly audit: AuditWriter,
     private readonly config: ConfigService,
     private readonly configs: CrmConfigRepository,
+    private readonly numbers: DocumentNumbersService,
   ) {}
 
   onModuleInit(): void {
@@ -181,9 +184,11 @@ export class ContentService implements OnModuleInit, OnModuleDestroy {
       dto.owner_user_id || actor.userId,
     );
     const campaignId = await this.requireCampaign(actor, dto.campaign_id);
+    const runNo = await this.numbers.next('CONTENT', actor.activeCompanyId);
     const row = (await this.items.create({
       data: {
         companyId: actor.activeCompanyId,
+        runNo,
         campaignId,
         channel: dto.channel,
         title: dto.title.trim(),
@@ -347,10 +352,12 @@ export class ContentService implements OnModuleInit, OnModuleDestroy {
   /** The same post for another channel — a new draft, the same media. */
   async copy(actor: Principal, id: string, dto: CopyContentDto) {
     const row = await this.require(actor, id);
+    const runNo = await this.numbers.next('CONTENT', row.companyId);
     const created = await this.transactions.execute(async (prisma) => {
       const copy = await prisma.contentItem.create({
         data: {
           companyId: row.companyId,
+          runNo,
           campaignId: row.campaignId,
           channel: dto.channel,
           title: row.title,
@@ -470,6 +477,7 @@ export class ContentService implements OnModuleInit, OnModuleDestroy {
     ]);
     return rows.map((row) => ({
       id: row.id,
+      run_no: row.runNo,
       title: row.title,
       channel: row.channel,
       caption: row.caption,

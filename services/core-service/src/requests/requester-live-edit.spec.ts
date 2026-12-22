@@ -35,6 +35,7 @@ function serviceWith(status: string, updateError?: unknown) {
   const record = jest.fn(() => Promise.resolve());
   const requestEdited = jest.fn(() => Promise.resolve());
   const tx = {
+    storedFile: { updateMany: jest.fn(() => Promise.resolve({ count: 1 })) },
     $queryRaw: jest.fn(() => Promise.resolve([])),
     requestEvent: {
       findFirst: jest.fn(() => Promise.resolve(null)),

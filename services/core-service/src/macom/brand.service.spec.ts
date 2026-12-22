@@ -1,6 +1,7 @@
 import type { Principal } from '@request-management/share';
 import { BrandService } from './brand.service';
 import { BrandFilesService } from './brand-files.service';
+import { documentNumbersStub } from '../run-number/document-numbers.stub';
 
 const staff = {
   userId: 'u-staff',
@@ -123,6 +124,7 @@ function harness(
     transactions as never,
     audit as never,
     storage as never,
+    documentNumbersStub(),
   );
   return { service, files, assets, versions, requests, notifications, storage };
 }

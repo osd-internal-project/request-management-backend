@@ -1,8 +1,10 @@
 import { Module } from '@nestjs/common';
 import {
+  AuditLogRepository,
   RunNumberCounterRepository,
   RunNumberSettingRepository,
 } from './run-number.repository';
+import { RunNumberCatalogService } from './run-number-catalog.service';
 import { RunNumberService } from './run-number.service';
 import { RunNumberSettingsService } from './run-number-settings.service';
 
@@ -11,9 +13,15 @@ import { RunNumberSettingsService } from './run-number-settings.service';
   providers: [
     RunNumberSettingRepository,
     RunNumberCounterRepository,
+    AuditLogRepository,
     RunNumberService,
     RunNumberSettingsService,
+    RunNumberCatalogService,
   ],
-  exports: [RunNumberService, RunNumberSettingsService],
+  exports: [
+    RunNumberService,
+    RunNumberSettingsService,
+    RunNumberCatalogService,
+  ],
 })
 export class RunNumberModule {}

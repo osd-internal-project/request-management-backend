@@ -27,13 +27,13 @@ import {
   likePattern,
   MAX_FILE_BYTES,
   MAX_FILES_PER_ARTICLE,
-  nextArticleNo,
   normalizeTags,
   OPEN_REVISION,
   reviewState,
   searchTerms,
   type ArticleStatus,
 } from './kb-rules';
+import { DocumentNumbersService } from '../run-number/document-numbers.service';
 
 export interface SaveArticle {
   title: string;
@@ -123,6 +123,7 @@ export class KbService {
     private readonly audit: AuditWriter,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly semantic: KbSemanticService,
+    private readonly numbers: DocumentNumbersService,
   ) {}
 
   // --- articles ---------------------------------------------------------------
@@ -375,33 +376,17 @@ export class KbService {
     },
   ) {
     const data = await this.clean(companyId, input);
-    for (let attempt = 0; ; attempt++) {
-      const last = await this.prisma.kbArticle.findFirst({
-        where: { companyId },
-        orderBy: { articleNo: 'desc' },
-        select: { articleNo: true },
-      });
-      try {
-        return await this.prisma.kbArticle.create({
-          data: {
-            ...data,
-            ...origin,
-            companyId,
-            articleNo: nextArticleNo(last?.articleNo ?? null),
-            authorId,
-            ownerId: authorId,
-          },
-        });
-      } catch (error) {
-        if (
-          attempt < 5 &&
-          error instanceof Prisma.PrismaClientKnownRequestError &&
-          error.code === 'P2002'
-        )
-          continue;
-        throw error;
-      }
-    }
+    const articleNo = await this.numbers.next('KB_ARTICLE', companyId);
+    return this.prisma.kbArticle.create({
+      data: {
+        ...data,
+        ...origin,
+        companyId,
+        articleNo,
+        authorId,
+        ownerId: authorId,
+      },
+    });
   }
 
   async update(actor: Principal, id: string, input: SaveArticle) {
