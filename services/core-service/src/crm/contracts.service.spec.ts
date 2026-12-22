@@ -2,6 +2,7 @@ import type { Principal } from '@request-management/share';
 import { ContractRenewalService } from './contract-renewal.service';
 import { ContractsService } from './contracts.service';
 import { NotificationRulesService } from '../notifications/notification-rules.service';
+import { documentNumbersStub } from '../run-number/document-numbers.stub';
 
 const NOW = new Date('2026-09-29T03:00:00Z'); // 29 Sep 2026, Bangkok
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`);
@@ -72,6 +73,7 @@ describe('CD-70 contract register — from a completed contract request', () => 
       { record: jest.fn(() => Promise.resolve()) } as never,
       {} as never,
       { updateMany: jest.fn(() => Promise.resolve({ count: 0 })) } as never,
+      documentNumbersStub(),
     );
     return { service, created };
   }
@@ -390,6 +392,7 @@ describe('CD-70 contracts by hand', () => {
         execute: jest.fn((work: (p: unknown) => unknown) => work({})),
       } as never,
       { updateMany: jest.fn(() => Promise.resolve({ count: 0 })) } as never,
+      documentNumbersStub(),
     );
     return { service, created };
   }

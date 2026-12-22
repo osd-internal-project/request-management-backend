@@ -640,6 +640,15 @@ export const NOTIFICATION_TEMPLATES: readonly TemplateDefinition[] = [
     },
   },
   {
+    eventType: 'system.run_number_outage',
+    label: 'ระบบออกเลขล่ม เอกสารได้เลข default (ถึงผู้ดูแลเลขรัน)',
+    title: 'ระบบออกเลขเอกสารล่ม',
+    body: 'เอกสารใหม่ใช้เลข default ชั่วคราว เช่น {{number}} — ดูรายการได้ที่หน้าเลขรันเอกสาร',
+    variables: {
+      number: { label: 'เลขแรกที่ออก', sample: 'REQ-OSD-X261222-213305-7K2F' },
+    },
+  },
+  {
     eventType: 'crm.smart.keeper_interest',
     label: 'ลูกค้าเดิมสนใจเพิ่มจากการโทรของ AI SMART (ถึงผู้ดูแลบัญชี)',
     title: 'ลูกค้าของคุณสนใจเพิ่ม: {{customer}}',

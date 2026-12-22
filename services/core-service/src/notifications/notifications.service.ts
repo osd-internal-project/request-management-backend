@@ -1790,6 +1790,22 @@ export class NotificationsService {
     });
   }
 
+  /** ระบบออกเลขล่มและเอกสารได้เลข default — ครั้งแรกของรอบ (ถึงผู้ดูแลเลขรัน). */
+  async runNumberOutage(
+    userId: string,
+    companyId: string,
+    number: string,
+  ): Promise<void> {
+    await this.emit({
+      userId,
+      companyId,
+      eventType: 'system.run_number_outage',
+      values: { number },
+      resourceType: null,
+      resourceId: null,
+    });
+  }
+
   /**
    * CD-294 — an existing customer showed interest on an AI SMART call: an
    * upsell deal was opened for the account owner (or the team head).

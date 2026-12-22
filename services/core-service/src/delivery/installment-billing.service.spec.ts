@@ -1,5 +1,6 @@
 import type { Principal } from '@request-management/share';
 import { InstallmentBillingService } from './installment-billing.service';
+import { documentNumbersStub } from '../run-number/document-numbers.stub';
 
 const actor = (userId: string) =>
   ({ userId, activeCompanyId: 'osd', permissions: [] }) as unknown as Principal;
@@ -28,6 +29,7 @@ function harness(invoice: Record<string, unknown> | null) {
     { on: jest.fn() } as never,
     { kickCancel: jest.fn(), kickCreate: jest.fn() } as never,
     { record: () => Promise.resolve() } as never,
+    documentNumbersStub(),
   );
   return { service, prisma };
 }

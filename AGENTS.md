@@ -224,6 +224,23 @@ the boundary — the reasoning is here, not in a comment there.
 `libs/share` is consumed as TypeScript **source** — no build step, no ordering.
 See "Build traps" below for the four config pieces that make that work.
 
+## เลขรัน (run number) — อ่านก่อนแตะกลุ่มที่มีเลขหรือไฟล์
+
+กลุ่มทั้งหมดอยู่ใน `RUN_NUMBER_GROUPS` (`libs/share/src/run-number/run-number-groups.ts`)
+รายละเอียดและวิธีเพิ่มกลุ่ม: `docs/architecture/run-number.md`
+
+เขียนโค้ดที่แตะกลุ่มเหล่านี้ ต้องทำครบ:
+1. **สร้างเอกสารใหม่ ทุกจุด** → ขอเลขผ่าน `DocumentNumbersService.next` หรือ `RunNumberClient.issueUnused` ห้ามนับแถว + 1 หรือต่อ string เอง เลขที่คนพิมพ์หรือรหัสจาก SAP ไม่ใช่เหตุผลให้ข้าม
+2. **เก็บไฟล์** → ผ่าน `FileRegistry` ใน `core-service/src/files/` (`issue` → `storage.put` → `register` ใน transaction เดียวกับแถวไฟล์) ห้ามเรียก `storage.put` เปล่า ๆ
+3. **ลบหรือแทนไฟล์** → เรียก `markFileDeleted` (`files/stored-files.ts`) เมื่อไม่มีแถวอื่นใช้ `storageKey` นี้แล้ว
+4. **คัดลอกแถวที่ใช้ไฟล์เดิม** → ใช้ `storageKey` เดิม ไม่ขอเลขใหม่
+5. **ส่งข้อมูลไฟล์ออก API** → ส่งเลขไฟล์ไปด้วย
+6. **เพิ่มกลุ่มหรือที่แนบไฟล์ใหม่** → เพิ่มใน `RUN_NUMBER_GROUPS` ในงานเดียวกัน หน้า setting จะแสดงเอง
+
+ไฟล์ที่ตั้งใจไม่ให้เลขต้องอยู่ในรายการยกเว้นของ `run-number-coverage.spec.ts` พร้อมเหตุผล
+
+ไฟล์ของคำขอและการเบิกออกเลขแล้ว จุดแนบอื่นและ `run-number-coverage.spec.ts` มาในเฟส 4 ของ `docs/plans/file-run-number/plan.md` (โฟลเดอร์แม่ของ repo)
+
 ## Identity and Keycloak
 
 **The Keycloak admin token never leaves `KeycloakAdminService`.** Nothing else

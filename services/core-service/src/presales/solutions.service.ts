@@ -74,6 +74,7 @@ import type {
   NewSolutionVersionDto,
   UpdateSolutionDraftDto,
 } from './dto/solution.dto';
+import { DocumentNumbersService } from '../run-number/document-numbers.service';
 
 /** A design document or diagram; drawings exported to PDF are the big ones. */
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
@@ -91,6 +92,7 @@ interface UploadedFile {
 
 interface SolutionRow {
   id: string;
+  runNo: string | null;
   companyId: string;
   opportunityId: string;
   requestId: string;
@@ -193,6 +195,7 @@ export class SolutionsService {
     private readonly transactions: PrismaTransactionService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly hr: HrRatesService,
+    private readonly numbers: DocumentNumbersService,
   ) {}
 
   // --- starting ----------------------------------------------------------------
@@ -257,11 +260,13 @@ export class SolutionsService {
     })) as DealRow | null;
     if (!deal) throw new AppError('NOT_FOUND', 'ไม่พบโอกาสการขายที่คำขออ้าง');
 
+    const runNo = await this.numbers.next('SOLUTION', request.companyId);
     const created = await this.transactions.execute(async (prisma) => {
       const solution = (await this.solutions.create(
         {
           data: {
             companyId: request.companyId,
+            runNo,
             opportunityId: deal.id,
             requestId,
             title: deal.title,
@@ -321,6 +326,7 @@ export class SolutionsService {
       orderBy: { createdAt: 'desc' },
       select: {
         id: true,
+        runNo: true,
         title: true,
         requestId: true,
         currentVersionNo: true,

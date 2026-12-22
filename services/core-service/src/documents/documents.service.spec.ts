@@ -2,6 +2,7 @@ import { AppError } from '@request-management/share';
 import type { Principal } from '@request-management/share';
 import { DocumentFilesService } from './document-files.service';
 import { DocumentsService, type DocumentRow } from './documents.service';
+import { documentNumbersStub } from '../run-number/document-numbers.stub';
 
 const admin = {
   userId: 'u-admin',
@@ -11,6 +12,7 @@ const admin = {
 
 const row = (over: Partial<DocumentRow> = {}): DocumentRow => ({
   id: 'd-1',
+  runNo: null,
   companyId: 'osd',
   kind: 'dated',
   title: 'หนังสือรับรองบริษัท',
@@ -86,6 +88,7 @@ function harness(rows: DocumentRow[] = [row()]) {
     transactions as never,
     audit as never,
     storage as never,
+    documentNumbersStub(),
   );
   return { service, files, documents, tx, audit, storage };
 }

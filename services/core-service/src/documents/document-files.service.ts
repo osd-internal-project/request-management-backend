@@ -17,6 +17,7 @@ import {
 } from './document-rules';
 import { CreateDocumentDto } from './documents.dto';
 import { DocumentsService } from './documents.service';
+import { DocumentNumbersService } from '../run-number/document-numbers.service';
 
 type Upload =
   | { originalname: string; mimetype: string; size: number; buffer: Buffer }
@@ -34,6 +35,7 @@ export class DocumentFilesService {
     private readonly transactions: PrismaTransactionService,
     private readonly audit: AuditWriter,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
+    private readonly numbers: DocumentNumbersService,
   ) {}
 
   async upload(actor: Principal, dto: CreateDocumentDto, file: Upload) {
@@ -44,6 +46,10 @@ export class DocumentFilesService {
       ]);
     }
     const upload = this.check(file);
+    const runNo = await this.numbers.next(
+      'COMPANY_DOCUMENT',
+      actor.activeCompanyId,
+    );
     const id = randomUUID();
     const fileName = safeFileName(upload.originalname);
     const storageKey = `company-documents/${actor.activeCompanyId}/${id}/${randomUUID()}/${fileName}`;
@@ -57,6 +63,7 @@ export class DocumentFilesService {
           data: {
             id,
             companyId: actor.activeCompanyId,
+            runNo,
             kind: dto.kind,
             title: dto.title.trim(),
             description: dto.description?.trim() || null,

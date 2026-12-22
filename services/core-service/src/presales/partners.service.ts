@@ -31,6 +31,7 @@ import {
   type PartnerFileCategory,
   type PartnerProfileInput,
 } from './partner-rules';
+import { DocumentNumbersService } from '../run-number/document-numbers.service';
 
 export const MAX_PARTNER_FILE_BYTES = 25 * 1024 * 1024;
 export const MAX_PARTNER_FILES = 50;
@@ -47,6 +48,7 @@ interface UploadedFile {
 
 interface PartnerRow {
   id: string;
+  runNo: string | null;
   companyId: string;
   vendorCode: string;
   vendorNameSeen: string;
@@ -60,6 +62,7 @@ interface PartnerRow {
 
 const PARTNER_SELECT = {
   id: true,
+  runNo: true,
   companyId: true,
   vendorCode: true,
   vendorNameSeen: true,
@@ -106,6 +109,7 @@ export class PartnersService {
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
+    private readonly numbers: DocumentNumbersService,
   ) {}
 
   // --- reading ------------------------------------------------------------------
@@ -134,6 +138,7 @@ export class PartnersService {
     const items = rows
       .map(({ vendor, profile }) => ({
         code: vendor?.code ?? profile?.vendorCode ?? '',
+        run_no: profile?.runNo ?? null,
         name: vendor?.name ?? profile?.vendorNameSeen ?? '',
         taxId: vendor?.taxId ?? null,
         active: vendor?.active ?? null,
@@ -204,6 +209,7 @@ export class PartnersService {
       can_manage: this.canManage(actor),
       profile: {
         exists: !!profile,
+        run_no: profile?.runNo ?? null,
         summary: profile?.summary ?? '',
         brands: readBrands(profile?.brands).map((row) => ({
           ...row,
@@ -243,6 +249,9 @@ export class PartnersService {
       contacts: cleaned.contacts as unknown as Prisma.InputJsonValue,
       vendorNameSeen: vendor?.name ?? existing?.vendorNameSeen ?? '',
     };
+    const runNo = existing
+      ? null
+      : await this.numbers.next('PARTNER', companyId);
 
     await this.transactions.execute(async (prisma) => {
       const saved = existing
@@ -258,6 +267,7 @@ export class PartnersService {
               data: {
                 ...data,
                 companyId,
+                runNo,
                 vendorCode: code,
                 createdBy: actor.userId,
               },

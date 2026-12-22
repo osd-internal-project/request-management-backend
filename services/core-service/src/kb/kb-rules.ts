@@ -228,12 +228,6 @@ export function helpfulScore(yes: number, no: number): number {
   return (yes + 1) / (yes + no + 2);
 }
 
-/** KB-00001: the next number after the company's highest. */
-export function nextArticleNo(highest: string | null): string {
-  const n = highest ? Number(highest.replace(/^KB-/, '')) || 0 : 0;
-  return `KB-${String(n + 1).padStart(5, '0')}`;
-}
-
 // --- CD-260 กลั่นกรองและอนุมัติ ------------------------------------------------
 
 /** Months between reviews when neither the category nor its parent says. */

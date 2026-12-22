@@ -19,10 +19,12 @@ import { DemosService } from './demos.service';
 import { TorService } from './tor.service';
 import { CostService } from './cost.service';
 import { ProposalService } from './proposal.service';
+import { RunNumberClientModule } from '../run-number/run-number-client.module';
 
 /** The screen-facing routes of {@link PresalesModule} (see `src/index.ts`). */
 @Module({
   imports: [
+    RunNumberClientModule,
     PresalesModule,
     // CD-142 — SAP's supplier list, read live.
     ErpModule,

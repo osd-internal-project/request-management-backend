@@ -1,6 +1,7 @@
 import type { Principal } from '@request-management/share';
 import { checklistGaps, mergeChecklist } from './handover-rules';
 import { HandoversService } from './handovers.service';
+import { documentNumbersStub } from '../run-number/document-numbers.stub';
 
 const TEMPLATE = [
   {
@@ -217,6 +218,7 @@ describe('CD-84 sending a won deal to the next team', () => {
         execute: jest.fn((work: (p: unknown) => unknown) => work({})),
       } as never,
       technical as never,
+      documentNumbersStub(),
     );
     return { service, written, audits, notices, technical };
   }
@@ -444,6 +446,7 @@ describe('CD-84 the checklist in CRM settings', () => {
       {} as never,
       { execute: jest.fn() } as never,
       {} as never,
+      documentNumbersStub(),
     );
     await expect(
       service.replaceItems(

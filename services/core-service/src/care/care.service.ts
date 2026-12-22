@@ -84,6 +84,7 @@ import {
   CareStaffRepository,
   type ContactMatch,
 } from './care.repositories';
+import { DocumentNumbersService } from '../run-number/document-numbers.service';
 
 const MANAGE = 'service.care.manage';
 const READ_ALL = 'service.care.read.all';
@@ -93,6 +94,7 @@ const HISTORY = 20;
 
 export interface ConversationRow {
   id: string;
+  runNo: string | null;
   companyId: string;
   channel: string;
   senderRef: string;
@@ -194,6 +196,7 @@ export class CareService implements OnModuleInit, OnModuleDestroy {
     private readonly notifications: NotificationsService,
     private readonly channels: RequestIntakeChannelRepository,
     private readonly timeline: CustomerTimelineService,
+    private readonly numbers: DocumentNumbersService,
   ) {}
 
   onModuleInit(): void {
@@ -224,6 +227,18 @@ export class CareService implements OnModuleInit, OnModuleDestroy {
 
   // --- channels (robots) --------------------------------------------------------
 
+  /** A number that cannot be issued must not lose the customer's message. */
+  private async conversationNo(companyId: string): Promise<string | null> {
+    try {
+      return await this.numbers.next('CARE_CONVERSATION', companyId);
+    } catch (error) {
+      this.logger.error(
+        `conversation opened without a run number: ${String(error)}`,
+      );
+      return null;
+    }
+  }
+
   /** A customer's message: into their conversation, which comes back with context. */
   async receive(companyId: string, input: InboundMessage) {
     const senderRef = input.senderRef.trim().slice(0, 200);
@@ -242,6 +257,7 @@ export class CareService implements OnModuleInit, OnModuleDestroy {
       conversation = await this.conversations.create({
         data: {
           companyId,
+          runNo: await this.conversationNo(companyId),
           channel: input.channel,
           senderRef,
           senderName: input.senderName?.trim().slice(0, 200) || null,
@@ -1247,6 +1263,7 @@ export class CareService implements OnModuleInit, OnModuleDestroy {
   private view(r: ConversationRow) {
     return {
       id: r.id,
+      runNo: r.runNo,
       channel: r.channel,
       senderRef: r.senderRef,
       senderName: r.senderName,
@@ -1304,7 +1321,8 @@ export class CareService implements OnModuleInit, OnModuleDestroy {
    */
   private visible(actor: Principal) {
     const company = { companyId: actor.activeCompanyId };
-    if (actor.isServiceAccount || hasPermission(actor, READ_ALL)) return company;
+    if (actor.isServiceAccount || hasPermission(actor, READ_ALL))
+      return company;
 
     return {
       ...company,

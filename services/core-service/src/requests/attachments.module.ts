@@ -5,6 +5,7 @@ import {
   StorageModule,
   type StorageOptions,
 } from '@request-management/share';
+import { FilesModule } from '../files/files.module';
 import { AttachmentRepository } from './attachment.repository';
 import { AttachmentsService } from './attachments.service';
 import { RequestsModule } from './requests.module';
@@ -15,6 +16,7 @@ import { RequestsModule } from './requests.module';
  */
 @Module({
   imports: [
+    FilesModule,
     RequestsModule,
     StorageModule.forRootAsync({
       inject: [ConfigService],

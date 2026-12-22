@@ -16,6 +16,7 @@ import { CompanyDocumentRepository } from './documents.repositories';
 
 export interface DocumentRow {
   id: string;
+  runNo: string | null;
   companyId: string;
   kind: string;
   title: string;
@@ -199,6 +200,7 @@ export class DocumentsService {
   view(row: DocumentRow, names: Map<string, string>) {
     return {
       id: row.id,
+      run_no: row.runNo,
       kind: row.kind,
       title: row.title,
       description: row.description,

@@ -58,6 +58,7 @@ import {
   ServiceProblemDismissalRepository,
   ServiceSurveyRepository,
 } from './support.repositories';
+import { RunNumberClientModule } from '../run-number/run-number-client.module';
 
 /**
  * CD-21 Service & Support — what customers have and what covers it. Reads
@@ -67,6 +68,7 @@ import {
 @Module({
   // CD-241 — the rota reads leave (HR) and tells whoever is on call.
   imports: [
+    RunNumberClientModule,
     AccessModule,
     RequestsModule,
     SlaModule,

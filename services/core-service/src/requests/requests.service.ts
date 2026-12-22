@@ -35,6 +35,7 @@ import {
   type RequestAction,
   type ActionableRequest,
 } from './available-actions';
+import { markFileDeleted } from '../files/stored-files';
 import { AttachmentRepository } from './attachment.repository';
 import type { RequestListRow } from './request.repository';
 import {
@@ -1118,6 +1119,7 @@ export class RequestsService {
         { where: { id: attachment.id }, data: { deletedAt: new Date() } },
         { prisma },
       );
+      await markFileDeleted(prisma, found.companyId, attachment.storageKey);
 
       await this.audit.record(
         {

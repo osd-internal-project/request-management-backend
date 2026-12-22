@@ -32,6 +32,7 @@ type Outcome = 'approved' | 'rejected' | 'cancelled';
 
 export interface AssetRow {
   id: string;
+  runNo: string | null;
   companyId: string;
   category: string;
   name: string;
@@ -441,6 +442,7 @@ export class BrandService implements OnModuleInit {
   private assetView(row: AssetRow, current: VersionRow | null) {
     return {
       id: row.id,
+      run_no: row.runNo,
       category: row.category,
       name: row.name,
       description: row.description,

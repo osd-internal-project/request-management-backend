@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import type { Principal } from '@request-management/share';
 import { TimesheetsService } from './timesheets.service';
 import { weekStartOf } from './timesheet-rules';
+import { documentNumbersStub } from '../run-number/document-numbers.stub';
 
 const actor = (userId: string, permissions: string[] = []) =>
   ({ userId, activeCompanyId: 'osd', permissions }) as unknown as Principal;
@@ -102,6 +103,7 @@ function harness(
     notifications as never,
     { record: jest.fn(() => Promise.resolve()) } as never,
     { execute: (fn: (prisma: unknown) => Promise<unknown>) => fn(tx) } as never,
+    documentNumbersStub(),
   );
   return { service, tx, notifications };
 }

@@ -27,6 +27,7 @@ import { AvailabilityService } from './availability.service';
 import { MandayVarianceService } from './manday-variance.service';
 import { LaborCostService } from './labor-cost.service';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { RunNumberClientModule } from '../run-number/run-number-client.module';
 
 /**
  * CD-207 — the cost-rate part of HR (CD-17). Exported so Pre-Sales prices
@@ -34,7 +35,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
  */
 @Module({
   // CD-231 — submitted and returned weeks notify the people concerned.
-  imports: [NotificationsModule],
+  imports: [RunNumberClientModule, NotificationsModule],
   providers: [
     HrRatesService,
     HrLevelRepository,

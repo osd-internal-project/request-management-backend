@@ -137,6 +137,11 @@ export const ErrorCatalog = {
    */
   RUN_NUMBER_SETTING_IN_USE: HttpStatus.CONFLICT,
   /**
+   * ยังไม่มีใครตั้งรูปแบบเลขของไฟล์กลุ่มนี้ — ไม่ใช่ระบบเลขรันล่ม.
+   * เกิดกับ `FILE` เท่านั้น ชนิดอื่นมีรูปแบบสำรองในโค้ด.
+   */
+  RUN_NUMBER_NOT_CONFIGURED: HttpStatus.CONFLICT,
+  /**
    * CD-76: the action does not fit the quotation's status — editing a version
    * that was already submitted or sent, sending one not yet approved, etc.
    * A sent quotation is never edited; the answer is a new version.

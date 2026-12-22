@@ -20,6 +20,7 @@ import { CareCaseService } from './care-case.service';
 import { CareHandoverService } from './care-handover.service';
 import { CareDeliveryService } from './care-delivery.service';
 import { CareService } from './care.service';
+import { RunNumberClientModule } from '../run-number/run-number-client.module';
 
 /**
  * CD-23 AI CARE — conversations with existing customers on every channel.
@@ -30,6 +31,7 @@ import { CareService } from './care.service';
   // CD-281 — answers from the knowledge base through the LLM Gateway
   // CD-282 — cases through the AI CARE intake channel, made service jobs
   imports: [
+    RunNumberClientModule,
     SupportModule,
     KbAiModule,
     LlmModule,

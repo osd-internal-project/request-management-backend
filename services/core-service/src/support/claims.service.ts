@@ -40,9 +40,11 @@ import {
   ServiceClaimRepository,
   ServiceWorkOrderRepository,
 } from './support.repositories';
+import { DocumentNumbersService } from '../run-number/document-numbers.service';
 
 interface ClaimRow {
   id: string;
+  runNo: string | null;
   companyId: string;
   workOrderId: string | null;
   requestId: string | null;
@@ -118,6 +120,7 @@ export class ClaimsService implements OnModuleInit, OnModuleDestroy {
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
     private readonly config: ConfigService,
+    private readonly numbers: DocumentNumbersService,
   ) {}
 
   onModuleInit(): void {
@@ -175,6 +178,9 @@ export class ClaimsService implements OnModuleInit, OnModuleDestroy {
     if (dto.claim && !dto.claim.vendor_code) {
       throw new AppError('VALIDATION_FAILED', 'ส่งเคลมต้องระบุคู่ค้า');
     }
+    const claimNo = dto.claim
+      ? await this.numbers.next('SERVICE_CLAIM', companyId)
+      : null;
     const claimId = await this.transactions.execute(async (prisma) => {
       await prisma.serviceAsset.update({
         where: { id: assetId },
@@ -200,6 +206,7 @@ export class ClaimsService implements OnModuleInit, OnModuleDestroy {
         created = await prisma.serviceClaim.create({
           data: {
             companyId,
+            runNo: claimNo,
             workOrderId: order?.id ?? null,
             requestId: order?.requestId ?? null,
             assetId,
@@ -253,10 +260,12 @@ export class ClaimsService implements OnModuleInit, OnModuleDestroy {
     if (dto.asset_id && !asset) {
       throw new AppError('NOT_FOUND', 'ไม่พบอุปกรณ์ที่ระบุ');
     }
+    const runNo = await this.numbers.next('SERVICE_CLAIM', companyId);
     const row = await this.transactions.execute(async (prisma) => {
       const created = await prisma.serviceClaim.create({
         data: {
           companyId,
+          runNo,
           workOrderId: order?.id ?? null,
           requestId: order?.requestId ?? null,
           assetId: asset?.id ?? null,
@@ -453,6 +462,7 @@ export class ClaimsService implements OnModuleInit, OnModuleDestroy {
     const caseById = new Map(cases.map((row) => [row.id, row.requestNo]));
     return rows.map((row) => ({
       id: row.id,
+      runNo: row.runNo,
       workOrderId: row.workOrderId,
       requestId: row.requestId,
       requestNo: row.requestId ? (caseById.get(row.requestId) ?? null) : null,
