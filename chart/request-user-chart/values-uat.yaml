@@ -13,6 +13,17 @@ configmap:
   KEYCLOAK_REDIRECT_URI: "https://ctd-uat.osd.co.th/api/auth/callback"
   KEYCLOAK_POST_LOGOUT_REDIRECT_URI: "https://ctd-uat.osd.co.th/"
   INTEGRATION_CLIENT_ID: "request-integration"
+  # People log in through Platform IAM; the KEYCLOAK_* above still verify machine tokens.
+  # Back to Keycloak: set this to "keycloak" and deploy. See docs/access/iam-login.md
+  AUTH_PROVIDER: "iam"
+  IAM_BASE_URL: "https://auth.beta.bizcuit.net"
+  IAM_ORG_SLUG: "connect-the-dot"
+  IAM_LOGIN_RESOURCE: "urn:osd:ctd:request"
+  # The beta signs with this host, not IAM_BASE_URL. If IAM changes it every login gets 401:
+  # copy the new `issuer` from <IAM_BASE_URL>/auth/v1/connect-the-dot/.well-known/openid-configuration
+  IAM_ISSUER: "https://auth-engine-dev-iam.wittysea-3df989b3.southeastasia.azurecontainerapps.io/auth/v1/connect-the-dot"
+  IAM_REDIRECT_URI: "https://ctd-uat.osd.co.th/api/auth/callback"
+  IAM_POST_LOGOUT_REDIRECT_URI: "https://ctd-uat.osd.co.th/"
 
 autoscaling:
   enabled: false

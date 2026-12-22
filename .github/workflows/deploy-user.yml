@@ -88,4 +88,6 @@ jobs:
       set_secrets: |
         secrets.DATABASE_URL=DATABASE_URL
         secrets.KEYCLOAK_CLIENT_SECRET=KEYCLOAK_CLIENT_SECRET
+        secrets.IAM_LOGIN_CLIENT_ID=IAM_LOGIN_CLIENT_ID
+        secrets.IAM_LOGIN_CLIENT_SECRET=IAM_LOGIN_CLIENT_SECRET
     secrets: inherit

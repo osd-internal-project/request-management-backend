@@ -45,6 +45,8 @@ configmap:
 secrets:
   DATABASE_URL: ""
   KEYCLOAK_CLIENT_SECRET: ""
+  IAM_LOGIN_CLIENT_ID: ""
+  IAM_LOGIN_CLIENT_SECRET: ""
 
 # The runtime image has no Prisma CLI, so there is no migration hook. Apply migrations by hand:
 #   DATABASE_URL=<url> yarn prisma:migrate:deploy
