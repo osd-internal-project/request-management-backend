@@ -9,6 +9,7 @@ import {
   KeycloakTokenResponse,
   KeycloakUserInfo,
 } from './interfaces/keycloak-token.interface';
+import { IamAuthService, IamTokens } from './iam-auth.service';
 
 /** What the BFF needs to start a login (AUTH-01). */
 export interface AuthorizationRequest {
@@ -30,6 +31,9 @@ function base64Url(buffer: Buffer): string {
  * older resource-owner password grant is deliberately gone — there is no code
  * path here that accepts a password.
  *
+ * With `AUTH_PROVIDER=iam` people log in at Platform IAM instead, and every
+ * method below that serves a person's login hands over to `IamAuthService`.
+ *
  * The verifier is generated here rather than in the frontend so realm and
  * client configuration stays a backend concern; the BFF only carries the
  * opaque verifier in an httpOnly cookie between the two legs of the flow.
@@ -41,6 +45,7 @@ export class AuthService {
   constructor(
     private readonly http: HttpService,
     private readonly config: ConfigService,
+    private readonly iam: IamAuthService,
   ) {}
 
   private setting(key: string): string {
@@ -68,6 +73,18 @@ export class AuthService {
     );
     const state = base64Url(randomBytes(32));
 
+    if (this.iam.enabled) {
+      return {
+        authorizeUrl: this.iam.authorizeUrl({
+          redirectUri,
+          state,
+          codeChallenge,
+        }),
+        state,
+        codeVerifier,
+      };
+    }
+
     const params = new URLSearchParams({
       client_id: this.setting('clientId'),
       response_type: 'code',
@@ -90,7 +107,9 @@ export class AuthService {
     code: string;
     codeVerifier: string;
     redirectUri?: string;
-  }): Promise<KeycloakTokenResponse> {
+  }): Promise<KeycloakTokenResponse | IamTokens> {
+    if (this.iam.enabled) return this.iam.exchangeCode(input);
+
     const params = this.baseParams();
     params.set('grant_type', 'authorization_code');
     params.set('code', input.code);
@@ -103,7 +122,11 @@ export class AuthService {
     return this.requestToken(params);
   }
 
-  async refresh(refreshToken: string): Promise<KeycloakTokenResponse> {
+  async refresh(
+    refreshToken: string,
+  ): Promise<KeycloakTokenResponse | IamTokens> {
+    if (this.iam.enabled) return this.iam.refresh(refreshToken);
+
     const params = this.baseParams();
     params.set('grant_type', 'refresh_token');
     params.set('refresh_token', refreshToken);
@@ -117,7 +140,9 @@ export class AuthService {
    * password prompt — which is not what "log out" means to a user on a shared
    * machine.
    */
-  async logout(refreshToken: string): Promise<void> {
+  async logout(refreshToken: string, idToken?: string): Promise<void> {
+    if (this.iam.enabled) return this.iam.logout(refreshToken, idToken);
+
     const params = this.baseParams();
     params.set('refresh_token', refreshToken);
 
@@ -134,6 +159,8 @@ export class AuthService {
 
   /** The URL that also ends the browser's Keycloak SSO session. */
   endSessionUrl(idToken?: string): string {
+    if (this.iam.enabled) return this.iam.endSessionUrl(idToken);
+
     const params = new URLSearchParams({
       post_logout_redirect_uri: this.setting('postLogoutRedirectUri'),
       client_id: this.setting('clientId'),

@@ -228,6 +228,7 @@ export const LAKE_SOURCES: readonly LakeSource[] = [
     watermark: 't."updatedAt"',
     exclude: [
       'keycloakId',
+      'iamUserId',
       'email',
       'username',
       'firstName',

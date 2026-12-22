@@ -23,6 +23,7 @@ import { PrincipalGuard } from './principal/principal.guard';
 import { PrincipalModule } from './principal/principal.module';
 import { RolesModule } from './roles/roles.module';
 import { UsersModule } from './users/users.module';
+import iamConfig from './auth/iam.config';
 import keycloakConfig from './auth/keycloak.config';
 import configs from './configs';
 
@@ -44,7 +45,7 @@ import { SystemModule } from './system/system.module';
     ConfigModule.forRoot({
       isGlobal: true,
       envFilePath: ['.env'],
-      load: [configs, keycloakConfig],
+      load: [configs, keycloakConfig, iamConfig],
     }),
     PrismaModule,
     AuditModule,

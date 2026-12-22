@@ -473,6 +473,8 @@ model Company {
 model User {
   id          String     @id @default(uuid())
   keycloakId  String     @unique
+  /// Member id (`sub`) ใน Platform IAM — ผูกด้วยอีเมลตอน login ครั้งแรก (AUTH_PROVIDER=iam)
+  iamUserId   String?    @unique
   username    String     @unique
   email       String?    @unique
   displayName String

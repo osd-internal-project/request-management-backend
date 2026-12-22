@@ -249,6 +249,12 @@ key's scopes through the `x-api-key-scopes` header core forwards on
 `resolve-by-email`, honoured only on the integration client's own token.
 `route-policy.spec.ts` fails for any user-service route with no access policy.
 
+**`AUTH_PROVIDER=iam` moves people's login to Platform IAM; machines stay on Keycloak**
+(22 Dec 2026, [`docs/access/iam-login.md`](./docs/access/iam-login.md)). user-service then
+verifies two issuers. IAM Roles and Scopes are not read. A person is found by
+`users.iamUserId`, linked by email at login; `keycloakId` is left alone. IAM puts
+`client_id` on people's tokens, so ask `isIamPayload` before `isServiceAccount`.
+
 **The org tree lives in this database** (D-08), not in Keycloak groups. It is
 the source of truth for supervisors, which drives data scope, approval step 1,
 and escalation — none of which a Keycloak group can express.
