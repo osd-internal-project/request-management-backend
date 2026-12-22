@@ -1,5 +1,6 @@
 import type { Principal } from '@request-management/share';
 import { CostService } from './cost.service';
+import { fileRegistryStub } from '../files/file-registry.stub';
 
 const presales = {
   userId: 'ps-1',
@@ -110,6 +111,7 @@ function harness(
         ]),
       ),
     } as never,
+    fileRegistryStub(),
   );
   return { service, versions, quotes, requests };
 }

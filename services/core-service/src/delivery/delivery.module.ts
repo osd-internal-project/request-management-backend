@@ -17,6 +17,7 @@ import {
   ProjectInstallConfirmationRepository,
 } from './delivery.repositories';
 import { RunNumberClientModule } from '../run-number/run-number-client.module';
+import { FilesModule } from '../files/files.module';
 
 /**
  * CD-20 Delivery — ส่งมอบและตรวจรับ. Built on the project (PM, CD-18): its
@@ -24,7 +25,7 @@ import { RunNumberClientModule } from '../run-number/run-number-client.module';
  */
 @Module({
   // CD-253 — the SAP client for installment invoices
-  imports: [RunNumberClientModule, PmModule, ErpModule],
+  imports: [FilesModule, RunNumberClientModule, PmModule, ErpModule],
   providers: [
     // CD-250
     DeliveriesService,

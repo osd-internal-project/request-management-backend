@@ -1,6 +1,7 @@
 import { PERMISSIONS_KEY, Principal } from '@request-management/share';
 import { OpportunityActivitiesService } from './opportunity-activities.service';
 import { OpportunitiesController } from './sales.controllers';
+import { fileRegistryStub } from '../files/file-registry.stub';
 
 function principal(): Principal {
   return {
@@ -44,8 +45,8 @@ function harness(
   const activities = {
     findMany: jest.fn(() =>
       Promise.resolve([
-        { id: 'a1', createdBy: 'me', completedBy: 'me' },
-        { id: 'a2', createdBy: 'ghost', completedBy: null },
+        { id: 'a1', createdBy: 'me', completedBy: 'me', photos: [] },
+        { id: 'a2', createdBy: 'ghost', completedBy: null, photos: [] },
       ]),
     ),
     findFirst: jest.fn(() =>
@@ -106,6 +107,7 @@ function harness(
     timeline as never,
     audit as never,
     transactions as never,
+    fileRegistryStub(),
   );
 
   return { service, activities, audits, timelineEvents, summaryWrites };

@@ -3,6 +3,7 @@ import type { Principal } from '@request-management/share';
 import { DocumentFilesService } from './document-files.service';
 import { DocumentsService, type DocumentRow } from './documents.service';
 import { documentNumbersStub } from '../run-number/document-numbers.stub';
+import { fileRegistryStub } from '../files/file-registry.stub';
 
 const admin = {
   userId: 'u-admin',
@@ -82,6 +83,7 @@ function harness(rows: DocumentRow[] = [row()]) {
     people as never,
     transactions as never,
     audit as never,
+    fileRegistryStub(),
   );
   const files = new DocumentFilesService(
     service,
@@ -89,6 +91,7 @@ function harness(rows: DocumentRow[] = [row()]) {
     audit as never,
     storage as never,
     documentNumbersStub(),
+    fileRegistryStub(),
   );
   return { service, files, documents, tx, audit, storage };
 }

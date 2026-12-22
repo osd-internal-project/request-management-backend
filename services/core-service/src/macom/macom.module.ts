@@ -17,6 +17,7 @@ import {
   ContentItemRepository,
 } from './macom.repositories';
 import { RunNumberClientModule } from '../run-number/run-number-client.module';
+import { FilesModule } from '../files/files.module';
 
 /**
  * CD-15 MACOM — การตลาดและสื่อสาร. Built on the CRM campaign (CD-71): its
@@ -24,6 +25,7 @@ import { RunNumberClientModule } from '../run-number/run-number-client.module';
  */
 @Module({
   imports: [
+    FilesModule,
     RunNumberClientModule,
     CrmModule,
     AccessModule,

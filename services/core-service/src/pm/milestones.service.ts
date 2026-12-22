@@ -38,6 +38,10 @@ import {
   ProjectRepository,
 } from './project.repositories';
 import { ProjectsService } from './projects.service';
+import {
+  FileRegistry,
+  type StoredUpload,
+} from '../files/file-registry.service';
 
 export const MAX_EVIDENCE_BYTES = 25 * 1024 * 1024;
 export const EVIDENCE_TYPES = [
@@ -141,6 +145,7 @@ export class MilestonesService {
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
+    private readonly registry: FileRegistry,
   ) {}
 
   async list(projectId: string, actor: Principal, now = new Date()) {
@@ -185,8 +190,12 @@ export class MilestonesService {
     ]);
     const today = bangkokDay(now);
     const penalty = await this.penaltyOf(projectId);
+    const numbers = await this.registry.numbersOf(
+      project.companyId,
+      rows.map((row) => row.evidenceKey),
+    );
     const milestones = rows.map((row) =>
-      this.present(row, names, today, penalty),
+      this.present(row, names, today, penalty, numbers.get(row.evidenceKey)),
     );
     return {
       canEdit,
@@ -566,12 +575,19 @@ export class MilestonesService {
       mime: string;
       size: number;
     } | null = null;
+    let upload: StoredUpload | null = null;
     if (file) {
       const name = safeFileName(file.originalname);
       const key = `projects/${projectId}/milestones/${milestoneId}/${randomUUID()}/${name}`;
-      await this.storage.put(key, file.buffer, {
-        contentType: file.mimetype,
-        size: file.size,
+      upload = await this.registry.store(this.storage, {
+        companyId: project.companyId,
+        group: 'PROJECT',
+        sourceId: projectId,
+        storageKey: key,
+        fileName: name,
+        mimeType: file.mimetype,
+        content: file.buffer,
+        uploadedBy: actor.userId,
       });
       evidence = { key, name, mime: file.mimetype, size: file.size };
     }
@@ -596,6 +612,7 @@ export class MilestonesService {
         if (!updated.count) {
           throw new AppError('CONFLICT', 'หมุดหมายนี้บรรลุหรือยกเลิกไปแล้ว');
         }
+        if (upload) await this.registry.register(upload, { prisma });
         await this.audit.record(
           {
             eventType: 'pm.milestone.achieved',
@@ -608,6 +625,7 @@ export class MilestonesService {
               achievedOn,
               evidenceNote,
               evidenceFile: evidence?.name ?? null,
+              evidenceFileNo: upload?.fileNo ?? null,
               installmentId: current.installmentId,
             },
           },
@@ -673,6 +691,7 @@ export class MilestonesService {
     names: Map<string, string>,
     today: string,
     terms: { rate: PenaltyRate | null; contractValue: number | null },
+    evidenceFileNo: string | undefined,
   ) {
     const criteria = readCriteria(row.criteria);
     const due = day(row.dueOn);
@@ -724,7 +743,11 @@ export class MilestonesService {
         : null,
       evidenceNote: row.evidenceNote,
       evidenceFile: row.evidenceName
-        ? { name: row.evidenceName, size: row.evidenceSize }
+        ? {
+            name: row.evidenceName,
+            size: row.evidenceSize,
+            fileNo: evidenceFileNo ?? null,
+          }
         : null,
     };
   }
