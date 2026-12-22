@@ -34,6 +34,7 @@ function serviceWith(
     createFails?: boolean;
     attachments?: Record<string, unknown>[];
     status?: string;
+    fileNo?: string | null;
   } = {},
 ) {
   const request = { ...REQUEST, status: options.status ?? REQUEST.status };
@@ -46,6 +47,15 @@ function serviceWith(
       : Promise.resolve(data),
   );
   const record = jest.fn(() => Promise.resolve());
+
+  const registry = {
+    issue: jest.fn(() =>
+      Promise.resolve(
+        options.fileNo === undefined ? 'REQF-OSD-26120001' : options.fileNo,
+      ),
+    ),
+    register: jest.fn(() => Promise.resolve()),
+  };
 
   const service = new AttachmentsService(
     {
@@ -66,9 +76,18 @@ function serviceWith(
       execute: jest.fn((work: (prisma: unknown) => unknown) => work({})),
     } as never,
     storage,
+    registry as never,
   );
 
-  return { service, storage, create, record, recordEdit, announceEdit };
+  return {
+    service,
+    storage,
+    registry,
+    create,
+    record,
+    recordEdit,
+    announceEdit,
+  };
 }
 
 describe('AttachmentsService.upload (REQ-03)', () => {
@@ -90,6 +109,37 @@ describe('AttachmentsService.upload (REQ-03)', () => {
       expect.objectContaining({ eventType: 'request.attachment.added' }),
       expect.anything(),
     );
+  });
+
+  it('gives the file its number and names the request it came from', async () => {
+    const { service, registry } = serviceWith();
+
+    const row = await service.upload('req-1', FILE, 'QUOTE', actor);
+
+    expect(registry.issue).toHaveBeenCalledWith(
+      'company-osd',
+      'REQUEST',
+      row.id,
+    );
+    expect(row.fileNo).toBe('REQF-OSD-26120001');
+    expect(registry.register).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        fileNo: 'REQF-OSD-26120001',
+        storageKey: row.storageKey,
+        sourceType: 'REQUEST',
+        sourceId: 'req-1',
+      }),
+    );
+  });
+
+  it('attaches without a number while no format is set', async () => {
+    const { service, storage } = serviceWith({ fileNo: null });
+
+    const row = await service.upload('req-1', FILE, 'QUOTE', actor);
+
+    expect(row.fileNo).toBeNull();
+    expect(storage.has(row.storageKey)).toBe(true);
   });
 
   it('keeps a draft upload off the timeline', async () => {

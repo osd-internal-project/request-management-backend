@@ -33,6 +33,7 @@ import {
   SaveLegalContractDto,
 } from './dto/legal-contract.dto';
 import { bangkokDay } from './kyc-rules';
+import { DocumentNumbersService } from '../run-number/document-numbers.service';
 
 export const MAX_CONTRACT_FILE_BYTES = 25 * 1024 * 1024;
 export const CONTRACT_FILE_TYPES = [
@@ -68,6 +69,7 @@ const asDate = (day: string) => new Date(`${day}T00:00:00Z`);
 
 const LIST_SELECT = {
   id: true,
+  runNo: true,
   contractNo: true,
   title: true,
   kind: true,
@@ -141,6 +143,7 @@ export class LegalContractsService {
     private readonly transactions: PrismaTransactionService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly master: ContractMasterNotifier,
+    private readonly numbers: DocumentNumbersService,
   ) {}
 
   async list(actor: Principal, query: ListContractsQueryDto) {
@@ -248,6 +251,7 @@ export class LegalContractsService {
       await this.assertMaster(companyId, { kind, ...party }, masterId);
     }
     await this.assertNumberFree(companyId, contractNo);
+    const runNo = await this.numbers.next('CONTRACT', companyId);
 
     return this.transactions.execute(async (prisma) => {
       const row = (await this.contracts.create(
@@ -260,6 +264,7 @@ export class LegalContractsService {
             kind,
             ...ndaFields(kind, dto),
             masterContractId: masterId,
+            runNo,
             contractNo,
             title,
             startOn: startOn ? asDate(startOn) : null,

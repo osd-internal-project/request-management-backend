@@ -18,13 +18,22 @@
 import { writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { RUN_NUMBER_FALLBACK } from '../share/src/run-number/run-number-fallback';
-import { RUN_NUMBER_DOC_TYPES } from '../share/src/run-number/run-number.types';
+import {
+  FILE_DOC_TYPE,
+  RUN_NUMBER_DOC_TYPES,
+  type RunNumberFallbackDocType,
+} from '../share/src/run-number/run-number.types';
 import { SNAPSHOT_PATH } from './osd-snapshot';
 import { lit } from './osd-snapshot-sql';
 
 const OUT_DIR = join(dirname(SNAPSHOT_PATH), 'sql');
 export const RUN_NUMBER_ACTOR = 'script:osd-run-number-settings';
 const COMPANY_CODE = 'OSD';
+
+/** `FILE` is left out: its formats are the user's to set, never seeded. */
+export const SEEDED_DOC_TYPES = RUN_NUMBER_DOC_TYPES.filter(
+  (docType): docType is RunNumberFallbackDocType => docType !== FILE_DOC_TYPE,
+);
 
 export interface RunNumberSql {
   readonly sql: string;
@@ -34,7 +43,7 @@ export interface RunNumberSql {
 
 /** The wanted rows as a `VALUES` list: one `*` row per document type. */
 function wantedRows(): string {
-  return RUN_NUMBER_DOC_TYPES.map((docType) => {
+  return SEEDED_DOC_TYPES.map((docType) => {
     const f = RUN_NUMBER_FALLBACK[docType];
     return `    (${[docType, f.pattern, f.seqPadding, f.startNumber, f.resetPeriod].map(lit).join(', ')})`;
   }).join(',\n');
@@ -47,7 +56,7 @@ export function runNumberSql(): RunNumberSql {
 
   const sql = `-- run_number_settings ของบริษัท OSD บน prod (เลขรัน). Run with psql -1 -v ON_ERROR_STOP=1
 -- สร้างโดย yarn osd:run-number-sql — แก้ด้วยมือไม่มีผล
--- ใส่ ${RUN_NUMBER_DOC_TYPES.length} แถว (scope '*') ค่าเท่ากับรูปแบบสำรองที่ระบบใช้ออกเลขอยู่ตอนนี้ → เลขที่ออกไปแล้วไม่เปลี่ยนรูปแบบ
+-- ใส่ ${SEEDED_DOC_TYPES.length} แถว (scope '*') ค่าเท่ากับรูปแบบสำรองที่ระบบใช้ออกเลขอยู่ตอนนี้ → เลขที่ออกไปแล้วไม่เปลี่ยนรูปแบบ
 -- ไม่แตะ run_number_counters → เลขถัดไปต่อจากเลขสุดท้าย · แถวที่มีอยู่แล้วไม่แก้ (ON CONFLICT DO NOTHING)
 -- ตรวจก่อน/หลังด้วย 22a-run-number-settings-check.sql · ย้อนด้วย 22a-run-number-settings-rollback.sql
 
@@ -132,7 +141,7 @@ function main(): void {
   writeFileSync(join(OUT_DIR, '22a-run-number-settings.sql'), out.sql);
   writeFileSync(join(OUT_DIR, '22a-run-number-settings-check.sql'), out.check);
   writeFileSync(join(OUT_DIR, '22a-run-number-settings-rollback.sql'), out.rollback);
-  console.log(`run_number_settings ${RUN_NUMBER_DOC_TYPES.length} ชนิด → ${OUT_DIR}`);
+  console.log(`run_number_settings ${SEEDED_DOC_TYPES.length} ชนิด → ${OUT_DIR}`);
 }
 
 if (require.main === module) main();

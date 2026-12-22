@@ -19,6 +19,7 @@ import { safeFileName } from '../requests/attachments.service';
 import { certificatePdf } from './certificate-pdf';
 import { DeliveriesService } from './deliveries.service';
 import { SendCertificateDto } from './delivery.dto';
+import { DocumentNumbersService } from '../run-number/document-numbers.service';
 
 const day = (value: Date) => value.toISOString().slice(0, 10);
 const REF = 'acceptance_certificate';
@@ -88,6 +89,7 @@ export class AcceptanceCertificatesService implements OnModuleInit {
     private readonly prisma: PrismaService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly audit: AuditWriter,
+    private readonly numbers: DocumentNumbersService,
   ) {}
 
   onModuleInit(): void {
@@ -207,7 +209,9 @@ export class AcceptanceCertificatesService implements OnModuleInit {
           : 'ใบรับรองส่งลงนามอยู่ — ถอนก่อนจึงสร้างใหม่ได้',
       );
     }
-    const certificateNo = `AC-${project.projectNo}-${round.seq}`;
+    const certificateNo =
+      existing?.certificateNo ??
+      (await this.numbers.next('ACCEPTANCE_CERTIFICATE', project.companyId));
     const pdf = await certificatePdf(
       await this.facts(project.companyId, projectId, round, certificateNo),
     );
@@ -406,7 +410,8 @@ export class AcceptanceCertificatesService implements OnModuleInit {
       });
     }
     const certificateNo =
-      existing?.certificateNo ?? `AC-${project.projectNo}-${round.seq}`;
+      existing?.certificateNo ??
+      (await this.numbers.next('ACCEPTANCE_CERTIFICATE', project.companyId));
     await this.prisma.acceptanceCertificate.upsert({
       where: { acceptanceId },
       create: {

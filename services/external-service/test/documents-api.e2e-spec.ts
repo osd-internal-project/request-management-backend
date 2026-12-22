@@ -81,10 +81,14 @@ const SCOPE_DB = process.env.EXTERNAL_SMOKE_DB_URL;
       const { DocumentsApiModule } = jest.requireActual<
         typeof import('../src/documents/documents.module')
       >('../src/documents/documents.module');
-      const { ApiKeyService, DocumentFilesService, RemotePrincipalService } =
-        jest.requireActual<typeof import('@request-management/core-service')>(
-          '@request-management/core-service',
-        );
+      const {
+        ApiKeyService,
+        DocumentFilesService,
+        DocumentNumbersService,
+        RemotePrincipalService,
+      } = jest.requireActual<
+        typeof import('@request-management/core-service')
+      >('@request-management/core-service');
       const { PrismaService } = jest.requireActual<
         typeof import('@request-management/share')
       >('@request-management/share');
@@ -114,6 +118,9 @@ const SCOPE_DB = process.env.EXTERNAL_SMOKE_DB_URL;
           resolve: (authorization: string) =>
             Promise.resolve(robot(authorization)),
         })
+        // run-number-service is another process, not under test here
+        .overrideProvider(DocumentNumbersService)
+        .useValue({ next: () => Promise.resolve(`DOC-${randomUUID()}`) })
         .overrideProvider(ApiKeyService)
         .useValue({
           resolve: (presented: string) => {

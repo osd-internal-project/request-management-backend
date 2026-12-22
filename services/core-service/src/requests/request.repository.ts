@@ -13,6 +13,7 @@ import type {
   RequestStatus,
   RequestType,
 } from '@prisma/client';
+import { withFileNumbers } from '../files/stored-files';
 
 /** Statuses that still sit in somebody's queue — what auto-receive balances on. */
 const OPEN_FOR_LOAD: readonly RequestStatus[] = [
@@ -259,9 +260,13 @@ export const REQUEST_DETAIL_INCLUDE = {
   },
 } satisfies Prisma.RequestInclude;
 
-export type RequestDetail = Prisma.RequestGetPayload<{
+type RequestDetailRow = Prisma.RequestGetPayload<{
   include: typeof REQUEST_DETAIL_INCLUDE;
 }>;
+
+export type RequestDetail = Omit<RequestDetailRow, 'attachments'> & {
+  attachments: (RequestAttachment & { fileNo: string | null })[];
+};
 
 @Injectable()
 export class RequestRepository extends BaseRepository<
@@ -324,13 +329,26 @@ export class RequestRepository extends BaseRepository<
     return row?.id ?? null;
   }
 
-  findDetail(id: string, option?: TxOption): Promise<RequestDetail | null> {
+  async findDetail(
+    id: string,
+    option?: TxOption,
+  ): Promise<RequestDetail | null> {
     const client = option?.prisma ?? this.prisma;
 
-    return client.request.findUnique({
+    const found = await client.request.findUnique({
       where: { id },
       include: REQUEST_DETAIL_INCLUDE,
     });
+    return (
+      found && {
+        ...found,
+        attachments: await withFileNumbers(
+          client,
+          found.companyId,
+          found.attachments,
+        ),
+      }
+    );
   }
 
   /**

@@ -23,6 +23,7 @@ import { PmModule } from '../pm/pm.module';
 import { RequestModule } from '../request/request.module';
 import { AssistantController } from './assistant.controller';
 import { AssistantService } from './assistant.service';
+import { RunNumberClientModule } from '@request-management/core-service';
 
 /**
  * `api/v1/assistant/*` — the personal assistant's questions (CD-276).
@@ -35,6 +36,7 @@ import { AssistantService } from './assistant.service';
  */
 @Module({
   imports: [
+    RunNumberClientModule,
     PmModule,
     CoreCrmModule,
     SupportModule,

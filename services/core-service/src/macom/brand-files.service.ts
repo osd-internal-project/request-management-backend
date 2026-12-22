@@ -15,6 +15,7 @@ import { fileProblems, mayOpenVersion, nextVersionNo } from './brand-rules';
 import { BrandService, type VersionRow } from './brand.service';
 import { CreateBrandAssetDto } from './macom.dto';
 import { BrandAssetVersionRepository } from './macom.repositories';
+import { DocumentNumbersService } from '../run-number/document-numbers.service';
 
 type Upload =
   | { originalname: string; mimetype: string; size: number; buffer: Buffer }
@@ -33,12 +34,14 @@ export class BrandFilesService {
     private readonly transactions: PrismaTransactionService,
     private readonly audit: AuditWriter,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
+    private readonly numbers: DocumentNumbersService,
   ) {}
 
   /** A new asset with its first version (waiting for approval). */
   async create(actor: Principal, dto: CreateBrandAssetDto, file: Upload) {
     const typeCode = await this.brand.approvalType(actor.activeCompanyId);
     const upload = this.check(file);
+    const runNo = await this.numbers.next('BRAND_ASSET', actor.activeCompanyId);
     const assetId = randomUUID();
     const stored = await this.store(assetId, upload);
     const versionId = randomUUID();
@@ -48,6 +51,7 @@ export class BrandFilesService {
           data: {
             id: assetId,
             companyId: actor.activeCompanyId,
+            runNo,
             category: dto.category,
             name: dto.name.trim(),
             description: dto.description?.trim() || null,

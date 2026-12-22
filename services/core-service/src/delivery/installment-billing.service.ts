@@ -16,6 +16,7 @@ import { RequestsService } from '../requests/requests.service';
 import { billingBlockers, installmentReference } from './billing-rules';
 import { DeliveriesService } from './deliveries.service';
 import { InstallmentErpSyncService } from './installment-erp-sync.service';
+import { DocumentNumbersService } from '../run-number/document-numbers.service';
 
 const day = (value: Date) => value.toISOString().slice(0, 10);
 /** Finance has posted it (or been paid): only a credit note undoes that. */
@@ -30,6 +31,7 @@ const KIND_TH: Record<string, string> = {
 
 interface InvoiceRow {
   id: string;
+  runNo: string | null;
   seq: number;
   status: string;
   reference: string;
@@ -75,6 +77,7 @@ export class InstallmentBillingService implements OnModuleInit {
     private readonly events: DomainEventsService,
     private readonly erpSync: InstallmentErpSyncService,
     private readonly audit: AuditWriter,
+    private readonly numbers: DocumentNumbersService,
   ) {}
 
   onModuleInit(): void {
@@ -138,6 +141,7 @@ export class InstallmentBillingService implements OnModuleInit {
           blockers: gate.blockers,
           exceptionable: gate.exceptionable,
           invoice: invoice && {
+            runNo: invoice.runNo,
             status: invoice.status,
             confirmedAt: invoice.confirmedAt,
             cancelledAt: invoice.cancelledAt,
@@ -190,11 +194,13 @@ export class InstallmentBillingService implements OnModuleInit {
       erpStatus: 'pending',
       erpLastError: null,
     };
+    const runNo = await this.runNoFor(ctx.invoices, project, seq);
     const saved = await this.prisma.installmentInvoice.upsert({
       where: { contractId_seq: { contractId: ctx.contract.id, seq } },
       create: {
         ...data,
         companyId: project.companyId,
+        runNo,
         projectId,
         contractId: ctx.contract.id,
         seq,
@@ -213,6 +219,17 @@ export class InstallmentBillingService implements OnModuleInit {
     });
     this.erpSync.kickCreate(saved.id);
     return this.view(actor, projectId);
+  }
+
+  /** Issued once per installment: sending it again keeps the number it has. */
+  private async runNoFor(
+    invoices: readonly InvoiceRow[],
+    project: { companyId: string },
+    seq: number,
+  ): Promise<string | null> {
+    return invoices.some((row) => row.seq === seq)
+      ? null
+      : this.numbers.next('INSTALLMENT_INVOICE', project.companyId);
   }
 
   /** Withdraw a sent installment while finance has not posted it. */
@@ -315,6 +332,7 @@ export class InstallmentBillingService implements OnModuleInit {
       actor,
     )) as { id: string };
     await this.requests.submit(created.id, actor, authorization);
+    const runNo = await this.runNoFor(ctx.invoices, project, seq);
     const base = {
       exceptionStatus: 'submitted',
       exceptionRequestId: created.id,
@@ -324,6 +342,7 @@ export class InstallmentBillingService implements OnModuleInit {
       where: { contractId_seq: { contractId: ctx.contract.id, seq } },
       create: {
         companyId: project.companyId,
+        runNo,
         projectId,
         contractId: ctx.contract.id,
         seq,

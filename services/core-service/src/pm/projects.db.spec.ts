@@ -123,6 +123,7 @@ import {
   ContractTermsService,
 } from '../crm/contract-terms.service';
 import { Readable } from 'node:stream';
+import { documentNumbersStub } from '../run-number/document-numbers.stub';
 
 /**
  * CD-175 — opening a project runs on a relation filter (`project: null`),
@@ -258,6 +259,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
         transactions,
         {} as never,
         { changed: () => Promise.resolve(0) } as never,
+        documentNumbersStub(),
       );
 
       const contract = await prisma.customerContract.create({
