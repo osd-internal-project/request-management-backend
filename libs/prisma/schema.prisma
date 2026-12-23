@@ -312,16 +312,6 @@ enum CustomerTouchType {
   social
 }
 
-/// CRM — ขั้นของโอกาสการขาย. `won`/`lost` เป็นสถานะปิด; ปิดแพ้ต้องมีเหตุผลมาตรฐาน
-/// (spec: "ปิดแพ้ต้องระบุเหตุผลจากรายการมาตรฐานเพื่อนำมาวิเคราะห์ได้").
-enum OpportunityStage {
-  qualifying
-  proposing
-  negotiating
-  won
-  lost
-}
-
 /// CRM — สถานะใบสั่งขาย (Sale Order). PO 10 ก.ย. 2569: ลูกค้าในทะเบียน "เกิด"
 /// ที่จุดเปิดใบสั่งขายเท่านั้น — ขั้นตอนก่อนหน้า (Lead, โอกาสการขาย) เป็นผู้มุ่งหวัง.
 enum SaleOrderStatus {
@@ -2773,6 +2763,10 @@ model CrmCompanyConfig {
   /// ตั้งค่า Product Group. `[]` = ชุดตั้งต้น (`DEFAULT_LEAD_PRODUCT_GROUPS`).
   leadProductGroups Json @default("[]")
 
+  /// ขั้นของโอกาสการขาย `[{code, label, color, active}]` ตามลำดับที่แสดง — แก้จาก
+  /// หน้าตั้งค่าสถานะโอกาสการขาย. `[]` = ชุดตั้งต้น (`DEFAULT_OPPORTUNITY_STAGES`).
+  opportunityStages Json @default("[]")
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   updatedBy String?
@@ -3189,7 +3183,9 @@ model Opportunity {
 
   title String
 
-  stage           OpportunityStage    @default(qualifying)
+  /// รหัสขั้นจากรายการของบริษัท (`crm_company_configs.opportunityStages`, หน้า
+  /// ตั้งค่าสถานะโอกาสการขาย). `won`/`lost` เป็นขั้นปิดที่โค้ดยึด — ที่เหลือคือขั้นเปิด.
+  stage           String              @default("qualifying")
   /// CD-86 — ลูกค้าใหม่ / ขายเพิ่ม / ขายข้าม / ต่ออายุ.
   dealType        OpportunityDealType @default(new_business)
   amount          Decimal?            @db.Decimal(14, 2)

@@ -681,6 +681,31 @@ export class LeadSubProductDto {
   active?: boolean;
 }
 
+/** One stage of the opportunity pipeline (ตั้งค่าสถานะโอกาสการขาย). */
+export class OpportunityStageDto {
+  /** ค่าที่ลง `opportunities.stage` — a–z, 0–9, ขีดล่าง ขึ้นต้นด้วยตัวอักษร. */
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
+  code!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  label!: string;
+
+  /** ชื่อสีของ antd Tag เช่น `blue`, `gold`. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  color?: string;
+
+  /** false = เลิกให้เลือก แต่ดีลเดิมยังแสดงชื่อนี้. สถานะระบบปิดไม่ได้. */
+  @IsOptional()
+  @IsBoolean()
+  active?: boolean;
+}
+
 /** One choice of a Lead's Product Group, with its Sub Products. */
 export class LeadProductGroupDto {
   /** ค่าที่ลง `leads.product_group`. */
@@ -1180,6 +1205,17 @@ export class UpdateCrmConfigDto {
   @ValidateNested({ each: true })
   @Type(() => LeadProductGroupDto)
   product_groups?: LeadProductGroupDto[];
+
+  /**
+   * ขั้นของโอกาสการขายตามลำดับที่แสดง (แทนที่ทั้งรายการ); `[]` = กลับไปใช้ชุด
+   * ตั้งต้น. สถานะระบบ (qualifying, proposing, negotiating, won, lost) ต้องอยู่ครบ.
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @ValidateNested({ each: true })
+  @Type(() => OpportunityStageDto)
+  opportunity_stages?: OpportunityStageDto[];
 
   /** CD-61: KYC ใช้ได้กี่เดือนก่อนต้องทบทวน ตามระดับความเสี่ยง. */
   @IsOptional()
