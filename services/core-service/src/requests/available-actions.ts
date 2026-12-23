@@ -55,6 +55,7 @@ export type RequestAction =
   | 'send_back'
   | 'cancel'
   | 'close'
+  | 'reopen'
   | 'create_child';
 
 /**
@@ -385,6 +386,17 @@ export const ACTIONS: readonly ActionSpec[] = [
     fields: [{ name: 'note', required: false }],
   },
   {
+    // The other answer to a completed result: it is not done, so it goes back
+    // to the person responsible (23 ธ.ค. 2569). `approved` is not offered —
+    // an approver already judged that one.
+    action: 'reopen',
+    from: ['completed'],
+    to: ['in_progress'],
+    authority: 'requester',
+    scopePermission: null,
+    fields: [{ name: 'reason', required: true }],
+  },
+  {
     action: 'comment',
     from: LIVE_STATUSES,
     to: [],
@@ -639,6 +651,7 @@ export function availableActions(
 const REPLACED_BY_FLOW_V2: ReadonlySet<RequestAction> = new Set([
   'complete',
   'close',
+  'reopen',
   'resubmit',
   'return',
 ]);
@@ -674,6 +687,8 @@ function offeredOnFlow(
   if (action === 'assign') {
     return assignableFrom(schema).includes(request.status);
   }
+  // Imported work may name nobody: there is no one to send it back to.
+  if (action === 'reopen' && !holderUserIdOf(request)) return false;
   return !(schema === 2 && REPLACED_BY_FLOW_V2.has(action));
 }
 
@@ -743,6 +758,7 @@ export const ACTION_PERMISSIONS: Readonly<Record<RequestAction, Permission>> = {
   send_back: 'approval.decide',
   cancel: 'request.cancel.own',
   close: 'request.create',
+  reopen: 'request.create',
   /*
     Listed for completeness, never reached: a child request is an ordinary
     request raised through the create route, and the dispatcher refuses this

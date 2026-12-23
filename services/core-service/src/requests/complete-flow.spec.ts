@@ -69,7 +69,7 @@ function serviceWith(options: {
     $queryRaw: jest.fn(() => Promise.resolve([])),
     requestEvent: {
       findFirst: jest.fn(() =>
-        Promise.resolve(options.accepted ? { id: 'event-1' } : null),
+        Promise.resolve(options.accepted ? { type: 'request.accepted' } : null),
       ),
       create: jest.fn((_args: { data: Record<string, unknown> }) =>
         Promise.resolve({}),
@@ -192,7 +192,10 @@ describe('completing a request decides whether the result is checked', () => {
     expect(result).toMatchObject({ status: 'closed' });
     expect(updates.map((update) => update.status)).toEqual(['closed']);
     expect(events().map((event) => [event.type, event.data])).toEqual([
-      ['request.accepted', { reason: 'no_approval_matrix', accepted_at: 'close' }],
+      [
+        'request.accepted',
+        { reason: 'no_approval_matrix', accepted_at: 'close' },
+      ],
       ['request.closed', undefined],
     ]);
     expect(slaStop).toHaveBeenCalledWith(expect.anything(), 'req-1', 'met');
@@ -226,12 +229,15 @@ describe('completing a request decides whether the result is checked', () => {
     expect(updates).toHaveLength(0);
   });
 
-  it('answers not found for a request outside the caller\'s reach', async () => {
+  it("answers not found for a request outside the caller's reach", async () => {
     expect.assertions(1);
 
     const { service } = serviceWith({
       hasMatrix: false,
-      request: inProgressRequest({ status: 'completed', companyId: 'company-other' }),
+      request: inProgressRequest({
+        status: 'completed',
+        companyId: 'company-other',
+      }),
     });
 
     try {

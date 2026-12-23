@@ -109,7 +109,9 @@ export const REQUEST_TRANSITIONS: Readonly<
   // The branch: a type with an approval matrix is checked; one without stays
   // `completed` (nobody approved it) until the requester closes. `approved`
   // remains for a ladder whose every level was skipped.
-  completed: ['pending_approval', 'approved', 'closed'],
+  // `in_progress`: the requester found the work unfinished and sent it back to
+  // whoever did it (`reopen`, 23 ธ.ค. 2569).
+  completed: ['pending_approval', 'approved', 'closed', 'in_progress'],
   // Sending back goes to `in_progress` — the work returns to the team that did
   // it. `returned` means "back with the requester", which is a different place.
   /*

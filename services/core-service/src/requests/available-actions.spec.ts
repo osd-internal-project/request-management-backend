@@ -188,6 +188,51 @@ describe('authority matches the handler, role by role', () => {
     );
   });
 
+  describe('reopen — the requester sends finished work back (23 ธ.ค. 2569)', () => {
+    const offered = (
+      overrides: Parameters<typeof request>[0],
+      who: string = REQUESTER,
+    ) => names(availableActions(request(overrides), actor(who)));
+
+    it("is the requester's alone", () => {
+      expect(offered({ status: 'completed' })).toContain('reopen');
+      expect(offered({ status: 'completed' }, ASSIGNEE)).not.toContain(
+        'reopen',
+      );
+      expect(offered({ status: 'completed' }, RECEIVER)).not.toContain(
+        'reopen',
+      );
+    });
+
+    it('starts from completed only', () => {
+      for (const status of Object.values(RequestStatus)) {
+        expect(offered({ status }).includes('reopen')).toBe(
+          status === 'completed',
+        );
+      }
+    });
+
+    it('needs somebody to go back to', () => {
+      expect(
+        offered({
+          status: 'completed',
+          assigneeUserId: null,
+          receiverUserId: null,
+        }),
+      ).not.toContain('reopen');
+    });
+
+    it('is not offered on a v2 flow, which has its own way back', () => {
+      expect(
+        offered({
+          status: 'completed',
+          flowVersionId: 'fv-2',
+          flowVersion: { schemaVersion: 2 },
+        }),
+      ).not.toContain('reopen');
+    });
+  });
+
   it('lets the requester close a completed result that needed no approval', () => {
     const completed = request({ status: 'completed' });
 
