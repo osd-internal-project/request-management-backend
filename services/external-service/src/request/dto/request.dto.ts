@@ -312,6 +312,25 @@ export class ExternalActionDto {
   @IsString()
   assignee_user_id?: string;
 
+  /** `change_receiver` — who the requester sends it to instead. */
+  @ApiPropertyOptional({
+    description:
+      '**`change_receiver`** — id ของผู้รับเรื่องคนใหม่ · ไม่ส่ง = เข้าคิวของทีมใน `receiver_org_unit_id` · ' +
+      'ใช้ได้ตอนคำขอถูกส่งกลับ หรือส่งแล้วแต่ยังไม่มีใครรับเรื่อง',
+  })
+  @IsOptional()
+  @IsString()
+  receiver_user_id?: string;
+
+  /** `change_receiver` — the team, when it is not the new receiver's own. */
+  @ApiPropertyOptional({
+    description:
+      '**`change_receiver`** — id ของทีมผู้รับใหม่ · ต้องส่งอย่างน้อยหนึ่งอย่างกับ `receiver_user_id`',
+  })
+  @IsOptional()
+  @IsString()
+  receiver_org_unit_id?: string;
+
   /** `return` — one of the type's own `returnReasonCodes` (REQ-04). */
   @ApiPropertyOptional({
     description:

@@ -398,6 +398,7 @@ export class RequestApiService {
               dto.assignee_user_id,
               'assignee_user_id',
             ),
+            note: dto.note,
           },
           actor,
         );
@@ -409,6 +410,16 @@ export class RequestApiService {
               dto.assignee_user_id,
               'assignee_user_id',
             ),
+            note: dto.note,
+          },
+          actor,
+        );
+      case 'change_receiver':
+        return this.requests.changeReceiver(
+          id,
+          {
+            receiver_user_id: dto.receiver_user_id,
+            receiver_org_unit_id: dto.receiver_org_unit_id,
             note: dto.note,
           },
           actor,

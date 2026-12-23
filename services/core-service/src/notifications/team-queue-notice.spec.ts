@@ -176,12 +176,27 @@ describe('a request queued for a team tells the team', () => {
 
     await service.requestHandedOver(
       'req-1',
-      { ...draftBefore, status: 'submitted' },
+      { ...draftBefore, status: 'submitted', receiverOrgUnitId: TEAM },
       { userId: 'u-head', displayName: 'หัวหน้า' },
       'return',
     );
 
     expect(created.map((row) => row.eventType)).not.toContain(
+      'request.team_queued',
+    );
+  });
+
+  it('tells the new team when the requester moves it from another queue', async () => {
+    const { service, created } = serviceWith(queued);
+
+    await service.requestHandedOver(
+      'req-1',
+      { ...draftBefore, status: 'submitted', receiverOrgUnitId: 'ou-other' },
+      requester,
+      'change_receiver',
+    );
+
+    expect(created.map((row) => row.eventType)).toContain(
       'request.team_queued',
     );
   });

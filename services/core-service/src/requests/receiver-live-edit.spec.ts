@@ -111,6 +111,19 @@ function serviceWith(
 }
 
 describe('the receiver saves its form without finishing (14 ธ.ค. 2569)', () => {
+  it('refuses the receiver who handed the work on (23 ธ.ค. 2569)', async () => {
+    const { service, update } = serviceWith('in_progress');
+
+    await expect(
+      service.saveReceiverForm(
+        'req-1',
+        { data: { result: 'แก้ทีหลัง' } } as never,
+        principal(RECEIVER),
+      ),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it.each(['in_progress', 'on_hold'])(
     'keeps a %s save as a draft: saved and audited, no timeline entry, nobody told',
     async (status) => {
@@ -120,7 +133,7 @@ describe('the receiver saves its form without finishing (14 ธ.ค. 2569)', () 
       await service.saveReceiverForm(
         'req-1',
         { data: { remark: 'รออะไหล่' }, expected_updated_at: LOADED_AT },
-        principal(RECEIVER),
+        principal(WORKER),
       );
 
       expect(update).toHaveBeenCalledWith(
@@ -128,7 +141,7 @@ describe('the receiver saves its form without finishing (14 ธ.ค. 2569)', () 
           where: { id: 'req-1', updatedAt: new Date(LOADED_AT) },
           data: {
             receiverFormData: { result: 'ติดตั้งแล้ว', remark: 'รออะไหล่' },
-            updatedBy: RECEIVER,
+            updatedBy: WORKER,
           },
         },
         expect.anything(),
@@ -186,7 +199,7 @@ describe('the receiver saves its form without finishing (14 ธ.ค. 2569)', () 
       service.saveReceiverForm(
         'req-1',
         { data: { result: '' } },
-        principal(RECEIVER),
+        principal(WORKER),
       ),
     ).rejects.toMatchObject({ code: 'REQ_FIELD_MISSING' });
     expect(update).not.toHaveBeenCalled();
@@ -213,7 +226,7 @@ describe('the receiver saves its form without finishing (14 ธ.ค. 2569)', () 
         service.saveReceiverForm(
           'req-1',
           { data: { remark: 'x' } },
-          principal(RECEIVER),
+          principal(WORKER),
         ),
       ).rejects.toMatchObject({ code: 'REQ_STATE_INVALID' });
     },
@@ -226,7 +239,7 @@ describe('the receiver saves its form without finishing (14 ธ.ค. 2569)', () 
       service.saveReceiverForm(
         'req-1',
         { data: { remark: 'x' } },
-        principal(RECEIVER),
+        principal(WORKER),
       ),
     ).rejects.toMatchObject({ code: 'REQ_STEP_INVALID' });
   });
@@ -242,7 +255,7 @@ describe('the receiver saves its form without finishing (14 ธ.ค. 2569)', () 
       service.saveReceiverForm(
         'req-1',
         { data: { remark: 'x' }, expected_updated_at: LOADED_AT },
-        principal(RECEIVER),
+        principal(WORKER),
       ),
     ).rejects.toMatchObject({ code: 'REQ_STALE' });
   });
@@ -285,11 +298,7 @@ describe('work files', () => {
     const { service, removeFile } = serviceWith('in_progress');
 
     await expect(
-      service.removeWorkAttachment(
-        'req-1',
-        'file-request',
-        principal(RECEIVER),
-      ),
+      service.removeWorkAttachment('req-1', 'file-request', principal(WORKER)),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
     expect(removeFile).not.toHaveBeenCalled();
   });
