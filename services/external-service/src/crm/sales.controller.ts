@@ -608,7 +608,7 @@ export class ExternalOpportunitiesController {
   })
   @Get(':id/phone-numbers')
   @Permissions('integration.crm.deal.read')
-  @ActingPermissions('crm.deal.read')
+  @ActingPermissions('crm.deal.read', 'crm.phonenumber.read')
   listPhoneNumbers(
     @Param('id') id: string,
     @CurrentPrincipal() principal: Principal,
@@ -620,7 +620,7 @@ export class ExternalOpportunitiesController {
   @ApiOperation({ summary: 'ค้นเบอร์ว่างจาก Reserve-phone' })
   @Get(':id/phone-numbers/available')
   @Permissions('integration.crm.deal.manage')
-  @ActingPermissions('crm.deal.manage')
+  @ActingPermissions('crm.deal.manage', 'crm.phonenumber.read')
   searchPhoneNumbers(
     @Param('id') id: string,
     @Query() query: SearchPhoneNumbersQueryDto,
@@ -636,7 +636,7 @@ export class ExternalOpportunitiesController {
   @ApiOperation({ summary: 'จองเบอร์ให้โอกาสการขาย' })
   @Post(':id/phone-numbers')
   @Permissions('integration.crm.deal.manage')
-  @ActingPermissions('crm.deal.manage')
+  @ActingPermissions('crm.deal.manage', 'crm.phonenumber.read')
   reservePhoneNumbers(
     @Param('id') id: string,
     @Body() dto: ReservePhoneNumbersDto,
@@ -648,7 +648,7 @@ export class ExternalOpportunitiesController {
   @ApiOperation({ summary: 'ต่ออายุการจองเบอร์ (นับจากวันนี้)' })
   @Post(':id/phone-numbers/:reservationId/extend')
   @Permissions('integration.crm.deal.manage')
-  @ActingPermissions('crm.deal.manage')
+  @ActingPermissions('crm.deal.manage', 'crm.phonenumber.read')
   extendPhoneReservation(
     @Param('id') id: string,
     @Param('reservationId') reservationId: string,
@@ -661,7 +661,7 @@ export class ExternalOpportunitiesController {
   @ApiOperation({ summary: 'ปล่อยเบอร์ที่จองคืน Reserve-phone' })
   @Post(':id/phone-numbers/:reservationId/release')
   @Permissions('integration.crm.deal.manage')
-  @ActingPermissions('crm.deal.manage')
+  @ActingPermissions('crm.deal.manage', 'crm.phonenumber.read')
   releasePhoneReservation(
     @Param('id') id: string,
     @Param('reservationId') reservationId: string,

@@ -31,6 +31,7 @@ function harness(
     lastDone?: Date | null;
     nextDue?: Date | null;
     staleAlertedAt?: Date | null;
+    leadActivities?: Record<string, unknown>[];
   } = {},
 ) {
   const audits: { eventType: string }[] = [];
@@ -45,8 +46,20 @@ function harness(
   const activities = {
     findMany: jest.fn(() =>
       Promise.resolve([
-        { id: 'a1', createdBy: 'me', completedBy: 'me', photos: [] },
-        { id: 'a2', createdBy: 'ghost', completedBy: null, photos: [] },
+        {
+          id: 'a1',
+          createdAt: new Date('2026-09-18T03:00:00Z'),
+          createdBy: 'me',
+          completedBy: 'me',
+          photos: [],
+        },
+        {
+          id: 'a2',
+          createdAt: new Date('2026-09-17T03:00:00Z'),
+          createdBy: 'ghost',
+          completedBy: null,
+          photos: [],
+        },
       ]),
     ),
     findFirst: jest.fn(() =>
@@ -56,6 +69,9 @@ function harness(
     ),
     create: jest.fn(() => Promise.resolve({ id: 'a-new' })),
     update: jest.fn(() => Promise.resolve({ id: 'a1' })),
+  };
+  const leadActivities = {
+    findMany: jest.fn(() => Promise.resolve(options.leadActivities ?? [])),
   };
   const members = {
     findMany: jest.fn(() =>
@@ -103,6 +119,7 @@ function harness(
   const service = new OpportunityActivitiesService(
     opportunities as never,
     activities as never,
+    leadActivities as never,
     members as never,
     timeline as never,
     audit as never,
@@ -110,7 +127,14 @@ function harness(
     fileRegistryStub(),
   );
 
-  return { service, activities, audits, timelineEvents, summaryWrites };
+  return {
+    service,
+    activities,
+    leadActivities,
+    audits,
+    timelineEvents,
+    summaryWrites,
+  };
 }
 
 describe('CD-65 กิจกรรมและการติดตามบนโอกาสการขาย', () => {
@@ -221,6 +245,40 @@ describe('CD-65 กิจกรรมและการติดตามบน�
     expect(rows).toHaveLength(2);
     // Unknown ids come back as the id — not a made-up name.
     expect(rows[1]).toMatchObject({ createdByName: 'ghost' });
+  });
+
+  it('a follow-up left on the lead the deal came from is listed on the deal, marked as the lead\'s', async () => {
+    const { service, leadActivities } = harness({
+      leadActivities: [
+        {
+          id: 'l1',
+          leadId: 'lead-1',
+          subject: 'ส่งร่างสัญญา',
+          dueAt: new Date('2026-12-26T05:07:00Z'),
+          completedAt: null,
+          createdAt: new Date('2026-09-17T12:00:00Z'),
+          createdBy: 'me',
+          completedBy: null,
+        },
+      ],
+    });
+
+    const rows = await service.list('opp-1', principal());
+
+    expect(leadActivities.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { companyId: 'osd', lead: { convertedOpportunityId: 'opp-1' } },
+      }),
+    );
+    // Newest first across both sources.
+    expect(rows.map((row) => row.id)).toEqual(['a1', 'l1', 'a2']);
+    expect(rows[1]).toMatchObject({
+      source: 'lead',
+      leadId: 'lead-1',
+      opportunityId: 'opp-1',
+      photos: [],
+    });
+    expect(rows[0]).toMatchObject({ source: 'opportunity' });
   });
 
   it('CD-65 an activity of another opportunity answers 404', async () => {
