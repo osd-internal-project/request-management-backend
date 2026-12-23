@@ -754,7 +754,7 @@
     },
     "/api/v1/request/users": {
       "get": {
-        "description": "ใช้ `id` ที่ได้เป็น `receiver_user_id` ตอนเปิดคำขอ หรือ `assignee_user_id` ตอนมอบหมายงาน",
+        "description": "ใช้ `id` ที่ได้เป็น `receiver_user_id` ตอนเปิดคำขอ หรือ `assignee_user_id` ตอนโอนงาน",
         "operationId": "RequestController_searchUsers",
         "parameters": [
           {
