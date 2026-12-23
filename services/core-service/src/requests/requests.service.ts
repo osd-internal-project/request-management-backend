@@ -28,8 +28,10 @@ import {
   TERMINAL_STATUSES,
 } from './request-state-machine';
 import {
+  assignableFrom,
   availableActions,
   hasAuthority,
+  holderUserIdOf,
   specFor,
   waitsForTeamOf,
   type RequestAction,
@@ -113,6 +115,7 @@ import {
   ListRequestsQueryDto,
   AssignRequestDto,
   TransferRequestDto,
+  ChangeReceiverDto,
   ResumeRequestDto,
   ReturnRequestDto,
   UpdateRequestDto,
@@ -875,7 +878,9 @@ export class RequestsService {
    * another module or a ladder reads stay locked, and the team is told.
    */
   async update(id: string, dto: UpdateRequestDto, actor: Principal) {
-    const found = await this.requireEditableOwn(id, actor, 'แก้ไข');
+    const found = this.withOpenReceiver(
+      await this.requireEditableOwn(id, actor, 'แก้ไข'),
+    );
     const live = REQUESTER_LIVE_EDIT.includes(found.status);
     const schema = found.requestType.formSchema;
 
@@ -894,6 +899,26 @@ export class RequestsService {
       : [];
     if (live) this.assertUnlocked(changes, await this.lockedFieldsFor(found));
 
+    const receiverUserId =
+      dto.receiver_user_id !== undefined
+        ? receiverFor(found.requestType, dto.receiver_user_id)
+        : found.receiverUserId;
+    const receiverOrgUnitId =
+      dto.receiver_org_unit_id !== undefined
+        ? await this.resolveReceiverUnit(
+            dto.receiver_org_unit_id,
+            found.receiverOrgUnitId,
+            actor.activeCompanyId,
+          )
+        : found.receiverOrgUnitId;
+    // Sent somewhere else: whoever held it before the return is no longer responsible.
+    const rerouted =
+      receiverUserId !== found.receiverUserId ||
+      receiverOrgUnitId !== found.receiverOrgUnitId ||
+      // Naming the old receiver back over whoever they had handed it to.
+      (dto.receiver_user_id !== undefined &&
+        receiverUserId !== holderUserIdOf(found));
+
     const updated = await this.transactions.execute(async (prisma) => {
       const row = await this.requests
         .update(
@@ -911,23 +936,11 @@ export class RequestsService {
               ...(dto.ref_type !== undefined ? { refType: dto.ref_type } : {}),
               ...(dto.ref_id !== undefined ? { refId: dto.ref_id } : {}),
               ...(dto.severity !== undefined ? { severity: dto.severity } : {}),
-              ...(dto.receiver_user_id !== undefined
-                ? {
-                    receiverUserId: receiverFor(
-                      found.requestType,
-                      dto.receiver_user_id,
-                    ),
-                  }
-                : {}),
+              ...(dto.receiver_user_id !== undefined ? { receiverUserId } : {}),
               ...(dto.receiver_org_unit_id !== undefined
-                ? {
-                    receiverOrgUnitId: await this.resolveReceiverUnit(
-                      dto.receiver_org_unit_id,
-                      found.receiverOrgUnitId,
-                      actor.activeCompanyId,
-                    ),
-                  }
+                ? { receiverOrgUnitId }
                 : {}),
+              ...(rerouted ? { assigneeUserId: null } : {}),
               updatedBy: actor.userId,
             },
           },
@@ -1574,21 +1587,10 @@ export class RequestsService {
     ) {
       return request;
     }
-    const members = await this.requests.teamMemberIds(
+    const chosen = await this.pickFromTeam(
       request.companyId,
       request.receiverOrgUnitId,
     );
-    const loads = await this.requests.openLoad(request.companyId, members);
-    const least = pickReceiver(
-      members.map((userId) => ({ userId, open: loads.get(userId) ?? 0 })),
-    );
-    const manager = least
-      ? null
-      : await this.requests.activeManagerOf(
-          request.companyId,
-          request.receiverOrgUnitId,
-        );
-    const chosen = least ?? (manager ? { userId: manager, open: null } : null);
     if (!chosen) return request;
 
     await this.transactions.execute(async (prisma) => {
@@ -1604,11 +1606,94 @@ export class RequestsService {
           receiver_user_id: chosen.userId,
           org_unit_id: request.receiverOrgUnitId,
           open_requests: chosen.open,
-          reason: least ? 'least_open' : 'team_manager',
+          reason: chosen.reason,
         },
       });
     });
     return { ...request, receiverUserId: chosen.userId };
+  }
+
+  /** The team's least loaded member, or its manager when it has none. */
+  private async pickFromTeam(
+    companyId: string,
+    team: string,
+  ): Promise<{
+    userId: string;
+    open: number | null;
+    reason: 'least_open' | 'team_manager';
+  } | null> {
+    const members = await this.requests.teamMemberIds(companyId, team);
+    const loads = await this.requests.openLoad(companyId, members);
+    const least = pickReceiver(
+      members.map((userId) => ({ userId, open: loads.get(userId) ?? 0 })),
+    );
+    if (least) return { ...least, reason: 'least_open' };
+    const manager = await this.requests.activeManagerOf(companyId, team);
+    return manager
+      ? { userId: manager, open: null, reason: 'team_manager' }
+      : null;
+  }
+
+  /**
+   * A type's fixed receiver decides where a request goes *first*. Once it has
+   * been returned, the requester may send it to anybody (user decision 23 ธ.ค.
+   * 2569): a type that insisted would send it straight back to the person who
+   * just returned it.
+   */
+  private withOpenReceiver(request: RequestWithType): RequestWithType {
+    if (request.status !== 'returned' || !request.requestType.receiverUserId) {
+      return request;
+    }
+    return {
+      ...request,
+      requestType: { ...request.requestType, receiverUserId: null },
+    };
+  }
+
+  /** In the team — its subtree — or its head. */
+  private async inTeam(
+    companyId: string,
+    team: string,
+    userId: string,
+  ): Promise<boolean> {
+    return (
+      (await this.requests.isTeamMember(companyId, team, userId)) ||
+      (await this.requests.activeManagerOf(companyId, team)) === userId
+    );
+  }
+
+  /**
+   * A returned request goes back to whoever was responsible when it was
+   * returned — they accept it again, and are its receiver from here
+   * (23 ธ.ค. 2569). Somebody no longer active is let go, so the request falls
+   * back to its named receiver.
+   *
+   * A step the flow gave to the requester themselves is left alone: the team
+   * still receives the request, and the step resumes where it was.
+   */
+  private async backToHolder(
+    request: RequestWithType,
+    actor: Principal,
+  ): Promise<RequestWithType> {
+    const holder = request.assigneeUserId;
+    if (
+      request.status !== 'returned' ||
+      !holder ||
+      holder === request.receiverUserId ||
+      holder === request.requesterId
+    ) {
+      return request;
+    }
+
+    const active = await this.requests.findReceiver(holder, request.companyId);
+    const data = active ? { receiverUserId: holder } : { assigneeUserId: null };
+    await this.transactions.execute((prisma) =>
+      prisma.request.update({
+        where: { id: request.id },
+        data: { ...data, updatedBy: actor.userId },
+      }),
+    );
+    return { ...request, ...data };
   }
 
   /**
@@ -1638,6 +1723,10 @@ export class RequestsService {
       ]);
     }
 
+    // Going back to the person the receiving side made responsible: that was
+    // their decision, not a choice of the requester's to check.
+    if (request.receiverUserId === request.assigneeUserId) return;
+
     // A draft saved before the admin fixed the receiver must not slip past it.
     receiverFor(request.requestType, request.receiverUserId);
 
@@ -1646,15 +1735,9 @@ export class RequestsService {
     // and stands as configured.
     const team = request.receiverOrgUnitId;
     if (team && !request.requestType.receiverUserId) {
-      const inTeam =
-        (await this.requests.isTeamMember(
-          request.companyId,
-          team,
-          request.receiverUserId,
-        )) ||
-        (await this.requests.activeManagerOf(request.companyId, team)) ===
-          request.receiverUserId;
-      if (!inTeam) {
+      if (
+        !(await this.inTeam(request.companyId, team, request.receiverUserId))
+      ) {
         throw new AppError(
           'VALIDATION_FAILED',
           'ผู้รับเรื่องต้องอยู่ในทีมผู้รับที่เลือก',
@@ -1837,18 +1920,30 @@ export class RequestsService {
         ? await this.flows.load(before.flowVersionId)
         : null;
 
+    // Whoever accepts is responsible until it is handed on — never somebody
+    // left over from before a return (23 ธ.ค. 2569). The one exception is a
+    // step the flow gave to the requester, which resumes with them.
+    const assigneeUserId =
+      before.currentStepCode && before.assigneeUserId === before.requesterId
+        ? before.assigneeUserId
+        : actor.userId;
+
     return this.transactions.execute(async (prisma) => {
       const now = new Date();
 
-      const updated = await prisma.request.update({
-        where: { id },
-        data: {
-          status: 'in_progress',
-          // Whoever accepts is doing the work until they hand it on.
-          assigneeUserId: before.assigneeUserId ?? actor.userId,
-          updatedBy: actor.userId,
-        },
-      });
+      const updated = await prisma.request
+        .update({
+          // Conditional: a head moving it to somebody else at this moment wins.
+          where: { id, status: before.status, receiverUserId: actor.userId },
+          data: {
+            status: 'in_progress',
+            assigneeUserId,
+            updatedBy: actor.userId,
+          },
+        })
+        .catch((error: unknown) => {
+          throw movedMeanwhile(error);
+        });
 
       await this.recordEvent(prisma, {
         requestId: id,
@@ -1875,7 +1970,7 @@ export class RequestsService {
           resourceType: 'request',
           resourceId: id,
           before: { status: before.status },
-          after: { status: 'in_progress', assigneeUserId: actor.userId },
+          after: { status: 'in_progress', assigneeUserId },
         },
         { prisma },
       );
@@ -1908,10 +2003,17 @@ export class RequestsService {
     // Handing work on is the prerogative of whoever is holding it.
     this.assertMayAct(before, actor, 'assign', 'มอบหมายงาน');
 
-    if (!OPEN_STATUSES.includes(before.status)) {
-      throw new AppError('REQ_STATE_INVALID', 'มอบหมายงานที่ปิดไปแล้วไม่ได้', [
-        { field: 'status', reason: before.status },
-      ]);
+    const schema = before.flowVersion?.schemaVersion;
+    // `handOnV2` answers an approval step itself, naming delegation instead.
+    if (
+      !assignableFrom(schema).includes(before.status) &&
+      !(schema === 2 && before.status === 'pending_approval')
+    ) {
+      throw new AppError(
+        'REQ_STATE_INVALID',
+        'มอบหมายได้เฉพาะงานที่รอรับ กำลังดำเนินการ หรือพักไว้',
+        [{ field: 'status', reason: before.status }],
+      );
     }
 
     const assignee = await this.requests.findReceiver(
@@ -1925,25 +2027,34 @@ export class RequestsService {
       ]);
     }
 
-    if (before.flowVersion?.schemaVersion === 2) {
-      return this.handOnV2(before, dto, actor);
+    // A requester's own step in a v2 flow: a stand-in, not the work or its team.
+    if (
+      schema === 2 &&
+      (before.status === 'pending_approval' ||
+        REQUESTER_STEP_STATUSES.includes(before.status))
+    ) {
+      return this.handOnV2(before, dto, actor, null);
     }
 
-    /*
-      A1 (17 ธ.ค. 2569): before anyone has received it, the person it is handed
-      to becomes the receiver — only the receiver can accept, so naming an
-      assignee here left the ticket stuck with somebody who could not start it.
-      A v2 flow already did this (`HOLDER_COLUMN`).
-    */
-    const column =
-      before.status === 'submitted' ? 'receiverUserId' : 'assigneeUserId';
-    const from = before[column];
+    await this.assertMayTakeWork(before, dto.assignee_user_id);
+    const team = await this.teamForAssign(before, dto);
+    if (schema === 2) return this.handOnV2(before, dto, actor, team);
+
+    const from = holderUserIdOf(before);
+    const holder = {
+      ...holderColumnsFor(before.status, dto.assignee_user_id),
+      ...team?.data,
+    };
 
     return this.transactions.execute(async (prisma) => {
-      const updated = await prisma.request.update({
-        where: { id },
-        data: { [column]: dto.assignee_user_id, updatedBy: actor.userId },
-      });
+      const updated = await prisma.request
+        .update({
+          where: { id, ...heldAsRead(before) },
+          data: { ...holder, updatedBy: actor.userId },
+        })
+        .catch((error: unknown) => {
+          throw movedMeanwhile(error);
+        });
 
       // SLA counts from the first assignment; no-op when already running.
       if (before.status === 'submitted' || before.status === 'in_progress') {
@@ -1961,6 +2072,7 @@ export class RequestsService {
           from,
           to: dto.assignee_user_id,
           note: dto.note ?? null,
+          ...team?.log,
         },
       });
 
@@ -1971,14 +2083,93 @@ export class RequestsService {
           ...auditActor(actor),
           resourceType: 'request',
           resourceId: id,
-          before: { [column]: from },
-          after: { [column]: dto.assignee_user_id },
+          before: { ...holderColumnsOf(before), ...team?.before },
+          after: { ...holderColumnsOf(before), ...holder },
         },
         { prisma },
       );
 
       return updated;
     });
+  }
+
+  /**
+   * Whether the work may be given to this person (23 ธ.ค. 2569). Each refusal
+   * is a move that would have gone through and left the request stuck: with the
+   * person who already had it, back with whoever asked for it, or with somebody
+   * whose roles cannot accept or finish it.
+   */
+  private async assertMayTakeWork(
+    request: RequestWithType,
+    userId: string,
+    field = 'assignee_user_id',
+  ): Promise<void> {
+    const refuse = (message: string, reason: string): never => {
+      throw new AppError('VALIDATION_FAILED', message, [{ field, reason }]);
+    };
+
+    if (holderUserIdOf(request) === userId) {
+      refuse('งานนี้อยู่กับคนนี้อยู่แล้ว', 'unchanged');
+    }
+    if (request.requesterId === userId) {
+      refuse(
+        field === 'assignee_user_id'
+          ? 'มอบหมายให้ผู้ขอไม่ได้ — ถ้าต้องการให้แก้ไข ใช้ "ตีกลับ"'
+          : 'ส่งคำขอให้ตัวเองไม่ได้ — เลือกคนอื่น',
+        'requester',
+      );
+    }
+    if (!(await this.requests.maySeeWorkThrough(userId, request.companyId))) {
+      refuse('คนนี้ยังไม่มีสิทธิ์รับงาน — เลือกคนอื่น', 'no_permission');
+    }
+  }
+
+  /**
+   * The receiving team after an assign, or null when it stays (23 ธ.ค. 2569).
+   *
+   * Work may go to anybody in the company, as when the requester first picked a
+   * receiver, and the team follows the person: a request held by one team and
+   * recorded under another has a head who cannot move it. A team the caller
+   * names must contain the person; without one, the current team stands when it
+   * does, else the person's own unit.
+   */
+  private async teamForAssign(
+    before: RequestWithType,
+    dto: AssignRequestDto,
+  ): Promise<{
+    data: { receiverOrgUnitId: string };
+    before: { receiverOrgUnitId: string | null };
+    log: { org_unit_from: string | null; org_unit_to: string };
+  } | null> {
+    const { companyId, receiverOrgUnitId: current } = before;
+    const person = dto.assignee_user_id;
+
+    let team: string | null;
+    if (dto.receiver_org_unit_id) {
+      team = await this.resolveReceiverUnit(
+        dto.receiver_org_unit_id,
+        current,
+        companyId,
+      );
+      if (team && !(await this.inTeam(companyId, team, person))) {
+        throw new AppError(
+          'VALIDATION_FAILED',
+          'คนที่เลือกไม่ได้อยู่ในทีมที่เลือก',
+          [{ field: 'assignee_user_id', reason: 'not_in_team' }],
+        );
+      }
+    } else if (current && (await this.inTeam(companyId, current, person))) {
+      team = current;
+    } else {
+      team = await this.orgUnits.unitOfMember(person, companyId);
+    }
+
+    if (!team || team === current) return null;
+    return {
+      data: { receiverOrgUnitId: team },
+      before: { receiverOrgUnitId: current },
+      log: { org_unit_from: current, org_unit_to: team },
+    };
   }
 
   /**
@@ -2034,9 +2225,9 @@ export class RequestsService {
    *
    * Assign's twin with a different owner: assign is the holder passing work
    * on; transfer is whoever leads the receiving team deciding who holds it.
-   * Before anyone has received it the chosen person becomes the receiver and
-   * still accepts it themselves (D4); once it is being worked they become the
-   * assignee.
+   * Either way responsibility moves to the chosen person and leaves whoever
+   * had it (23 ธ.ค. 2569). Before anyone has received it they are its receiver
+   * too, and still accept it themselves (D4).
    */
   async transfer(id: string, dto: TransferRequestDto, actor: Principal) {
     return this.announcingHandOver(id, actor, 'transfer', () =>
@@ -2064,18 +2255,14 @@ export class RequestsService {
     // `team_lead` already needs a receiving team; read it once more as a value.
     const team = before.receiverOrgUnitId as string;
     const target = dto.assignee_user_id;
-    const inTeam =
-      (await this.requests.isTeamMember(before.companyId, team, target)) ||
-      (await this.requests.activeManagerOf(before.companyId, team)) === target;
-    if (!inTeam) {
+    if (!(await this.inTeam(before.companyId, team, target))) {
       throw new AppError('VALIDATION_FAILED', 'โอนงานได้เฉพาะคนในทีมผู้รับ', [
         { field: 'assignee_user_id', reason: 'not_in_team' },
       ]);
     }
 
-    const column =
-      before.status === 'submitted' ? 'receiverUserId' : 'assigneeUserId';
-    const from = before[column];
+    const from = holderUserIdOf(before);
+    const holder = holderColumnsFor(before.status, target);
     if (from === target) {
       throw new AppError('VALIDATION_FAILED', 'งานนี้อยู่กับคนนี้อยู่แล้ว', [
         { field: 'assignee_user_id', reason: 'unchanged' },
@@ -2086,12 +2273,12 @@ export class RequestsService {
       // Conditional, like a claim: a member taking it from the queue while the
       // head is choosing must not be overwritten.
       const moved = await prisma.request.updateMany({
-        where: { id, status: before.status, [column]: from },
-        data: { [column]: target, updatedBy: actor.userId },
+        where: { id, ...heldAsRead(before) },
+        data: { ...holder, updatedBy: actor.userId },
       });
       if (moved.count !== 1) {
         throw new AppError('CONFLICT', 'คำขอนี้เปลี่ยนไปแล้ว — โหลดหน้าใหม่', [
-          { field: column, reason: 'changed' },
+          { field: 'assignee_user_id', reason: 'changed' },
         ]);
       }
 
@@ -2109,7 +2296,7 @@ export class RequestsService {
         data: {
           from,
           to: target,
-          as: column === 'receiverUserId' ? 'receiver' : 'assignee',
+          as: before.status === 'submitted' ? 'receiver' : 'assignee',
           note: dto.note ?? null,
         },
       });
@@ -2121,13 +2308,157 @@ export class RequestsService {
           ...auditActor(actor),
           resourceType: 'request',
           resourceId: id,
-          before: { [column]: from },
-          after: { [column]: target },
+          before: holderColumnsOf(before),
+          after: { ...holderColumnsOf(before), ...holder },
         },
         { prisma },
       );
 
       return prisma.request.findUniqueOrThrow({ where: { id } });
+    });
+  }
+
+  /**
+   * The requester sends their request to somebody else (user decision 23 ธ.ค.
+   * 2569): while nobody has accepted it, or once it is back with them.
+   *
+   * The same choice as when it was raised — a person, or a team alone, which
+   * then queues or picks somebody as the type says — and like then the new
+   * person becomes responsible by accepting it. Nothing about the clock moves:
+   * the receiving side has not responded.
+   */
+  async changeReceiver(id: string, dto: ChangeReceiverDto, actor: Principal) {
+    return this.announcingHandOver(
+      id,
+      actor,
+      'change_receiver',
+      () => this.changeReceiverAction(id, dto, actor),
+      dto.note,
+    );
+  }
+
+  private async changeReceiverAction(
+    id: string,
+    dto: ChangeReceiverDto,
+    actor: Principal,
+  ) {
+    const before = await this.require(id, actor);
+
+    this.assertMayAct(before, actor, 'change_receiver', 'เปลี่ยนผู้รับ');
+    if (!specFor('change_receiver').from.includes(before.status)) {
+      throw new AppError(
+        'REQ_STATE_INVALID',
+        'เปลี่ยนผู้รับได้เฉพาะคำขอที่ถูกส่งกลับหรือยังไม่มีผู้รับเรื่อง',
+        [{ field: 'status', reason: before.status }],
+      );
+    }
+
+    const person = dto.receiver_user_id?.trim() || null;
+    const chosenTeam = dto.receiver_org_unit_id?.trim() || null;
+    if (!person && !chosenTeam) {
+      throw new AppError(
+        'VALIDATION_FAILED',
+        'ระบุทีมผู้รับหรือผู้รับเรื่องอย่างน้อยหนึ่งอย่าง',
+        [{ field: 'receiver_user_id', reason: 'required_or_team' }],
+      );
+    }
+
+    const from = holderUserIdOf(before);
+    let team = before.receiverOrgUnitId;
+    if (person) {
+      if (!(await this.requests.findReceiver(person, before.companyId))) {
+        throw new AppError('NOT_FOUND', 'ไม่พบผู้รับเรื่องที่ระบุ', [
+          { field: 'receiver_user_id', reason: person },
+        ]);
+      }
+      await this.assertMayTakeWork(before, person, 'receiver_user_id');
+      const moved = await this.teamForAssign(before, {
+        assignee_user_id: person,
+        receiver_org_unit_id: chosenTeam ?? undefined,
+      });
+      team = moved?.data.receiverOrgUnitId ?? team;
+      // Somebody placed nowhere: no team, rather than one they are not in.
+      if (team && !(await this.inTeam(before.companyId, team, person))) {
+        team = null;
+      }
+    } else {
+      team = await this.resolveReceiverUnit(
+        chosenTeam ?? undefined,
+        null,
+        before.companyId,
+      );
+      if (from === null && team === before.receiverOrgUnitId) {
+        throw new AppError('VALIDATION_FAILED', 'คำขออยู่ในคิวทีมนี้อยู่แล้ว', [
+          { field: 'receiver_org_unit_id', reason: 'unchanged' },
+        ]);
+      }
+    }
+
+    // A returned request is checked, and picked for, when it is sent again.
+    let receiver = person;
+    if (!person && team && before.status === 'submitted') {
+      const queued = {
+        ...before,
+        receiverUserId: null,
+        assigneeUserId: null,
+        receiverOrgUnitId: team,
+      };
+      if (before.requestType.receiveMode === 'AUTO') {
+        receiver =
+          (await this.pickFromTeam(before.companyId, team))?.userId ?? null;
+      }
+      if (!receiver) await this.assertQueueable(queued);
+    }
+
+    // Responsible once they accept, as after a first submit.
+    const sentTo = {
+      receiverUserId: receiver,
+      assigneeUserId: null,
+      receiverOrgUnitId: team,
+    };
+    const was = {
+      ...holderColumnsOf(before),
+      receiverOrgUnitId: before.receiverOrgUnitId,
+    };
+
+    return this.transactions.execute(async (prisma) => {
+      const updated = await prisma.request
+        .update({
+          // Conditional: whoever accepts it at this moment keeps it.
+          where: { id, ...heldAsRead(before) },
+          data: { ...sentTo, updatedBy: actor.userId },
+        })
+        .catch((error: unknown) => {
+          throw movedMeanwhile(error);
+        });
+
+      await this.recordEvent(prisma, {
+        requestId: id,
+        type: 'RECEIVER_CHANGED',
+        actor,
+        data: {
+          from,
+          to: receiver,
+          note: dto.note ?? null,
+          ...(team !== before.receiverOrgUnitId
+            ? { org_unit_from: before.receiverOrgUnitId, org_unit_to: team }
+            : {}),
+        },
+      });
+      await this.audit.record(
+        {
+          eventType: 'request.receiver_changed',
+          companyId: before.companyId,
+          ...auditActor(actor),
+          resourceType: 'request',
+          resourceId: id,
+          before: was,
+          after: sentTo,
+        },
+        { prisma },
+      );
+
+      return updated;
     });
   }
 
@@ -2697,7 +3028,7 @@ export class RequestsService {
       receivedAt?: Date;
     } = {},
   ) {
-    let before = await this.require(id, actor);
+    let before = this.withOpenReceiver(await this.require(id, actor));
     const receivedAt = receivedWithin(options.receivedAt);
 
     // v2: submitting is advancing off the requester's step.
@@ -2753,6 +3084,7 @@ export class RequestsService {
      * no one's queue is invisible, and invisible is the failure mode this
      * whole system exists to prevent.
      */
+    before = await this.backToHolder(before, actor);
     before = await this.withTeamReceiver(before, actor);
     await this.assertReceivable(before);
 
@@ -2953,7 +3285,10 @@ export class RequestsService {
     return this.transactions.execute(async (prisma) => {
       const updated = await prisma.request.update({
         where: { id },
-        data: { status: 'returned', updatedBy: actor.userId },
+        data: {
+          status: 'returned',
+          updatedBy: actor.userId,
+        },
       });
 
       const event = await this.recordEvent(prisma, {
@@ -2962,7 +3297,10 @@ export class RequestsService {
         actor,
         fromStatus: before.status,
         toStatus: 'returned',
-        data: { reasonCode, note: dto.note ?? null },
+        data: {
+          reasonCode,
+          note: dto.note ?? null,
+        },
       });
 
       if (before.status === 'pending_approval') {
@@ -3357,7 +3695,10 @@ export class RequestsService {
     const submitting =
       target !== null && isSubmitMove(before.status, scopeOf(target));
     if (submitting && scopeOf(target) === 'submitted') {
-      before = await this.withTeamReceiver(before, actor);
+      before = await this.withTeamReceiver(
+        this.withOpenReceiver(before),
+        actor,
+      );
       await this.assertReceivable(before);
     }
     // CD-67 — a case type must carry a severity before its clocks start.
@@ -3555,11 +3896,8 @@ export class RequestsService {
     }
 
     const opened = await this.transactions.execute(async (prisma) => {
-      // Whoever accepts is doing the work until they hand it on.
-      const request = {
-        ...before,
-        assigneeUserId: before.assigneeUserId ?? actor.userId,
-      };
+      // Whoever accepts is responsible until they hand it on.
+      const request = { ...before, assigneeUserId: actor.userId };
       await this.recordEvent(prisma, {
         requestId: before.id,
         type: 'RECEIVED',
@@ -3603,6 +3941,7 @@ export class RequestsService {
     before: RequestWithType,
     dto: AssignRequestDto,
     actor: Principal,
+    team: Awaited<ReturnType<RequestsService['teamForAssign']>>,
   ) {
     if (before.status === 'pending_approval') {
       throw new AppError(
@@ -3610,14 +3949,30 @@ export class RequestsService {
         'ขั้นอนุมัติมอบต่อด้วยการมอบอำนาจอนุมัติ',
       );
     }
-    const column = HOLDER_COLUMN[before.status] ?? 'assigneeUserId';
-    const from = before[column];
+    // A requester step has its own stand-in column; the rest is the one holder.
+    const requesterStep = REQUESTER_STEP_STATUSES.includes(before.status);
+    const from = requesterStep
+      ? before.stepHolderUserId
+      : holderUserIdOf(before);
+    const holder = requesterStep
+      ? { stepHolderUserId: dto.assignee_user_id }
+      : {
+          ...holderColumnsFor(before.status, dto.assignee_user_id),
+          ...team?.data,
+        };
+    const held = requesterStep
+      ? { stepHolderUserId: before.stepHolderUserId }
+      : holderColumnsOf(before);
 
     return this.transactions.execute(async (prisma) => {
-      const updated = await prisma.request.update({
-        where: { id: before.id },
-        data: { [column]: dto.assignee_user_id, updatedBy: actor.userId },
-      });
+      const updated = await prisma.request
+        .update({
+          where: { id: before.id, status: before.status, ...held },
+          data: { ...holder, updatedBy: actor.userId },
+        })
+        .catch((error: unknown) => {
+          throw movedMeanwhile(error);
+        });
       if (before.status === 'in_progress') {
         await this.sla.resume(prisma, before.id);
       }
@@ -3634,6 +3989,7 @@ export class RequestsService {
           to: dto.assignee_user_id,
           step: before.currentStepCode,
           note: dto.note ?? null,
+          ...team?.log,
         },
       });
       await this.audit.record(
@@ -3643,8 +3999,8 @@ export class RequestsService {
           ...auditActor(actor),
           resourceType: 'request',
           resourceId: before.id,
-          before: { [column]: from },
-          after: { [column]: dto.assignee_user_id },
+          before: { ...held, ...team?.before },
+          after: { ...held, ...holder },
         },
         { prisma },
       );
@@ -3938,7 +4294,7 @@ export class RequestsService {
     const side: EditSide | null =
       actor.userId === found.requesterId
         ? 'requester'
-        : [found.receiverUserId, found.assigneeUserId].includes(actor.userId)
+        : holderUserIdOf(found) === actor.userId
           ? 'receiver'
           : null;
     if (!side) {
@@ -4288,7 +4644,18 @@ export class RequestsService {
 
     if (match > 0) return true;
 
-    return false;
+    /*
+      Somebody who held this and handed it on may still open it (user decision
+      23 ธ.ค. 2569): they lose the work, not the record of it. Read off the
+      timeline already loaded, so it opens the request without widening the
+      list filter — which stays the one rule for lists and counts.
+    */
+    return found.events.some(
+      (event) =>
+        event.moved?.from?.id === actor.userId ||
+        // Sent back as "not mine", which clears them off the request.
+        (event.type === 'request.returned' && event.actorId === actor.userId),
+    );
   }
 
   /**
@@ -4567,18 +4934,56 @@ function stuckReasonV2(status: RequestStatus): string {
   return 'คำขอนี้ไม่ได้อยู่ในขั้นตอนที่เดินต่อได้';
 }
 
-/** The column that names who holds a v2 step under each status. */
-const HOLDER_COLUMN: Partial<
-  Record<
-    RequestStatus,
-    'stepHolderUserId' | 'receiverUserId' | 'assigneeUserId'
-  >
-> = {
-  draft: 'stepHolderUserId',
-  returned: 'stepHolderUserId',
-  approved: 'stepHolderUserId',
-  submitted: 'receiverUserId',
-};
+/** Statuses whose v2 steps the requester, or their stand-in, holds. */
+const REQUESTER_STEP_STATUSES: readonly RequestStatus[] = [
+  'draft',
+  'returned',
+  'approved',
+];
+
+/**
+ * What handing the work to `userId` writes (23 ธ.ค. 2569). They become
+ * responsible at once; before anyone has accepted it they are also the receiver,
+ * because only the receiver can accept. Once accepted, `receiverUserId` stays as
+ * the record of who took it in.
+ */
+function holderColumnsFor(status: RequestStatus, userId: string) {
+  return status === 'submitted'
+    ? { receiverUserId: userId, assigneeUserId: userId }
+    : { assigneeUserId: userId };
+}
+
+function holderColumnsOf(
+  request: Pick<RequestWithType, 'receiverUserId' | 'assigneeUserId'>,
+) {
+  return {
+    receiverUserId: request.receiverUserId,
+    assigneeUserId: request.assigneeUserId,
+  };
+}
+
+/** The `where` of a move: only if it still stands, and is held, as it was read. */
+function heldAsRead(
+  request: Pick<
+    RequestWithType,
+    'status' | 'receiverUserId' | 'assigneeUserId'
+  >,
+) {
+  return { status: request.status, ...holderColumnsOf(request) };
+}
+
+/** A conditional move that matched no row: somebody else moved it first. */
+function movedMeanwhile(error: unknown): unknown {
+  if (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2025'
+  ) {
+    return new AppError('CONFLICT', 'คำขอนี้เปลี่ยนไปแล้ว — โหลดหน้าใหม่', [
+      { field: 'assignee_user_id', reason: 'changed' },
+    ]);
+  }
+  return error;
+}
 
 /** The fixed verbs a v2 flow replaces with its own steps. */
 function assertNotFlowV2(request: RequestWithType): void {

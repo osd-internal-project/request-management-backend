@@ -294,7 +294,6 @@ describe('the requester edits a request already sent (14 ธ.ค. 2569)', () => 
 
 describe('acknowledging edits', () => {
   it.each([
-    [RECEIVER, 'receiver'],
     [WORKER, 'receiver'],
     [REQUESTER, 'requester'],
   ])('records %s as the %s side', async (userId, side) => {
@@ -314,11 +313,12 @@ describe('acknowledging edits', () => {
     });
   });
 
-  it('refuses someone who is neither side', async () => {
+  // The receiver handed the work on: seeing the edits is the holder's to say.
+  it.each([RECEIVER, 'user-outsider'])('refuses %s', async (userId) => {
     const { service, createEvent } = serviceWith('in_progress');
 
     await expect(
-      service.acknowledgeEdits('req-1', principal('user-outsider')),
+      service.acknowledgeEdits('req-1', principal(userId)),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
     expect(createEvent).not.toHaveBeenCalled();
   });

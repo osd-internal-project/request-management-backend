@@ -37,6 +37,7 @@ const HAND_OVER_ACTION_LABELS: Record<HandOverAction, string> = {
   receive: 'รับเรื่อง',
   assign: 'มอบหมายงาน',
   transfer: 'โอนงาน',
+  change_receiver: 'เปลี่ยนผู้รับ',
   advance: 'เลื่อนขั้นงาน',
   complete: 'ดำเนินการเสร็จ',
   return: 'ส่งกลับให้แก้ไข',
@@ -296,7 +297,11 @@ export class NotificationsService {
       request.status === 'submitted' &&
       !request.receiverUserId &&
       request.receiverOrgUnitId !== null;
-    const wasQueued = before?.status === 'submitted' && !before.receiverUserId;
+    // The same team's queue — moved to another team, that team has not heard yet.
+    const wasQueued =
+      before?.status === 'submitted' &&
+      !before.receiverUserId &&
+      before.receiverOrgUnitId === request.receiverOrgUnitId;
     if (queued && !wasQueued) {
       await this.requestQueuedToTeam(
         requestId,

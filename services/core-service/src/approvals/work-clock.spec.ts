@@ -3,7 +3,11 @@ import { ApprovalsService } from './approvals.service';
 
 const OSD = 'company-osd';
 
-function deciding(subjectType: string, requestStatusAfter: string) {
+function deciding(
+  subjectType: string,
+  requestStatusAfter: string,
+  holding: { receiverUserId?: string; assigneeUserId?: string } = {},
+) {
   const sla = {
     stop: jest.fn(() => Promise.resolve()),
     resume: jest.fn(() => Promise.resolve()),
@@ -34,8 +38,8 @@ function deciding(subjectType: string, requestStatusAfter: string) {
           ],
           request: {
             requesterId: 'user-requester',
-            receiverUserId: null,
-            assigneeUserId: null,
+            receiverUserId: holding.receiverUserId ?? null,
+            assigneeUserId: holding.assigneeUserId ?? null,
             requesterOrgUnitId: null,
             receiverOrgUnitId: null,
             typeCode: 'IT',
@@ -83,7 +87,7 @@ function deciding(subjectType: string, requestStatusAfter: string) {
     activeCompanyId: OSD,
     permissions: ['approval.decide'],
   };
-  return { service, sla, approver: approver as unknown as Principal };
+  return { service, sla, prisma, approver: approver as unknown as Principal };
 }
 
 describe('SUP-01: the team clock around an approval', () => {
@@ -139,5 +143,44 @@ describe('SUP-01: the team clock around an approval', () => {
 
     expect(sla.stop).not.toHaveBeenCalled();
     expect(sla.resume).not.toHaveBeenCalled();
+  });
+});
+
+describe('permission granted: who receives the request (23 ธ.ค. 2569)', () => {
+  const grant = async (holding: {
+    receiverUserId?: string;
+    assigneeUserId?: string;
+  }) => {
+    const { service, prisma, approver } = deciding(
+      'request:IT:pre',
+      'submitted',
+      holding,
+    );
+    await service.decide(
+      'case-1',
+      { decision: 'approve', note: 'ok' },
+      approver,
+    );
+    return prisma.request.update;
+  };
+
+  it('is the person it was handed to while it waited', async () => {
+    expect(
+      await grant({ receiverUserId: 'user-r', assigneeUserId: 'user-w' }),
+    ).toHaveBeenCalledWith({
+      where: { id: 'req-1' },
+      data: {
+        status: 'submitted',
+        receiverUserId: 'user-w',
+        updatedBy: 'user-a',
+      },
+    });
+  });
+
+  it('is unchanged when nobody handed it on', async () => {
+    expect(await grant({ receiverUserId: 'user-r' })).toHaveBeenCalledWith({
+      where: { id: 'req-1' },
+      data: { status: 'submitted', updatedBy: 'user-a' },
+    });
   });
 });
