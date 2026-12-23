@@ -276,3 +276,33 @@ describe('sub-request checklist: a referenced type cannot be deleted', () => {
     }
   });
 });
+
+describe('raising a sub-request under a finished parent (23 ธ.ค. 2569)', () => {
+  const raise = (status: string) =>
+    serviceWith({
+      request: inProgressRequest({ status, parentRequestId: null }),
+    }).service.create(
+      { type_code: 'EQUIP', parent_request_id: 'req-1' },
+      principal(),
+    );
+
+  it.each(['closed', 'cancelled'])(
+    'is refused once it is %s',
+    async (status) => {
+      await expect(raise(status)).rejects.toMatchObject({
+        code: 'REQ_STATE_INVALID',
+        details: [{ field: 'parent_request_id', reason: status }],
+      });
+    },
+  );
+
+  it.each(['completed', 'approved', 'rejected'])(
+    'gets past the parent check at %s',
+    async (status) => {
+      // The mocks stop later on; what matters is that the status did not.
+      await expect(raise(status)).rejects.not.toMatchObject({
+        code: 'REQ_STATE_INVALID',
+      });
+    },
+  );
+});

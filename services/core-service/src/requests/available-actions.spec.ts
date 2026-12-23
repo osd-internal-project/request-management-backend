@@ -8,10 +8,7 @@ import {
   type ActionableRequest,
   type ScopeActor,
 } from './available-actions';
-import {
-  REQUEST_TRANSITIONS,
-  TERMINAL_STATUSES,
-} from './request-state-machine';
+import { REQUEST_TRANSITIONS } from './request-state-machine';
 
 const REQUESTER = 'user-requester';
 const RECEIVER = 'user-receiver';
@@ -84,12 +81,13 @@ describe('the action table cannot drift from the state machine', () => {
     },
   );
 
-  it('offers nothing at all once a request is finished', () => {
-    for (const status of TERMINAL_STATUSES) {
-      expect(availableActions(request({ status }), actor(REQUESTER))).toEqual(
-        [],
-      );
-    }
+  it('offers nothing once a request is finished, but a sub-request under a rejected one', () => {
+    const offered = (status: RequestStatus) =>
+      names(availableActions(request({ status }), actor(REQUESTER)));
+
+    expect(offered('closed')).toEqual([]);
+    expect(offered('cancelled')).toEqual([]);
+    expect(offered('rejected')).toEqual(['create_child']);
   });
 
   it('names every action exactly once', () => {
@@ -460,6 +458,18 @@ describe('approval actions follow the configuration, not a hard-coded list', () 
       'create_child',
     ]);
   });
+});
+
+it('a sub-request can be raised at every status but closed and cancelled (23 ธ.ค. 2569)', () => {
+  for (const status of Object.values(RequestStatus)) {
+    for (const who of [REQUESTER, RECEIVER, ASSIGNEE]) {
+      expect(
+        names(availableActions(request({ status }), actor(who))).includes(
+          'create_child',
+        ),
+      ).toBe(!['closed', 'cancelled'].includes(status));
+    }
+  }
 });
 
 describe('a team queue and its head (17 ธ.ค. 2569)', () => {
