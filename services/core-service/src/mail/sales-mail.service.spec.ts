@@ -1,3 +1,4 @@
+import { DEFAULT_OPPORTUNITY_STAGES } from '../crm/opportunity-stages';
 import { AppError, type Principal } from '@request-management/share';
 import { MockMailClient } from './mock-mail.client';
 import type { InboundMail, MailClient } from './mail-client';
@@ -120,6 +121,9 @@ function harness(
     notifications as never,
     events as never,
     audit as never,
+    {
+      list: jest.fn(() => Promise.resolve(DEFAULT_OPPORTUNITY_STAGES)),
+    } as never,
   );
   return {
     service,

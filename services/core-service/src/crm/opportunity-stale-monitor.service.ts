@@ -5,7 +5,8 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { OpportunityStage, Prisma } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
+import { OPEN_OPPORTUNITY_STAGE_FILTER } from './opportunity-stages';
 import { AuditWriter } from '@request-management/share';
 import { OrgUnitRepository } from '../access/org-unit.repository';
 import { OpportunityRepository } from './sales.repositories';
@@ -16,11 +17,6 @@ import { backgroundTick } from '../common/background-tick';
 
 const DEFAULT_INTERVAL_MS = 3_600_000;
 const DAY_MS = 86_400_000;
-const OPEN_STAGES: OpportunityStage[] = [
-  'qualifying',
-  'proposing',
-  'negotiating',
-];
 
 interface StaleCandidate {
   id: string;
@@ -178,7 +174,7 @@ export class OpportunityStaleMonitorService
     }
 
     return {
-      stage: { in: OPEN_STAGES },
+      stage: OPEN_OPPORTUNITY_STAGE_FILTER,
       staleAlertedAt: null,
       AND: [{ OR: branches }],
     };

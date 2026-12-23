@@ -6,7 +6,8 @@ import {
 } from '@request-management/share';
 import type { Principal } from '@request-management/share';
 import { CompanyMemberRepository } from '../access/company-member.repository';
-import { OPEN_OPPORTUNITY_STAGES, SalesReportQueryDto } from './dto/sales.dto';
+import { SalesReportQueryDto } from './dto/sales.dto';
+import { OPEN_OPPORTUNITY_STAGE_FILTER } from './opportunity-stages';
 import {
   AmountGroup,
   OpportunityLostReasonRepository,
@@ -187,7 +188,7 @@ export class SalesReportService {
       }),
       this.opportunities.totalsByOwner({
         ...scope,
-        stage: { in: [...OPEN_OPPORTUNITY_STAGES] },
+        stage: OPEN_OPPORTUNITY_STAGE_FILTER,
       }),
       this.opportunities.totalsByLostReason({
         ...scope,

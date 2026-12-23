@@ -105,6 +105,7 @@ import { VendorCostService } from './vendor-cost.service';
 import { ApprovalsModule } from '../approvals/approvals.module';
 import { LeadsService } from './leads.service';
 import { LeadStatusService } from './lead-status.service';
+import { OpportunityStagesService } from './opportunity-stages.service';
 import { LeadClosingService } from './lead-closing.service';
 import { OpportunitiesService } from './opportunities.service';
 import { OpportunityActivitiesService } from './opportunity-activities.service';
@@ -283,6 +284,7 @@ import { FilesModule } from '../files/files.module';
     VendorCostRepository,
     LeadsService,
     LeadStatusService,
+    OpportunityStagesService,
     LeadClosingService,
     LeadImportService,
     LeadContactsService,
@@ -387,6 +389,7 @@ import { FilesModule } from '../files/files.module';
     CustomerImportService,
     CrmAdminService,
     LeadStatusService,
+    OpportunityStagesService,
     LeadsService,
     LeadImportService,
     LeadContactsService,

@@ -16,6 +16,8 @@ import { QuotationPrintService } from '../crm/quotation-print.service';
 import { QuotationsService } from '../crm/quotations.service';
 import { ProductBundlesService } from '../crm/product-bundles.service';
 import { LeadFilesService } from '../crm/lead-files.service';
+import { isEarlierOpportunityStage } from '../crm/opportunity-stages';
+import { OpportunityStagesService } from '../crm/opportunity-stages.service';
 import { requirementsOfLead } from '../crm/product-bundle-rules';
 import { quotationPdf } from '../crm/quotation-pdf';
 import {
@@ -150,6 +152,7 @@ export class SalesMailService {
     private readonly notifications: NotificationsService,
     private readonly events: DomainEventsService,
     private readonly audit: AuditWriter,
+    private readonly stages: OpportunityStagesService,
   ) {}
 
   async modeOf(companyId: string): Promise<MailMode> {
@@ -1161,7 +1164,16 @@ export class SalesMailService {
       stage: string;
       amount: unknown;
     } | null;
-    if (!deal || !from.includes(deal.stage)) return;
+    if (!deal) return;
+    // ขั้นที่บริษัทแทรกเองก่อนถึง `to` (เช่น new, value_proposition) ก็เดินหน้าได้
+    const movable =
+      from.includes(deal.stage) ||
+      isEarlierOpportunityStage(
+        await this.stages.list(deal.companyId),
+        deal.stage,
+        to,
+      );
+    if (!movable) return;
     const amount =
       deal.amount === null && change.amount !== null
         ? change.amount
