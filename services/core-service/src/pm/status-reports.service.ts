@@ -449,8 +449,9 @@ export class StatusReportsService implements OnModuleInit, OnModuleDestroy {
           name: project.name,
           status: project.status,
           customerName:
-            project.contract.customer?.nameTh ??
-            project.contract.counterpartyName,
+            project.contract?.customer?.nameTh ??
+            project.contract?.counterpartyName ??
+            null,
           managerName: names.get(project.managerUserId) ?? null,
           endOn: day(project.endOn),
           contractValue:
@@ -513,8 +514,8 @@ export class StatusReportsService implements OnModuleInit, OnModuleDestroy {
       projectNo: project.projectNo,
       name: project.name,
       status: project.status,
-      contractId: project.contract.id,
-      contractNo: project.contract.contractNo,
+      contractId: project.contract?.id ?? null,
+      contractNo: project.contract?.contractNo ?? null,
       managerName: names.get(project.managerUserId) ?? null,
       startOn: project.startOn ? day(project.startOn) : null,
       endOn: day(project.endOn),

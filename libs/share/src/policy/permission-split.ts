@@ -10,6 +10,8 @@ export const SPLIT_GRANTS = {
     'crm.quotation.read',
     'crm.order.read',
     'crm.target.read',
+    // การ์ดเลขหมายที่จองบนหน้าดีล (22 ธ.ค. 2569) — เคยเห็นด้วย crm.deal.read
+    'crm.phonenumber.read',
   ],
   'crm.sales.manage': [
     'crm.deal.manage',

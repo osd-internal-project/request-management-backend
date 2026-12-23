@@ -508,7 +508,7 @@ export class IntakeService {
       technical: version
         ? unique([version.createdBy, version.lockedBy])
         : sales,
-      contract: unique([access.project.contract.ownerUserId]),
+      contract: unique([access.project.contract?.ownerUserId]),
     };
   }
 

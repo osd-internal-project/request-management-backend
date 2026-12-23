@@ -122,14 +122,47 @@ describe('authority matches the handler, role by role', () => {
     expect(names(availableActions(submitted, head))).not.toContain('receive');
   });
 
-  it('lets whoever carries the work finish it, requester or not', () => {
-    for (const person of [RECEIVER, ASSIGNEE]) {
-      expect(names(availableActions(request(), actor(person)))).toContain(
-        'complete',
-      );
-    }
+  it('lets the one person holding the work finish it, not the requester', () => {
+    expect(names(availableActions(request(), actor(ASSIGNEE)))).toContain(
+      'complete',
+    );
+    // Nobody made responsible yet: the receiver holds it.
+    expect(
+      names(
+        availableActions(request({ assigneeUserId: null }), actor(RECEIVER)),
+      ),
+    ).toContain('complete');
 
     expect(names(availableActions(request(), actor(REQUESTER)))).not.toContain(
+      'complete',
+    );
+  });
+
+  it('leaves the receiver who handed the work on nothing to move (23 ธ.ค. 2569)', () => {
+    for (const status of [
+      'in_progress',
+      'on_hold',
+      'completed',
+    ] as RequestStatus[]) {
+      const offered = names(
+        availableActions(request({ status }), actor(RECEIVER)),
+      );
+      expect(offered).toEqual(['comment', 'create_child']);
+    }
+  });
+
+  it('a grant over a person follows the work they hold, not work they handed on', () => {
+    const over = (userId: string) =>
+      actor(STRANGER, {
+        scopedByPermission: {
+          [COMPLETE]: { unitIds: [], userIds: [userId] },
+        },
+      });
+
+    expect(names(availableActions(request(), over(ASSIGNEE)))).toContain(
+      'complete',
+    );
+    expect(names(availableActions(request(), over(RECEIVER)))).not.toContain(
       'complete',
     );
   });

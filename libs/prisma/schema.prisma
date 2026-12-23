@@ -5792,7 +5792,8 @@ model Project {
   companyId         String
   projectNo         String
   name              String
-  contractId        String        @unique
+  /// ว่างได้เฉพาะโครงการที่ย้ายมาจากระบบเดิม (14 ธ.ค. 2569) — โครงการที่เปิดในระบบนี้มีสัญญาเสมอ.
+  contractId        String?       @unique
   customerId        String?
   opportunityId     String?
   /// The approved Solution version the baseline came from, if there was one.
@@ -5812,7 +5813,7 @@ model Project {
   updatedAt         DateTime      @updatedAt
   updatedBy         String?
 
-  contract   CustomerContract   @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  contract   CustomerContract?  @relation(fields: [contractId], references: [id], onDelete: Restrict)
   members    ProjectMember[]
   /// CD-182 — หมุดหมายของโครงการ.
   milestones ProjectMilestone[]
@@ -9949,6 +9950,83 @@ model UserLineAccount {
   @@unique([userId, companyId])
   @@unique([companyId, lineUserId])
   @@map("user_line_accounts")
+}
+
+/// หน้า migrate ข้อมูลเดิม (14 ธ.ค. 2569) — งาน import หนึ่งงานต่อหนึ่งไฟล์.
+/// เบราว์เซอร์ส่งแถวเข้า `MigrationJobRow` เป็นชุด, ตัวประมวลผลเบื้องหลังตรวจ (dry_run)
+/// แล้วเขียนจริง (commit) จากแถวชุดเดิม. docs/features/data-migration.md
+model MigrationJob {
+  id        String @id @default(uuid())
+  companyId String
+  /// customers | customer_contacts | customer_locations | contracts | opportunities | quotations
+  /// | quotation_lines | sale_orders | sale_order_lines | projects | assets | leads | activities
+  kind      String
+  fileName  String
+  /// uploading | queued | running | checked | committed | failed | cancelled
+  status    String @default("uploading")
+  /// dry_run | commit — รอบที่กำลังรอ กำลังทำ หรือเพิ่งทำเสร็จ
+  mode      String @default("dry_run")
+  /// ผู้รับแทนเมื่อจับคู่เจ้าของ/PM ในไฟล์ไม่ได้
+  fallbackOwnerUserId String?
+
+  totalRows     Int @default(0)
+  processedRows Int @default(0)
+  createCount   Int @default(0)
+  skipCount     Int @default(0)
+  errorCount    Int @default(0)
+  warningCount  Int @default(0)
+  error         String?
+
+  createdAt   DateTime  @default(now())
+  createdBy   String
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  committedAt DateTime?
+  committedBy String?
+  updatedAt   DateTime  @updatedAt
+
+  rows MigrationJobRow[]
+
+  @@index([companyId, createdAt])
+  @@index([status])
+  @@map("migration_jobs")
+}
+
+/// แถวที่พักไว้ของงาน + ผลรายแถว. commit เขียนทับผลของ dry run.
+model MigrationJobRow {
+  id    String @id @default(uuid())
+  jobId String
+  rowNo Int
+  data  Json
+  /// create | skip_duplicate | error ; null = ยังไม่ประมวลผลในรอบนี้
+  action   String?
+  reasons  String[] @default([])
+  warnings String[] @default([])
+  recordId String?
+
+  job MigrationJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, rowNo])
+  @@index([jobId, action])
+  @@map("migration_job_rows")
+}
+
+/// รหัสระบบเดิม → เรคคอร์ดในระบบนี้. กันซ้ำเมื่อรันไฟล์เดิมอีกรอบ และให้ไฟล์ถัดไปอ้างถึง.
+model MigrationRef {
+  id        String @id @default(uuid())
+  companyId String
+  /// customer | customer_contact | customer_location | contract | opportunity | quotation
+  /// | sale_order | project | asset | lead | activity
+  entity    String
+  legacyRef String
+  recordId  String
+  jobId     String
+  createdAt DateTime @default(now())
+
+  @@unique([companyId, entity, legacyRef])
+  @@index([jobId])
+  @@index([entity, recordId])
+  @@map("migration_refs")
 }
 
 /// A person's profile picture. One per person, shared by every company they

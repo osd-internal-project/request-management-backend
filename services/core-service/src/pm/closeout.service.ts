@@ -576,7 +576,7 @@ export class CloseoutService implements OnModuleInit {
           form_data: {
             subject: `ขอปิดโครงการ ${project.projectNo} ${project.name}`,
             project_no: project.projectNo,
-            contract_no: project.contract.contractNo,
+            contract_no: project.contract?.contractNo ?? '',
             ...(contractValue !== null
               ? { contract_value: contractValue }
               : {}),
@@ -729,7 +729,7 @@ export class CloseoutService implements OnModuleInit {
       payments,
     ] = await Promise.all([
       this.obligations.count({
-        where: { contractId: project.contractId, status: 'open' },
+        where: { contractId: project.contractId ?? '', status: 'open' },
       }),
       this.issues.count({ where: { projectId, status: 'open' } }),
       this.customerLogs.owed(projectId),
