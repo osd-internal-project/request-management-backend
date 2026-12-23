@@ -655,7 +655,7 @@ export class PlanService {
       id: string;
       projectNo: string;
       name: string;
-      contract: { ownerUserId: string };
+      contract: { ownerUserId: string } | null;
       milestones: {
         id: string;
         title: string;
@@ -681,7 +681,10 @@ export class PlanService {
       select: { id: true },
     })) as { id: string }[];
     const recipients = [
-      ...new Set([project.contract.ownerUserId, ...legal.map((row) => row.id)]),
+      ...new Set([
+        ...(project.contract ? [project.contract.ownerUserId] : []),
+        ...legal.map((row) => row.id),
+      ]),
     ].filter((id) => id !== actor.userId);
     for (const slip of slipped) {
       const milestone = project.milestones.find(

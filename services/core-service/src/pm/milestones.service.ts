@@ -157,7 +157,7 @@ export class MilestonesService {
         select: MILESTONE_SELECT,
       }) as unknown as Promise<MilestoneRow[]>,
       this.installments.findMany({
-        where: { contractId: project.contractId },
+        where: { contractId: project.contractId ?? '' },
         orderBy: { seq: 'asc' },
         select: {
           id: true,
@@ -391,7 +391,7 @@ export class MilestonesService {
     const { project } = await this.editable(projectId, actor);
     const [schedule, linked, detail] = await Promise.all([
       this.installments.findMany({
-        where: { contractId: project.contractId },
+        where: { contractId: project.contractId ?? '' },
         orderBy: { seq: 'asc' },
         select: {
           id: true,
@@ -639,9 +639,10 @@ export class MilestonesService {
       throw error;
     }
 
-    if (current.installment && project.contract.ownerUserId !== actor.userId) {
+    const contractOwner = project.contract?.ownerUserId;
+    if (current.installment && contractOwner && contractOwner !== actor.userId) {
       await this.notifications
-        .milestoneAchieved(project.contract.ownerUserId, project.companyId, {
+        .milestoneAchieved(contractOwner, project.companyId, {
           project,
           milestone: current.title,
           installment: {
@@ -786,8 +787,8 @@ export class MilestonesService {
     } | null;
     const n = (value: Prisma.Decimal | null | undefined) =>
       value === null || value === undefined ? null : Number(value);
-    const contractValue = n(row?.contract.value);
-    const terms = row?.contract.terms ?? null;
+    const contractValue = n(row?.contract?.value);
+    const terms = row?.contract?.terms ?? null;
     const rate =
       terms && terms.penaltyRatePct !== null
         ? {
@@ -836,11 +837,17 @@ export class MilestonesService {
 
   /** An installment of this project's contract, not tied to another milestone. */
   private async checkInstallment(
-    contractId: string,
+    contractId: string | null,
     installmentId: string | null,
     milestoneId: string | null,
   ): Promise<string | null> {
     if (!installmentId) return null;
+    if (!contractId) {
+      throw new AppError(
+        'VALIDATION_FAILED',
+        'โครงการนี้ไม่ได้ผูกสัญญา จึงผูกหมุดหมายกับงวดชำระไม่ได้',
+      );
+    }
     const found = (await this.installments.findFirst({
       where: { id: installmentId, contractId },
       select: { id: true, projectMilestone: { select: { id: true } } },

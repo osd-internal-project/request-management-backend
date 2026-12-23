@@ -493,6 +493,13 @@ export class InstallmentBillingService implements OnModuleInit {
       },
     });
     if (!project) throw new AppError('NOT_FOUND', 'ไม่พบโครงการที่ระบุ');
+    // โครงการที่ย้ายมาจากระบบเดิมอาจไม่มีสัญญา (14 ธ.ค. 2569) — ไม่มีงวดให้วางบิล.
+    if (!project.contract) {
+      throw new AppError(
+        'CONFLICT',
+        'โครงการนี้ย้ายมาจากระบบเดิมและไม่ได้ผูกสัญญา จึงไม่มีงวดวางบิล',
+      );
+    }
     const contract = project.contract;
     const milestoneIds = contract.installments
       .map((i) => i.projectMilestone?.id)

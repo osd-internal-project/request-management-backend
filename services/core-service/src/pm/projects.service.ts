@@ -98,6 +98,7 @@ const LIST_SELECT = {
   currency: true,
   openedAt: true,
   missing: true,
+  customerId: true,
   contract: {
     select: {
       id: true,
@@ -122,6 +123,8 @@ interface ProjectListRow {
   currency: string;
   openedAt: Date;
   missing: string[];
+  customerId: string | null;
+  contract: { customer: ProjectCustomer | null } | null;
 }
 
 interface ProjectRow {
@@ -131,11 +134,18 @@ interface ProjectRow {
   name: string;
   managerUserId: string;
   status: string;
-  contractId: string;
+  /** null = โครงการที่ย้ายมาจากระบบเดิมและไม่ได้ผูกสัญญา (14 ธ.ค. 2569). */
+  contractId: string | null;
   /** CD-219 — whose contacts answer for the project's integrations. */
   customerId: string | null;
   members: { userId: string; role: string | null }[];
-  contract: { contractNo: string; ownerUserId: string };
+  contract: { contractNo: string; ownerUserId: string } | null;
+}
+
+interface ProjectCustomer {
+  id: string;
+  customerCode: string;
+  nameTh: string;
 }
 
 const num = (value: Prisma.Decimal | null) =>
@@ -368,13 +378,15 @@ export class ProjectsService {
         orderBy: [{ openedAt: 'desc' }],
         skip,
         take,
-      }) as Promise<ProjectListRow[]>,
+      }) as unknown as Promise<ProjectListRow[]>,
       this.projects.count({ where }),
     ]);
     const names = await this.displayNames(rows.map((row) => row.managerUserId));
+    const customers = await this.customersOf(actor.activeCompanyId, rows);
     return paginated(
       rows.map((row) => ({
         ...row,
+        customer: customers.get(row.id) ?? null,
         contractValue: num(row.contractValue),
         managerName: names.get(row.managerUserId) ?? null,
       })),
@@ -428,7 +440,7 @@ export class ProjectsService {
         } & Omit<ProjectListRow, 'contractValue'> & {
             baseline: unknown;
             note: string | null;
-            contractId: string;
+            contractId: string | null;
           })
       | null;
     if (!found) throw new AppError('NOT_FOUND', 'ไม่พบโครงการที่ระบุ');
@@ -438,8 +450,10 @@ export class ProjectsService {
       ...found.members.map((member) => member.userId),
     ]);
     const manage = hasPermission(actor, 'pm.project.manage');
+    const customers = await this.customersOf(actor.activeCompanyId, [found]);
     return {
       ...found,
+      customer: customers.get(found.id) ?? null,
       contractValue: num(found.contractValue),
       managerName: names.get(found.managerUserId) ?? null,
       openedByName: names.get(found.openedBy) ?? null,
@@ -450,6 +464,39 @@ export class ProjectsService {
       canManage: manage,
       canEditTeam: manage || found.managerUserId === actor.userId,
     };
+  }
+
+  /**
+   * ลูกค้าของโครงการ: จากสัญญา หรือ — โครงการที่ย้ายมาจากระบบเดิมโดยไม่มีสัญญา
+   * (14 ธ.ค. 2569) — จาก `customerId` ของโครงการเอง. key = project id.
+   */
+  private async customersOf(
+    companyId: string,
+    rows: {
+      id: string;
+      customerId?: string | null;
+      contract: { customer: ProjectCustomer | null } | null;
+    }[],
+  ): Promise<Map<string, ProjectCustomer>> {
+    const out = new Map<string, ProjectCustomer>();
+    const loose = new Map<string, string>();
+    for (const row of rows) {
+      if (row.contract?.customer) out.set(row.id, row.contract.customer);
+      else if (row.customerId) loose.set(row.id, row.customerId);
+    }
+    if (!loose.size) return out;
+    const found = await this.transactions.execute((db) =>
+      db.customer.findMany({
+        where: { companyId, id: { in: [...new Set(loose.values())] } },
+        select: { id: true, customerCode: true, nameTh: true },
+      }),
+    );
+    const byId = new Map(found.map((customer) => [customer.id, customer]));
+    for (const [projectId, customerId] of loose) {
+      const customer = byId.get(customerId);
+      if (customer) out.set(projectId, customer);
+    }
+    return out;
   }
 
   /** The project opened from a contract, for the contract's page. */
@@ -514,7 +561,7 @@ export class ProjectsService {
       await this.tell(
         project.companyId,
         project,
-        project.contract.contractNo,
+        project.contract?.contractNo ?? '',
         [{ userId: dto.manager_user_id, role: MANAGER_ROLE }],
         actor.userId,
       );
@@ -571,7 +618,7 @@ export class ProjectsService {
     await this.tell(
       project.companyId,
       project,
-      project.contract.contractNo,
+      project.contract?.contractNo ?? '',
       team.filter((member) => !before.has(member.userId)),
       actor.userId,
     );
@@ -705,8 +752,14 @@ export class ProjectsService {
     const project = (await this.projects.findFirst({
       where: { id: projectId, companyId },
       select: { contractId: true },
-    })) as { contractId: string } | null;
+    })) as { contractId: string | null } | null;
     if (!project) throw new AppError('NOT_FOUND', 'ไม่พบโครงการที่ระบุ');
+    if (!project.contractId) {
+      throw new AppError(
+        'CONFLICT',
+        'โครงการนี้ย้ายมาจากระบบเดิมและไม่ได้ผูกสัญญา จึงไม่มีขอบเขตตั้งต้นให้ดึงใหม่',
+      );
+    }
     const contract = (await this.contracts.findFirst({
       where: { id: project.contractId, companyId },
       select: CONTRACT_SELECT,
