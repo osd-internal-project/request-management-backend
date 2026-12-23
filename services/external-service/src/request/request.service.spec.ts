@@ -574,6 +574,32 @@ describe('submit with form_data', () => {
   });
 });
 
+describe('assign', () => {
+  it('keeps the note, so the log says why the work moved (23 ธ.ค. 2569)', async () => {
+    const { service, requests } = build();
+    const assign = jest.fn<Promise<{ id: string }>, unknown[]>();
+    assign.mockResolvedValue({ id: 'req-1' });
+    (requests as unknown as { assign: typeof assign }).assign = assign;
+    const holder = principal({ permissions: ['request.complete'] });
+    const ref = '11111111-2222-3333-4444-555555555555';
+
+    await service.perform(
+      ref,
+      'assign',
+      { assignee_user_id: 'u-member', note: 'ช่วยดูต่อ' },
+      holder,
+      'Bearer token',
+      undefined,
+    );
+
+    expect(assign).toHaveBeenCalledWith(
+      ref,
+      { assignee_user_id: 'u-member', note: 'ช่วยดูต่อ' },
+      holder,
+    );
+  });
+});
+
 describe('transfer — a head hands a team request to a member (17 ธ.ค. 2569)', () => {
   const REF = '11111111-2222-3333-4444-555555555555';
 

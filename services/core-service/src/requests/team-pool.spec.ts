@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { AppError } from '@request-management/share';
 import type { Principal } from '@request-management/share';
 import { RequestsService } from './requests.service';
@@ -141,7 +142,7 @@ function serviceWith(row: RequestWithType, setup: Setup = {}) {
   const internals = service as unknown as {
     assertReceivable(r: RequestWithType): Promise<void>;
   };
-  return { service, internals, updateMany, updates, events, sla };
+  return { service, internals, prisma, updateMany, updates, events, sla };
 }
 
 async function refused(work: Promise<unknown>): Promise<AppError> {
@@ -307,8 +308,17 @@ describe('transfer by the head (plan §3.2, §3.3)', () => {
     await service.transfer('req-1', { assignee_user_id: MEMBER }, head);
 
     expect(updateMany[0]).toEqual({
-      where: { id: 'req-1', status: 'submitted', receiverUserId: null },
-      data: { receiverUserId: MEMBER, updatedBy: HEAD },
+      where: {
+        id: 'req-1',
+        status: 'submitted',
+        receiverUserId: null,
+        assigneeUserId: null,
+      },
+      data: {
+        receiverUserId: MEMBER,
+        assigneeUserId: MEMBER,
+        updatedBy: HEAD,
+      },
     });
     expect(events[0]).toMatchObject({
       type: 'TRANSFERRED',
@@ -332,6 +342,7 @@ describe('transfer by the head (plan §3.2, §3.3)', () => {
       where: {
         id: 'req-1',
         status: 'in_progress',
+        receiverUserId: OTHER_MEMBER,
         assigneeUserId: OTHER_MEMBER,
       },
       data: { assigneeUserId: MEMBER, updatedBy: HEAD },
@@ -434,6 +445,7 @@ describe('A1: assign before anyone received it hands over the receiver', () => {
 
     expect(updates[0]).toEqual({
       receiverUserId: OTHER_MEMBER,
+      assigneeUserId: OTHER_MEMBER,
       updatedBy: MEMBER,
     });
     expect(events[0]).toMatchObject({
@@ -460,5 +472,255 @@ describe('A1: assign before anyone received it hands over the receiver', () => {
       assigneeUserId: OTHER_MEMBER,
       updatedBy: MEMBER,
     });
+  });
+});
+
+describe('one person is responsible at a time (23 ธ.ค. 2569)', () => {
+  /** Applies what the service wrote, as the database would. */
+  const after = (row: RequestWithType, data: Record<string, unknown>) =>
+    ({ ...row, ...data }) as RequestWithType;
+
+  it('returned, resubmitted, transferred: the one who accepts holds it, not who had it before', async () => {
+    // MEMBER worked it, returned it; the requester sent it again.
+    let row = request({ receiverUserId: MEMBER, assigneeUserId: MEMBER });
+
+    const moved = serviceWith(row);
+    await moved.service.transfer(
+      'req-1',
+      { assignee_user_id: OTHER_MEMBER },
+      head,
+    );
+    expect(moved.events[0]).toMatchObject({
+      type: 'TRANSFERRED',
+      data: { from: MEMBER, to: OTHER_MEMBER },
+    });
+    row = after(row, moved.updateMany[0].data as Record<string, unknown>);
+
+    const accepted = serviceWith(row);
+    await accepted.service.receive('req-1', principal(OTHER_MEMBER));
+    expect(accepted.updates[0]).toMatchObject({
+      status: 'in_progress',
+      assigneeUserId: OTHER_MEMBER,
+    });
+  });
+
+  it('accepting replaces a holder left over from before the rule', async () => {
+    const row = request({
+      receiverUserId: MEMBER,
+      assigneeUserId: OTHER_MEMBER,
+    });
+    const { service, updates } = serviceWith(row);
+
+    await service.receive('req-1', member);
+
+    expect(updates[0]).toMatchObject({ assigneeUserId: MEMBER });
+  });
+
+  it('a step the flow gave the requester resumes with them', async () => {
+    const row = request({
+      receiverUserId: MEMBER,
+      assigneeUserId: REQUESTER,
+      flowVersionId: 'flow-1',
+      flowVersion: { schemaVersion: 1 },
+      currentStepCode: 'FIX',
+    });
+    const { service, updates } = serviceWith(row);
+
+    await service.receive('req-1', member);
+
+    expect(updates[0]).toMatchObject({ assigneeUserId: REQUESTER });
+  });
+
+  it('whoever handed it on can no longer move it', async () => {
+    const row = request({
+      status: 'in_progress',
+      receiverUserId: MEMBER,
+      assigneeUserId: OTHER_MEMBER,
+    });
+    const { service, updates } = serviceWith(row);
+
+    for (const run of [
+      () => service.assign('req-1', { assignee_user_id: STRANGER }, member),
+      () => service.hold('req-1', { reason: 'รอของ' }, member),
+      () =>
+        service.returnToRequester(
+          'req-1',
+          { note: 'ข้อมูลไม่ครบ' } as never,
+          member,
+        ),
+    ]) {
+      expect((await refused(run())).code).toBe('FORBIDDEN');
+    }
+    expect(updates).toHaveLength(0);
+  });
+
+  it('v2, before it is received: the new person is responsible and still accepts it', async () => {
+    const row = request({
+      receiverUserId: MEMBER,
+      flowVersionId: 'flow-2',
+      flowVersion: { schemaVersion: 2 },
+      currentStepCode: 'WAIT',
+    });
+    const { service, updates } = serviceWith(row);
+
+    await service.assign('req-1', { assignee_user_id: OTHER_MEMBER }, member);
+
+    expect(updates[0]).toEqual({
+      receiverUserId: OTHER_MEMBER,
+      assigneeUserId: OTHER_MEMBER,
+      updatedBy: MEMBER,
+    });
+  });
+
+  it('v2, on a requester step: hands on the step, not the work', async () => {
+    const row = request({
+      status: 'returned',
+      receiverUserId: MEMBER,
+      assigneeUserId: MEMBER,
+      stepHolderUserId: null,
+      flowVersionId: 'flow-2',
+      flowVersion: { schemaVersion: 2 },
+      currentStepCode: 'FIX',
+    });
+    const { service, updates } = serviceWith(row);
+
+    await service.assign(
+      'req-1',
+      { assignee_user_id: STRANGER },
+      principal(REQUESTER),
+    );
+
+    expect(updates[0]).toEqual({
+      stepHolderUserId: STRANGER,
+      updatedBy: REQUESTER,
+    });
+  });
+
+  describe('sending a returned request again', () => {
+    const backToHolder = (
+      service: RequestsService,
+      row: RequestWithType,
+    ): Promise<RequestWithType> =>
+      (
+        service as unknown as {
+          backToHolder(
+            r: RequestWithType,
+            a: Principal,
+          ): Promise<RequestWithType>;
+        }
+      ).backToHolder(row, principal(REQUESTER));
+
+    const returned = (overrides: Record<string, unknown> = {}) =>
+      request({
+        status: 'returned',
+        receiverUserId: MEMBER,
+        assigneeUserId: STRANGER,
+        ...overrides,
+      });
+
+    it('goes to whoever was responsible, even outside the team', async () => {
+      const { service, internals, updates } = serviceWith(returned());
+
+      const row = await backToHolder(service, returned());
+
+      expect(updates[0]).toEqual({
+        receiverUserId: STRANGER,
+        updatedBy: REQUESTER,
+      });
+      // Placed there by the receiving side: not the requester's choice to refuse.
+      await expect(internals.assertReceivable(row)).resolves.toBeUndefined();
+    });
+
+    it('is not refused for a type with a fixed receiver that handed it on', async () => {
+      const row = returned({
+        requestType: { receiverUserId: MEMBER, receiveMode: 'AUTO' },
+      });
+      const { service, internals } = serviceWith(row);
+
+      await expect(
+        internals.assertReceivable(await backToHolder(service, row)),
+      ).resolves.toBeUndefined();
+    });
+
+    it('falls back to the receiver when that person has left', async () => {
+      const row = returned({ assigneeUserId: 'u-suspended' });
+      const { service, updates } = serviceWith(row);
+
+      const next = await backToHolder(service, row);
+
+      expect(updates[0]).toEqual({
+        assigneeUserId: null,
+        updatedBy: REQUESTER,
+      });
+      expect(next.receiverUserId).toBe(MEMBER);
+    });
+
+    it.each([
+      ['a first submit', { status: 'draft' }],
+      ['one person did both', { assigneeUserId: MEMBER }],
+      ['a step held by the requester', { assigneeUserId: REQUESTER }],
+      ['nobody was responsible yet', { assigneeUserId: null }],
+    ])('writes nothing: %s', async (_why, overrides) => {
+      const { service, updates } = serviceWith(returned(overrides));
+
+      await backToHolder(service, returned(overrides));
+
+      expect(updates).toHaveLength(0);
+    });
+  });
+
+  it('losing a race to another move answers 409, not a silent overwrite', async () => {
+    const row = request({
+      status: 'in_progress',
+      receiverUserId: MEMBER,
+      assigneeUserId: MEMBER,
+    });
+    const { service, prisma } = serviceWith(row);
+    prisma.request.update.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('gone', {
+        code: 'P2025',
+        clientVersion: 'x',
+      }) as never,
+    );
+
+    const error = await refused(
+      service.assign('req-1', { assignee_user_id: OTHER_MEMBER }, member),
+    );
+
+    expect(error.code).toBe('CONFLICT');
+    expect(prisma.request.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          id: 'req-1',
+          status: 'in_progress',
+          receiverUserId: MEMBER,
+          assigneeUserId: MEMBER,
+        },
+      }),
+    );
+  });
+
+  it('may still open what they handed on, and a stranger may not', async () => {
+    const row = {
+      ...request({ receiverUserId: STRANGER, assigneeUserId: STRANGER }),
+      events: [
+        { type: 'TRANSFERRED', moved: { from: { id: MEMBER }, to: null } },
+      ],
+    };
+    const { service } = serviceWith(row as never);
+    const asked = service as unknown as {
+      visibleTo(r: unknown, a: Principal): Promise<boolean>;
+      approvals: unknown;
+      requests: { countWhere: jest.Mock };
+      scopedWhere: jest.Mock;
+    };
+    asked.approvals = { coveringFor: () => Promise.resolve([]) };
+    asked.requests.countWhere = jest.fn(() => Promise.resolve(0));
+    asked.scopedWhere = jest.fn(() => ({}));
+
+    await expect(asked.visibleTo(row, member)).resolves.toBe(true);
+    await expect(asked.visibleTo(row, principal('u-nobody'))).resolves.toBe(
+      false,
+    );
   });
 });

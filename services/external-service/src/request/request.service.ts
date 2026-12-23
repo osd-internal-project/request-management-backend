@@ -398,6 +398,7 @@ export class RequestApiService {
               dto.assignee_user_id,
               'assignee_user_id',
             ),
+            note: dto.note,
           },
           actor,
         );

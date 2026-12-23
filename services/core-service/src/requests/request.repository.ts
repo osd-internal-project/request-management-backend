@@ -14,6 +14,7 @@ import type {
   RequestType,
 } from '@prisma/client';
 import { withFileNumbers } from '../files/stored-files';
+import { withMovedPeople, type MovedPeople } from './request-moves';
 
 /** Statuses that still sit in somebody's queue — what auto-receive balances on. */
 const OPEN_FOR_LOAD: readonly RequestStatus[] = [
@@ -264,8 +265,10 @@ type RequestDetailRow = Prisma.RequestGetPayload<{
   include: typeof REQUEST_DETAIL_INCLUDE;
 }>;
 
-export type RequestDetail = Omit<RequestDetailRow, 'attachments'> & {
+export type RequestDetail = Omit<RequestDetailRow, 'attachments' | 'events'> & {
   attachments: (RequestAttachment & { fileNo: string | null })[];
+  /** `moved` names who a hand-over event took the work from and gave it to. */
+  events: (RequestDetailRow['events'][number] & MovedPeople)[];
 };
 
 @Injectable()
@@ -347,6 +350,7 @@ export class RequestRepository extends BaseRepository<
           found.companyId,
           found.attachments,
         ),
+        events: await withMovedPeople(client, found.events),
       }
     );
   }

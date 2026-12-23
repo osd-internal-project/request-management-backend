@@ -77,7 +77,10 @@ export type Authority =
   | 'receiver_or_team'
   /** A head over the receiving team — `ledUnitIds` covers the team (17 ธ.ค. 2569). */
   | 'team_lead'
-  /** Whoever is carrying the work: the receiver, or the assignee. */
+  /**
+   * Whoever is responsible for the work now — one person ({@link holderUserIdOf}).
+   * Handing it on ends the previous holder's say over it (23 ธ.ค. 2569).
+   */
   | 'carrier'
   | 'carrier_or_lead'
   | 'requester_or_lead'
@@ -101,6 +104,19 @@ export interface ActionableRequest {
   readonly flowVersionId?: string | null;
   /** The pinned flow's schema: 1 moves only inside in_progress, 2 owns the whole path. */
   readonly flowVersion?: { readonly schemaVersion: number } | null;
+}
+
+/**
+ * The one person responsible for the work: the assignee, or the named receiver
+ * while nobody has been made responsible yet (user decision 23 ธ.ค. 2569).
+ *
+ * Until then the receiver kept every right of the holder after handing the work
+ * on, so one request had two people who could finish, park or return it.
+ */
+export function holderUserIdOf(
+  request: Pick<ActionableRequest, 'receiverUserId' | 'assigneeUserId'>,
+): string | null {
+  return request.assigneeUserId ?? request.receiverUserId;
 }
 
 /** One input an action needs, for a caller with no form to render. */
@@ -395,7 +411,7 @@ export function hasAuthority(
 ): boolean {
   const isRequester = request.requesterId === actor.userId;
   const isReceiver = request.receiverUserId === actor.userId;
-  const isCarrier = isReceiver || request.assigneeUserId === actor.userId;
+  const isCarrier = holderUserIdOf(request) === actor.userId;
   const granted = scopeGrants(request, actor, scopePermission);
 
   switch (authority) {
@@ -484,9 +500,9 @@ export function waitsForTeamOf(
  * own roles already hold *and* one the grant names — a grant that handed out a
  * permission on its own would be a second, unaudited way to give someone a right.
  *
- * The grant is matched against the same four columns the read rules use, so
- * "may act on RND's work" means the requests RND raised or receives, and a
- * grant written to one person follows that person's work wherever it sits.
+ * The grant is matched against the units the read rules use, so "may act on
+ * RND's work" means the requests RND raised or receives; a grant written to one
+ * person follows the requests they raised and the work they hold now.
  */
 function scopeGrants(
   request: ActionableRequest,
@@ -507,12 +523,12 @@ function scopeGrants(
 
   if (byUnit) return true;
 
+  // A grant over a person reaches the work they hold, not work they handed on.
+  const holder = holderUserIdOf(request);
+
   return (
     reach.userIds.includes(request.requesterId) ||
-    (request.receiverUserId !== null &&
-      reach.userIds.includes(request.receiverUserId)) ||
-    (request.assigneeUserId !== null &&
-      reach.userIds.includes(request.assigneeUserId))
+    (holder !== null && reach.userIds.includes(holder))
   );
 }
 
