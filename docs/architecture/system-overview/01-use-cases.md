@@ -52,7 +52,7 @@ Actor **receiver เท่านั้น** — scope grant ก็แทนไ�
 `submitted → in_progress` · ระบบตั้ง `assigneeUserId` ให้อัตโนมัติ · SLA เริ่มนับเวลาทำงานจริง (`submitted` อยู่ใน `CLOCK_PAUSED_IN`)
 Endpoint `POST /requests/:id/receive` · **Chat ✅**
 
-### UC-R04 มอบหมายงานต่อ (assign)
+### UC-R04 โอนงาน (assign)
 Actor carrier (+ scope `request.complete`) · ไม่เปลี่ยนสถานะ · ทำได้ทุกสถานะที่ยังไม่ terminal
 Endpoint `POST /requests/:id/assign` body `assignee_user_id` · **Chat ⚠️** — ต้องรู้ user id แต่ไม่มี endpoint หารายชื่อคน (G-03)
 

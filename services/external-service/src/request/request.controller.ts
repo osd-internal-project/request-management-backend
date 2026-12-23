@@ -283,7 +283,7 @@ export class RequestController {
     summary: 'ค้นหาคนในบริษัท — แปลงชื่อหรืออีเมลเป็น id ที่ API รับ',
     description:
       'ใช้ `id` ที่ได้เป็น `receiver_user_id` ตอนเปิดคำขอ ' +
-      'หรือ `assignee_user_id` ตอนมอบหมายงาน',
+      'หรือ `assignee_user_id` ตอนโอนงาน',
   })
   @ApiOkResponse({
     description: 'รายชื่อหนึ่งหน้า เรียงตามชื่อ',
