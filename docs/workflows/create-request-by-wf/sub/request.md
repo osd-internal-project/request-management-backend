@@ -16,7 +16,7 @@ sub-flow ในไฟล์นี้ใช้ได้กับคำขอท�
 | บทสนทนาในแชท | [`docs/architecture/system-overview/04-chat-workflow.md`](../../architecture/system-overview/04-chat-workflow.md) (C-01…C-23) |
 
 > **flow v2 เปลี่ยนชุด action**
-> ประเภทคำขอที่ publish flow `schema_version: 2` (FI05, FI06 และ SOP_DOCREQ ใช้แบบนี้ทั้งหมด) ไม่มี action `complete`, `close`, `resubmit` และ `return` (`REPLACED_BY_FLOW_V2`)
+> ประเภทคำขอที่ publish flow `schema_version: 2` (FI05, FI06 และ SOP_DOCREQ ใช้แบบนี้ทั้งหมด) ไม่มี action `complete`, `close`, `reopen`, `resubmit` และ `return` (`REPLACED_BY_FLOW_V2`)
 > สามงานนี้ใช้ `advance` แทน: ทำงานเสร็จ, ส่งกลับ (ถอยไปขั้นที่ประกาศ `backward: true`) และปิดงาน (`to_step: "END"`)
 > สถานะของคำขอคือ `scope_status` ของขั้นที่คำขออยู่ ตารางในแต่ละ sub-flow แยกคอลัมน์ "ไม่มี flow / v1" กับ "flow v2" เมื่อสองแบบทำงานต่างกัน
 

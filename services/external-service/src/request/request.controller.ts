@@ -361,6 +361,7 @@ export class RequestController {
       '| `transfer` | `assignee_user_id` (uuid) คนในทีมผู้รับ + `note` (ไม่บังคับ) — หัวหน้าทีมเท่านั้น |\n' +
       '| `hold`, `cancel` | `reason` |\n' +
       '| `resume`, `close` | `note` (ไม่บังคับ) |\n' +
+      '| `reopen` | `reason` — ผู้ขอส่งงานที่เสร็จสิ้นแล้วกลับไปให้ผู้รับผิดชอบคนเดิมแก้ |\n' +
       '| `complete` | `receiver_form_data` — **คนละฟอร์มกับตอนเปิดคำขอ** |\n' +
       '| `return` | `reason_code` จาก `return_reason_codes` ของประเภทนั้น + `note` (ประเภทที่ไม่มีรายการ: `note` อย่างเดียว) |\n' +
       '| `resubmit` | `form_data` **ทั้งใบ** ระบบแทนที่ทั้งก้อนแล้วตรวจ required ใหม่ |\n' +
@@ -460,7 +461,10 @@ export class RequestController {
   @Get('requests/:ref/comments')
   @Permissions('integration.request.read')
   @ActingPermissions('request.read')
-  comments(@Param('ref') ref: string, @CurrentPrincipal() principal: Principal) {
+  comments(
+    @Param('ref') ref: string,
+    @CurrentPrincipal() principal: Principal,
+  ) {
     return this.requests.commentsOf(ref, principal);
   }
 }

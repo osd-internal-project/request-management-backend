@@ -15,14 +15,23 @@ import { REQUEST_STATUSES } from './request-response.dto';
 
 // Callers (workflow nodes, generic HTTP tools) often name the term `search`;
 // `whitelist` would otherwise drop it silently and the list would come back unfiltered.
-function qOrSearch({ value, obj }: { value: unknown; obj: Record<string, unknown> }) {
+function qOrSearch({
+  value,
+  obj,
+}: {
+  value: unknown;
+  obj: Record<string, unknown>;
+}) {
   return value ?? obj['search'];
 }
 
 /** Filters for the request-type list an integration may offer. */
 export class ExternalTypeQueryDto {
   /** Matches the code or the name — what a person types into a chat. */
-  @ApiPropertyOptional({ example: 'pre-sales', description: 'ส่งเป็น `search` ก็ได้' })
+  @ApiPropertyOptional({
+    example: 'pre-sales',
+    description: 'ส่งเป็น `search` ก็ได้',
+  })
   @IsOptional()
   @Expose()
   @Transform(qOrSearch)
@@ -190,7 +199,9 @@ export class ExternalListRequestsDto extends PageQueryDto {
   @IsString()
   ref_id?: string;
 
-  @ApiPropertyOptional({ description: 'ค้นหาเลขที่ / อ้างอิง · ส่งเป็น `search` ก็ได้' })
+  @ApiPropertyOptional({
+    description: 'ค้นหาเลขที่ / อ้างอิง · ส่งเป็น `search` ก็ได้',
+  })
   @IsOptional()
   @Expose()
   @Transform(qOrSearch)
@@ -343,10 +354,10 @@ export class ExternalActionDto {
   @IsString()
   reason_code?: string;
 
-  /** `hold`, `cancel` — why. */
+  /** `hold`, `cancel`, `reopen` — why. */
   @ApiPropertyOptional({
     description:
-      '**`hold`, `cancel`** — เหตุผล (สองตัวนี้ใช้ `reason` ไม่ใช่ `note`)',
+      '**`hold`, `cancel`, `reopen`** — เหตุผล (สามตัวนี้ใช้ `reason` ไม่ใช่ `note`)',
     maxLength: 2000,
     example: 'รอใบเสนอราคาจาก vendor',
   })

@@ -112,22 +112,25 @@ export class RequestFlowService {
         updatedBy: actor.userId,
       },
     });
+    await this.reenter(prisma, request.id, step, actor);
+  }
+
+  /** Opens another run of `step` for the person already on it — no assignee rule. */
+  async reenter(
+    prisma: Prisma.TransactionClient,
+    requestId: string,
+    step: FlowStep,
+    actor: Principal,
+  ): Promise<void> {
     await prisma.requestStepRun.create({
-      data: {
-        requestId: request.id,
-        stepCode: step.code,
-        enteredBy: actor.userId,
-      },
+      data: { requestId, stepCode: step.code, enteredBy: actor.userId },
     });
     await this.recordStepEvent(
       prisma,
-      request.id,
+      requestId,
       'request.step.entered',
       actor,
-      {
-        step: step.code,
-        name: step.name,
-      },
+      { step: step.code, name: step.name },
     );
   }
 

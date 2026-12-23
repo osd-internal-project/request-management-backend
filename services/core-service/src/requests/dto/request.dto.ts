@@ -251,6 +251,14 @@ export class CloseRequestDto {
   note?: string;
 }
 
+export class ReopenRequestDto {
+  @ApiProperty({ maxLength: 2000, example: 'ยังไม่ได้ส่งไฟล์ฉบับสุดท้าย' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(2000)
+  reason!: string;
+}
+
 export class ReturnRequestDto {
   /**
    * REQ-04: from the type's `returnReasonCodes`.

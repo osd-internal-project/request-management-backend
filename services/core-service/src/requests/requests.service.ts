@@ -117,6 +117,7 @@ import {
   TransferRequestDto,
   ChangeReceiverDto,
   ResumeRequestDto,
+  ReopenRequestDto,
   ReturnRequestDto,
   UpdateRequestDto,
   CreateIntegrationRequestDto,
@@ -851,6 +852,14 @@ export class RequestsService {
     actor: Principal,
   ): Promise<void> {
     const parent = await this.require(parentId, actor);
+
+    if (!specFor('create_child').from.includes(parent.status)) {
+      throw new AppError(
+        'REQ_STATE_INVALID',
+        'คำขอที่ปิดหรือยกเลิกแล้วเพิ่มคำขอย่อยไม่ได้',
+        [{ field: 'parent_request_id', reason: parent.status }],
+      );
+    }
 
     let current: string | null = parent.parentRequestId;
     const seen = new Set<string>([parent.id]);
@@ -2475,11 +2484,7 @@ export class RequestsService {
     actor: Principal,
     hasMatrix: boolean,
   ): Promise<void> {
-    const accepted = await prisma.requestEvent.findFirst({
-      where: { requestId: before.id, type: 'request.accepted' },
-      select: { id: true },
-    });
-    if (accepted) return;
+    if (await this.acceptedAsDelivered(prisma, before.id)) return;
 
     if (hasMatrix) {
       throw new AppError(
@@ -2498,6 +2503,22 @@ export class RequestsService {
       data: { reason: 'no_approval_matrix', accepted_at: 'close' },
     });
     await this.sla.stop(prisma, before.id, 'met');
+  }
+
+  /** Accepted since it last came back: a `reopen` cancels the earlier acceptance. */
+  private async acceptedAsDelivered(
+    prisma: Prisma.TransactionClient,
+    requestId: string,
+  ): Promise<boolean> {
+    const last = await prisma.requestEvent.findFirst({
+      where: {
+        requestId,
+        type: { in: ['request.accepted', 'request.reopened'] },
+      },
+      orderBy: { seq: 'desc' },
+      select: { type: true },
+    });
+    return last?.type === 'request.accepted';
   }
 
   /**
@@ -2543,14 +2564,19 @@ export class RequestsService {
         await this.acceptBeforeClose(prisma, before, actor, hasMatrix);
       }
 
-      const updated = await prisma.request.update({
-        where: { id },
-        data: {
-          status: 'closed',
-          closedAt: new Date(),
-          updatedBy: actor.userId,
-        },
-      });
+      // Still where it was read: a second tab may have sent it back (`reopen`).
+      const updated = await prisma.request
+        .update({
+          where: { id, status: before.status },
+          data: {
+            status: 'closed',
+            closedAt: new Date(),
+            updatedBy: actor.userId,
+          },
+        })
+        .catch((error: unknown) => {
+          throw movedMeanwhile(error, 'status');
+        });
 
       await this.recordEvent(prisma, {
         requestId: id,
@@ -2570,6 +2596,130 @@ export class RequestsService {
           resourceId: id,
           before: { status: before.status },
           after: { status: 'closed' },
+        },
+        { prisma },
+      );
+
+      return updated;
+    });
+  }
+
+  /**
+   * The requester says finished work is not finished — `completed → in_progress`.
+   *
+   * It goes straight back to the person responsible, who carries on without
+   * accepting it again; the work data stays. Only while nobody has judged the
+   * result: a type with an after-work matrix is sent back by its approver
+   * (user decision 23 ธ.ค. 2569).
+   */
+  async reopen(id: string, dto: ReopenRequestDto, actor: Principal) {
+    return this.announcingHandOver(
+      id,
+      actor,
+      'reopen',
+      () => this.reopenAction(id, dto, actor),
+      dto.reason,
+    );
+  }
+
+  private async reopenAction(
+    id: string,
+    dto: ReopenRequestDto,
+    actor: Principal,
+  ) {
+    const before = await this.require(id, actor);
+
+    if (before.requesterId !== actor.userId) {
+      throw new AppError('FORBIDDEN', 'ส่งกลับให้แก้งานได้เฉพาะผู้ยื่นคำขอ');
+    }
+    assertNotFlowV2(before);
+
+    // `pending_approval → in_progress` is legal too, and it is the approver's.
+    if (before.status !== 'completed') {
+      throw new AppError(
+        'REQ_STATE_INVALID',
+        'ส่งกลับให้แก้งานได้เฉพาะคำขอที่เสร็จสิ้นและยังไม่ปิด',
+        [{ field: 'status', reason: `${before.status} → in_progress` }],
+      );
+    }
+    assertTransition(before.status, 'in_progress');
+
+    const reason = dto.reason.trim();
+    if (!reason) {
+      throw new AppError('VALIDATION_FAILED', 'กรุณาระบุเหตุผล', [
+        { field: 'reason', reason: 'required' },
+      ]);
+    }
+    if (!holderUserIdOf(before)) {
+      throw new AppError(
+        'REQ_STATE_INVALID',
+        'คำขอนี้ไม่มีผู้รับผิดชอบ จึงส่งกลับไม่ได้',
+        [{ field: 'assignee_user_id', reason: 'missing' }],
+      );
+    }
+
+    const hasMatrix = await this.approvals.hasPublishedMatrix(
+      AFTER_WORK.subjectOf(before.typeCode),
+      before.companyId,
+      '',
+    );
+
+    return this.transactions.execute(async (prisma) => {
+      // Between "done" and its approval case opening the status reads `completed` too.
+      if (hasMatrix && !(await this.acceptedAsDelivered(prisma, id))) {
+        throw new AppError(
+          'REQ_STATE_INVALID',
+          'ประเภทนี้ตรวจผลงานโดยผู้อนุมัติ — ผู้อนุมัติเป็นคนส่งกลับ',
+          [{ field: 'status', reason: 'approval_required' }],
+        );
+      }
+
+      const updated = await prisma.request
+        .update({
+          where: { id, status: 'completed' },
+          data: {
+            status: 'in_progress',
+            completedAt: null,
+            updatedBy: actor.userId,
+          },
+        })
+        .catch((error: unknown) => {
+          throw movedMeanwhile(error, 'status');
+        });
+
+      await this.recordEvent(prisma, {
+        requestId: id,
+        type: 'request.reopened',
+        actor,
+        fromStatus: before.status,
+        toStatus: 'in_progress',
+        data: {
+          reason,
+          completedAt: before.completedAt?.toISOString() ?? null,
+        },
+      });
+
+      if (before.flowVersionId && before.currentStepCode) {
+        const flow = await this.flows.load(before.flowVersionId, prisma);
+        await this.flows.reenter(
+          prisma,
+          id,
+          stepOf(flow, before.currentStepCode),
+          actor,
+        );
+      }
+
+      await this.sla.reopen(prisma, id);
+
+      await this.audit.record(
+        {
+          eventType: 'request.reopened',
+          companyId: before.companyId,
+          ...auditActor(actor),
+          resourceType: 'request',
+          resourceId: id,
+          before: { status: before.status, completedAt: before.completedAt },
+          after: { status: 'in_progress', reason },
         },
         { prisma },
       );
@@ -4975,13 +5125,16 @@ function heldAsRead(
 }
 
 /** A conditional move that matched no row: somebody else moved it first. */
-function movedMeanwhile(error: unknown): unknown {
+function movedMeanwhile(
+  error: unknown,
+  field: 'assignee_user_id' | 'status' = 'assignee_user_id',
+): unknown {
   if (
     error instanceof Prisma.PrismaClientKnownRequestError &&
     error.code === 'P2025'
   ) {
     return new AppError('CONFLICT', 'คำขอนี้เปลี่ยนไปแล้ว — โหลดหน้าใหม่', [
-      { field: 'assignee_user_id', reason: 'changed' },
+      { field, reason: 'changed' },
     ]);
   }
   return error;

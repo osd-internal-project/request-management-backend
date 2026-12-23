@@ -62,6 +62,12 @@ describe('request lifecycle (ticket model)', () => {
     });
   });
 
+  it('lets finished work go back to in_progress, but not judged or closed work', () => {
+    expect(canTransition('completed', 'in_progress')).toBe(true);
+    expect(canTransition('approved', 'in_progress')).toBe(false);
+    expect(canTransition('closed', 'in_progress')).toBe(false);
+  });
+
   describe('REQ-07: transitions outside the declared paths are impossible', () => {
     /**
      * Approval is reachable from exactly two places, and no others.

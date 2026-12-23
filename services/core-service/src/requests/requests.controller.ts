@@ -45,6 +45,7 @@ import {
   TransferRequestDto,
   ChangeReceiverDto,
   ResumeRequestDto,
+  ReopenRequestDto,
   ReturnRequestDto,
   UpdateRequestDto,
   UploadAttachmentDto,
@@ -434,6 +435,17 @@ export class RequestsController {
     @CurrentPrincipal() principal: Principal,
   ) {
     return this.requests.close(id, principal, dto);
+  }
+
+  /** The requester says finished work is not finished: back to whoever did it. */
+  @Post('requests/:id/reopen')
+  @Permissions('request.create')
+  reopen(
+    @Param('id') id: string,
+    @Body() dto: ReopenRequestDto,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.requests.reopen(id, dto, principal);
   }
 
   /** H2.2 — the สายคำขอ panel: this request, what it spawned, and its parent. */
