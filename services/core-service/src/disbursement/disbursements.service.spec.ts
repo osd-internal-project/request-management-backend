@@ -110,7 +110,10 @@ function harness(
   const service = new DisbursementsService(
     disbursements as never,
     movements as never,
-    { findMany: jest.fn(() => Promise.resolve(evidence)) } as never,
+    {
+      findMany: jest.fn(() => Promise.resolve(evidence)),
+      listNumbered: jest.fn(() => Promise.resolve(evidence)),
+    } as never,
     requestRows as never,
     requests as never,
     sync as never,

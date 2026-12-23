@@ -35,6 +35,8 @@ export interface ResolvedApprover {
   readonly mode?: 'any' | 'all';
   readonly noteRequired?: 'always' | 'reject_or_return';
   readonly slaHours?: number | null;
+  /** The level's LINE workflow trigger (`LevelOptions.line`), copied onto the step. */
+  readonly lineWorkflowTriggerId?: string | null;
   /** Set when the level is recorded but never asked. */
   readonly skipReason?: 'condition' | 'same_approver' | null;
 }

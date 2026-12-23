@@ -75,8 +75,9 @@ export function assertValidLevels(
 }
 
 const CONDITION_OPS = ['gt', 'gte', 'lt', 'lte', 'eq', 'neq', 'in'];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** mode / noteRequired / condition / slaHours — each optional, each checked when present. */
+/** mode / noteRequired / condition / slaHours / line — each optional, each checked when present. */
 function assertLevelOptions(
   level: Record<string, unknown>,
   index: number,
@@ -111,6 +112,16 @@ function assertLevelOptions(
     level.chartOf !== 'worker'
   ) {
     throw invalid(at('chartOf'), 'ต้องเป็น requester หรือ worker');
+  }
+  if (level.line !== undefined) {
+    const line = asRecord(level.line);
+    if (
+      !line ||
+      typeof line.workflowTriggerId !== 'string' ||
+      !UUID.test(line.workflowTriggerId)
+    ) {
+      throw invalid(at('line'), 'เลือก workflow สำหรับอนุมัติผ่าน LINE');
+    }
   }
   if (level.condition !== undefined) {
     const condition = asRecord(level.condition);

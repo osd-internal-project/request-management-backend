@@ -18,6 +18,7 @@ import {
 } from './sales.repositories';
 import { CustomerTimelineService } from './customer-timeline.service';
 import { CreateLeadActivityDto, UpdateLeadActivityDto } from './dto/sales.dto';
+import { FileRegistry } from '../files/file-registry.service';
 
 interface VisibleOpportunity {
   id: string;
@@ -32,6 +33,9 @@ type ActivityRow = {
   createdBy: string;
   completedBy: string | null;
 } & Record<string, unknown>;
+
+type PhotoRow = { storageKey: string } & Record<string, unknown>;
+type OwnActivityRow = ActivityRow & { photos: PhotoRow[] };
 
 /**
  * CD-65 กิจกรรมและการติดตามบนโอกาสการขาย — "บันทึกการโทร ประชุม อีเมล และ
@@ -52,6 +56,7 @@ export class OpportunityActivitiesService {
     private readonly timeline: CustomerTimelineService,
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
+    private readonly registry: FileRegistry,
   ) {}
 
   /**
@@ -81,6 +86,7 @@ export class OpportunityActivitiesService {
               sizeBytes: true,
               uploadedBy: true,
               uploadedAt: true,
+              storageKey: true,
             },
           },
         },
@@ -92,7 +98,12 @@ export class OpportunityActivitiesService {
         },
         orderBy: { createdAt: 'desc' },
       }),
-    ])) as ActivityRow[][];
+    ])) as unknown as [OwnActivityRow[], ActivityRow[]];
+
+    const numbers = await this.registry.numbersOf(
+      actor.activeCompanyId,
+      own.flatMap((row) => row.photos.map((photo) => photo.storageKey)),
+    );
 
     const rows = [
       ...own.map((row) => ({ ...row, source: 'opportunity' as const })),
@@ -100,7 +111,7 @@ export class OpportunityActivitiesService {
         ...row,
         source: 'lead' as const,
         opportunityId: id,
-        photos: [],
+        photos: [] as PhotoRow[],
       })),
     ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 
@@ -110,6 +121,10 @@ export class OpportunityActivitiesService {
 
     return rows.map((row) => ({
       ...row,
+      photos: row.photos.map(({ storageKey, ...photo }) => ({
+        ...photo,
+        fileNo: numbers.get(storageKey) ?? null,
+      })),
       createdByName: nameOf.get(row.createdBy) ?? row.createdBy,
       completedByName: row.completedBy
         ? (nameOf.get(row.completedBy) ?? row.completedBy)

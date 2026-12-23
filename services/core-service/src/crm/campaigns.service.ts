@@ -24,9 +24,11 @@ import {
 import { OrgUnitRepository } from '../access/org-unit.repository';
 import { newFormToken } from './campaign-lead-rules';
 import { overBudget, progress, spentTotal } from '../macom/campaign-plan-rules';
+import { DocumentNumbersService } from '../run-number/document-numbers.service';
 
 interface CampaignRow {
   id: string;
+  runNo: string | null;
   code: string;
   name: string;
   channel: string | null;
@@ -55,6 +57,7 @@ interface CampaignRow {
 
 export interface CampaignView {
   id: string;
+  run_no: string | null;
   code: string;
   name: string;
   channel: string | null;
@@ -140,6 +143,7 @@ export class CampaignsService {
     private readonly orgUnits: OrgUnitRepository,
     private readonly budgetLines: CampaignBudgetLineRepository,
     private readonly spends: CampaignSpendRepository,
+    private readonly numbers: DocumentNumbersService,
   ) {}
 
   async list(
@@ -250,6 +254,7 @@ export class CampaignsService {
 
       return {
         id: row.id,
+        run_no: row.runNo,
         code: row.code,
         name: row.name,
         channel: row.channel,
@@ -314,11 +319,13 @@ export class CampaignsService {
     assertDates(dto.start_date, dto.end_date);
     const code = dto.code.trim().toUpperCase();
     const plan = await this.planFields(dto, actor.activeCompanyId);
+    const runNo = await this.numbers.next('CAMPAIGN', actor.activeCompanyId);
 
     try {
       const row = (await this.campaigns.create({
         data: {
           companyId: actor.activeCompanyId,
+          runNo,
           code,
           name: dto.name.trim(),
           channel: dto.channel?.trim() || null,

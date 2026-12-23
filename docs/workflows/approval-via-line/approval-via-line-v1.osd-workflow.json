@@ -1,0 +1,804 @@
+{
+  "format": "osd-workflow",
+  "schemaVersion": "1.0",
+  "exportedAt": "2026-12-18T04:27:39.835Z",
+  "kind": "WORKFLOW",
+  "workflow": {
+    "key": "ctd-approval-via-line",
+    "name": "CTD · อนุมัติผ่าน LINE (ทุกขั้นที่ติ๊กไว้)",
+    "description": "CTD เริ่มผ่าน channel เมื่อขั้นอนุมัติที่ติ๊ก \"ส่งอนุมัติผ่าน LINE\" ถึงผู้อนุมัติที่ผูก LINE และเปิดรับงานทาง LINE · ส่งการ์ดอนุมัติ/ไม่อนุมัติ → บันทึกผ่าน external API ในนามผู้อนุมัติ → แจ้งผลใน LINE",
+    "inputSchema": [
+      {
+        "key": "requestId",
+        "type": "string",
+        "label": "id ของคำขอใน CTD",
+        "required": true
+      },
+      {
+        "key": "requestNo",
+        "type": "string",
+        "label": "เลขที่คำขอ",
+        "required": false
+      },
+      {
+        "key": "typeCode",
+        "type": "string",
+        "label": "รหัสประเภทคำขอ",
+        "required": false
+      },
+      {
+        "key": "typeName",
+        "type": "string",
+        "label": "ชื่อประเภทคำขอ",
+        "required": false
+      },
+      {
+        "key": "companyId",
+        "type": "string",
+        "label": "บริษัทใน CTD",
+        "required": false
+      },
+      {
+        "key": "caseId",
+        "type": "string",
+        "label": "id ของเคสอนุมัติ",
+        "required": false
+      },
+      {
+        "key": "approvalStepId",
+        "type": "string",
+        "label": "id ของขั้นอนุมัติ (กันกดการ์ดเก่า)",
+        "required": true
+      },
+      {
+        "key": "stepNo",
+        "type": "string",
+        "label": "ขั้นที่",
+        "required": false
+      },
+      {
+        "key": "stepCount",
+        "type": "string",
+        "label": "จำนวนขั้น",
+        "required": false
+      },
+      {
+        "key": "approverUserId",
+        "type": "string",
+        "label": "ผู้อนุมัติ (user id ใน CTD)",
+        "required": false
+      },
+      {
+        "key": "approverEmail",
+        "type": "string",
+        "label": "อีเมลผู้อนุมัติ (X-Acting-User)",
+        "required": true
+      },
+      {
+        "key": "approverName",
+        "type": "string",
+        "label": "ชื่อผู้อนุมัติ",
+        "required": false
+      },
+      {
+        "key": "approverLineUserId",
+        "type": "string",
+        "label": "LINE user id ของผู้อนุมัติ",
+        "required": true
+      },
+      {
+        "key": "onBehalfOfName",
+        "type": "string",
+        "label": "อนุมัติแทน (ผู้มอบอำนาจ) - = ไม่มี",
+        "required": false
+      },
+      {
+        "key": "requesterName",
+        "type": "string",
+        "label": "ชื่อผู้ขอ",
+        "required": false
+      },
+      {
+        "key": "summaryText",
+        "type": "string",
+        "label": "สรุปฟอร์ม",
+        "required": false
+      },
+      {
+        "key": "amountText",
+        "type": "string",
+        "label": "ยอดเงิน - = ไม่มี",
+        "required": false
+      },
+      {
+        "key": "webUrl",
+        "type": "string",
+        "label": "ลิงก์หน้าคำขอใน CTD",
+        "required": false
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "name": "CTD: มีขั้นอนุมัติรอผู้อนุมัติคนนี้",
+        "type": "start",
+        "config": {
+          "triggerType": "MANUAL"
+        },
+        "version": 1,
+        "position": {
+          "x": 80,
+          "y": 420
+        }
+      },
+      {
+        "id": "prepareCard",
+        "name": "เตรียมข้อความบนการ์ด",
+        "type": "code",
+        "config": {
+          "code": "const has = (v) => v !== undefined && v !== null && String(v).trim() !== '' && String(v).trim() !== '-';\nconst lines = [];\nif (has(inputs.onBehalfOfName)) lines.push('อนุมัติแทน: ' + inputs.onBehalfOfName);\nif (has(inputs.amountText)) lines.push('ยอดเงิน: ' + inputs.amountText);\nif (has(inputs.summaryText)) lines.push(String(inputs.summaryText));\nif (has(inputs.webUrl)) lines.push('ดูทั้งหมดที่เว็บ: ' + inputs.webUrl);\nconst typeLabel = has(inputs.typeName) ? String(inputs.typeName) : String(inputs.typeCode || 'คำขอ');\nconst stepText = has(inputs.stepCount) && Number(inputs.stepCount) > 1 ? ' (ขั้น ' + inputs.stepNo + '/' + inputs.stepCount + ')' : '';\nreturn {\n  headerText: 'ขออนุมัติ ' + typeLabel + stepText,\n  subText: (has(inputs.requestNo) ? inputs.requestNo : 'คำขอ') + ' · ผู้ขอ ' + (has(inputs.requesterName) ? inputs.requesterName : '-'),\n  detailText: lines.join('\\n') || '-',\n  requestLabel: has(inputs.requestNo) ? String(inputs.requestNo) : 'คำขอ',\n};",
+          "language": "javascript",
+          "memoryMb": 128,
+          "timeoutMs": 5000,
+          "inputMapping": [
+            {
+              "source": "{{ typeName }}",
+              "target": "typeName",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ typeCode }}",
+              "target": "typeCode",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ requestNo }}",
+              "target": "requestNo",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ requesterName }}",
+              "target": "requesterName",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ onBehalfOfName }}",
+              "target": "onBehalfOfName",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ amountText }}",
+              "target": "amountText",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ summaryText }}",
+              "target": "summaryText",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ webUrl }}",
+              "target": "webUrl",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ stepNo }}",
+              "target": "stepNo",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ stepCount }}",
+              "target": "stepCount",
+              "sourceType": "WORKFLOW_DATA"
+            }
+          ],
+          "outputSchema": [
+            {
+              "key": "headerText",
+              "type": "string",
+              "label": "headerText"
+            },
+            {
+              "key": "subText",
+              "type": "string",
+              "label": "subText"
+            },
+            {
+              "key": "detailText",
+              "type": "string",
+              "label": "detailText"
+            },
+            {
+              "key": "requestLabel",
+              "type": "string",
+              "label": "requestLabel"
+            }
+          ]
+        },
+        "version": 1,
+        "position": {
+          "x": 400,
+          "y": 420
+        }
+      },
+      {
+        "id": "askApprover",
+        "name": "LINE การ์ดขออนุมัติ",
+        "type": "line",
+        "config": {
+          "altText": "{{ headerText }}",
+          "baseUrl": "https://api.line.me",
+          "pushPath": "/v2/bot/message/push",
+          "replyPath": "/v2/bot/message/reply",
+          "messageType": "FLEX",
+          "recipientId": "{{ approverLineUserId }}",
+          "flexContents": {
+            "type": "bubble",
+            "header": {
+              "type": "box",
+              "layout": "vertical",
+              "contents": [
+                {
+                  "text": "{{ headerText }}",
+                  "type": "text",
+                  "wrap": true,
+                  "color": "#ffffff",
+                  "weight": "bold"
+                },
+                {
+                  "size": "xs",
+                  "text": "{{ subText }}",
+                  "type": "text",
+                  "wrap": true,
+                  "color": "#d1d5db"
+                }
+              ],
+              "paddingAll": "16px",
+              "backgroundColor": "#1f2937"
+            },
+            "body": {
+              "type": "box",
+              "layout": "vertical",
+              "contents": [
+                {
+                  "type": "box",
+                  "layout": "vertical",
+                  "margin": "md",
+                  "contents": [
+                    {
+                      "size": "xs",
+                      "text": "รายละเอียด",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#6b7280"
+                    },
+                    {
+                      "size": "sm",
+                      "text": "{{ detailText }}",
+                      "type": "text",
+                      "wrap": true,
+                      "color": "#111827"
+                    }
+                  ]
+                }
+              ]
+            },
+            "footer": {
+              "type": "box",
+              "layout": "horizontal",
+              "spacing": "md",
+              "contents": [
+                {
+                  "type": "button",
+                  "color": "#06c755",
+                  "style": "primary",
+                  "height": "sm",
+                  "action": {
+                    "type": "postback",
+                    "label": "อนุมัติ",
+                    "data": "requestId={{ osdActionRequestId }}&action=approve"
+                  }
+                },
+                {
+                  "type": "button",
+                  "style": "secondary",
+                  "height": "sm",
+                  "action": {
+                    "type": "postback",
+                    "label": "ไม่อนุมัติ",
+                    "data": "requestId={{ osdActionRequestId }}&action=reject"
+                  }
+                }
+              ]
+            }
+          },
+          "credentialRef": "line-direct-e5d02c1d57fabcb5b162dbef",
+          "recipientType": "USER",
+          "connectionMode": "DIRECT",
+          "externalResponse": {
+            "provider": "LINE",
+            "actions": {
+              "approve": "la-ok-T6v3Qe8M",
+              "reject": "la-no-W2k9Hs5R"
+            },
+            "decisionField": "decision",
+            "commentField": "approverComment",
+            "commentActions": [
+              "reject"
+            ],
+            "commentPrompt": "พิมพ์เหตุผลที่ไม่อนุมัติเป็นข้อความถัดไป",
+            "actionReplies": {
+              "approve": "รับคำตอบแล้ว กำลังบันทึกในระบบคำขอ ผลจะแจ้งใน LINE นี้",
+              "reject": "รับเหตุผลแล้ว กำลังบันทึกในระบบคำขอ ผลจะแจ้งใน LINE นี้"
+            },
+            "expectedUserId": "{{ approverLineUserId }}",
+            "expiresInSeconds": 604800
+          }
+        },
+        "version": 1,
+        "position": {
+          "x": 720,
+          "y": 420
+        }
+      },
+      {
+        "id": "waitDecision",
+        "name": "รอผู้อนุมัติกดใน LINE",
+        "type": "wait_input",
+        "config": {
+          "ui": {
+            "type": "NONE"
+          },
+          "waitMode": "ALWAYS",
+          "inputSchema": [
+            {
+              "key": "decision",
+              "type": "enum",
+              "label": "ผลจาก LINE",
+              "required": true,
+              "options": [
+                {
+                  "label": "อนุมัติ",
+                  "value": "la-ok-T6v3Qe8M"
+                },
+                {
+                  "label": "ไม่อนุมัติ",
+                  "value": "la-no-W2k9Hs5R"
+                }
+              ]
+            },
+            {
+              "key": "approverComment",
+              "type": "textarea",
+              "label": "เหตุผล",
+              "required": false
+            }
+          ]
+        },
+        "version": 1,
+        "position": {
+          "x": 1040,
+          "y": 420
+        }
+      },
+      {
+        "id": "decisionCheck",
+        "name": "ผู้อนุมัติเลือก",
+        "type": "condition",
+        "config": {},
+        "version": 1,
+        "position": {
+          "x": 1360,
+          "y": 420
+        }
+      },
+      {
+        "id": "approve",
+        "name": "อนุมัติในนามผู้อนุมัติ",
+        "type": "rest",
+        "config": {
+          "path": "/request/requests/{ref}/actions/approve",
+          "method": "POST",
+          "baseUrl": "https://ctd-dev.osd.co.th/external-api/api/v1/",
+          "headers": {
+            "Content-Type": "application/json",
+            "X-Acting-User": "{approverEmail}",
+            "Idempotency-Key": "{osdWorkflowInstanceId}:approve"
+          },
+          "bodyTemplate": {
+            "note": "อนุมัติผ่าน LINE",
+            "approval_step_id": "{{ approvalStepId }}"
+          },
+          "outputSchema": [
+            {
+              "key": "reply",
+              "type": "object",
+              "label": "approve",
+              "required": false
+            }
+          ],
+          "responseType": "JSON",
+          "credentialRef": "rest-bearer-7c5d6bc48b92f5b77ffd3782",
+          "allowRedirects": false,
+          "connectionMode": "DIRECT",
+          "pathParameters": {
+            "ref": "{{ requestId }}"
+          },
+          "bodyContentType": "JSON",
+          "captureResponse": {
+            "source": "$",
+            "target": "reply"
+          }
+        },
+        "version": 2,
+        "position": {
+          "x": 1680,
+          "y": 420
+        },
+        "settings": {
+          "onError": "ROUTE",
+          "execution": {
+            "timeoutMs": 15000,
+            "maxAttempts": 1,
+            "retryDelayMs": 750
+          },
+          "errorTarget": "decisionFailed"
+        }
+      },
+      {
+        "id": "notifyApproved",
+        "name": "LINE แจ้ง: อนุมัติแล้ว",
+        "type": "line",
+        "config": {
+          "text": "อนุมัติ {{ requestLabel }} แล้ว\nบันทึกในระบบ CTD เรียบร้อย",
+          "baseUrl": "https://api.line.me",
+          "pushPath": "/v2/bot/message/push",
+          "replyPath": "/v2/bot/message/reply",
+          "messageType": "TEXT",
+          "recipientId": "{{ approverLineUserId }}",
+          "credentialRef": "line-direct-e5d02c1d57fabcb5b162dbef",
+          "recipientType": "USER",
+          "connectionMode": "DIRECT"
+        },
+        "version": 1,
+        "position": {
+          "x": 2000,
+          "y": 420
+        }
+      },
+      {
+        "id": "doneApproved",
+        "name": "จบ — อนุมัติแล้ว",
+        "type": "end",
+        "config": {
+          "mode": "SUCCESS"
+        },
+        "version": 1,
+        "position": {
+          "x": 2320,
+          "y": 420
+        }
+      },
+      {
+        "id": "reject",
+        "name": "ไม่อนุมัติในนามผู้อนุมัติ",
+        "type": "rest",
+        "config": {
+          "path": "/request/requests/{ref}/actions/reject",
+          "method": "POST",
+          "baseUrl": "https://ctd-dev.osd.co.th/external-api/api/v1/",
+          "headers": {
+            "Content-Type": "application/json",
+            "X-Acting-User": "{approverEmail}",
+            "Idempotency-Key": "{osdWorkflowInstanceId}:reject"
+          },
+          "bodyTemplate": {
+            "note": "ไม่อนุมัติผ่าน LINE: {{ approverComment }}",
+            "approval_step_id": "{{ approvalStepId }}"
+          },
+          "outputSchema": [
+            {
+              "key": "reply",
+              "type": "object",
+              "label": "reject",
+              "required": false
+            }
+          ],
+          "responseType": "JSON",
+          "credentialRef": "rest-bearer-7c5d6bc48b92f5b77ffd3782",
+          "allowRedirects": false,
+          "connectionMode": "DIRECT",
+          "pathParameters": {
+            "ref": "{{ requestId }}"
+          },
+          "bodyContentType": "JSON",
+          "captureResponse": {
+            "source": "$",
+            "target": "reply"
+          }
+        },
+        "version": 2,
+        "position": {
+          "x": 1680,
+          "y": 640
+        },
+        "settings": {
+          "onError": "ROUTE",
+          "execution": {
+            "timeoutMs": 15000,
+            "maxAttempts": 1,
+            "retryDelayMs": 750
+          },
+          "errorTarget": "decisionFailed"
+        }
+      },
+      {
+        "id": "notifyRejected",
+        "name": "LINE แจ้ง: ไม่อนุมัติแล้ว",
+        "type": "line",
+        "config": {
+          "text": "ไม่อนุมัติ {{ requestLabel }} แล้ว\nเหตุผล: {{ approverComment }}\nบันทึกในระบบ CTD เรียบร้อย",
+          "baseUrl": "https://api.line.me",
+          "pushPath": "/v2/bot/message/push",
+          "replyPath": "/v2/bot/message/reply",
+          "messageType": "TEXT",
+          "recipientId": "{{ approverLineUserId }}",
+          "credentialRef": "line-direct-e5d02c1d57fabcb5b162dbef",
+          "recipientType": "USER",
+          "connectionMode": "DIRECT"
+        },
+        "version": 1,
+        "position": {
+          "x": 2000,
+          "y": 640
+        }
+      },
+      {
+        "id": "doneRejected",
+        "name": "จบ — ไม่อนุมัติ",
+        "type": "end",
+        "config": {
+          "mode": "SUCCESS"
+        },
+        "version": 1,
+        "position": {
+          "x": 2320,
+          "y": 640
+        }
+      },
+      {
+        "id": "notifyUnknown",
+        "name": "LINE แจ้ง: คำตอบที่ไม่รู้จัก",
+        "type": "line",
+        "config": {
+          "text": "ไม่ได้รับคำตอบที่ใช้ได้สำหรับ {{ requestLabel }}\nเปิดดูและตัดสินที่หน้าเว็บ CTD",
+          "baseUrl": "https://api.line.me",
+          "pushPath": "/v2/bot/message/push",
+          "replyPath": "/v2/bot/message/reply",
+          "messageType": "TEXT",
+          "recipientId": "{{ approverLineUserId }}",
+          "credentialRef": "line-direct-e5d02c1d57fabcb5b162dbef",
+          "recipientType": "USER",
+          "connectionMode": "DIRECT"
+        },
+        "version": 1,
+        "position": {
+          "x": 1680,
+          "y": 860
+        }
+      },
+      {
+        "id": "doneUnknown",
+        "name": "จบ — ไม่มีคำตอบ",
+        "type": "end",
+        "config": {
+          "mode": "SUCCESS"
+        },
+        "version": 1,
+        "position": {
+          "x": 2000,
+          "y": 860
+        }
+      },
+      {
+        "id": "decisionFailed",
+        "name": "สรุปข้อผิดพลาดจาก CTD",
+        "type": "code",
+        "config": {
+          "code": "function saidOf(text) {\n  const m = String(text || '').match(/\"message\"\\s*:\\s*(\"(?:[^\"\\\\]|\\\\.)*\")/);\n  if (!m) return String(text || '').slice(0, 280);\n  try { return JSON.parse(m[1]); } catch (e) { return m[1]; }\n}\nconst which = inputs.approveErrorMessage ? 'approve' : 'reject';\nconst raw = String(inputs[which + 'ErrorMessage'] || '');\nconst status = Number(inputs[which + 'ResponseStatusCode'] || 0);\nlet why;\nif (/step_moved/.test(raw)) why = 'ขั้นอนุมัตินี้ตัดสินไปแล้ว (อาจอนุมัติที่หน้าเว็บ หรือมีผู้อนุมัติคนอื่นกดก่อน)';\nelse if (status === 403) why = 'บัญชีนี้ไม่มีสิทธิ์ตัดสินขั้นนี้: ' + saidOf(raw);\nelse if (status === 409) why = 'คำขอไม่ได้รออนุมัติแล้ว: ' + saidOf(raw);\nelse why = saidOf(raw) + (status ? ' (HTTP ' + status + ')' : '');\nconst verb = which === 'approve' ? 'อนุมัติ' : 'ไม่อนุมัติ';\nreturn { failText: 'บันทึกการ' + verb + ' ' + (inputs.requestLabel || 'คำขอ') + ' ไม่สำเร็จ\\n' + why + '\\nเปิดดูและทำต่อที่หน้าเว็บ CTD' };",
+          "language": "javascript",
+          "memoryMb": 128,
+          "timeoutMs": 5000,
+          "inputMapping": [
+            {
+              "source": "{{ requestLabel }}",
+              "target": "requestLabel",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ approveErrorMessage }}",
+              "target": "approveErrorMessage",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ approveResponseStatusCode }}",
+              "target": "approveResponseStatusCode",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ rejectErrorMessage }}",
+              "target": "rejectErrorMessage",
+              "sourceType": "WORKFLOW_DATA"
+            },
+            {
+              "source": "{{ rejectResponseStatusCode }}",
+              "target": "rejectResponseStatusCode",
+              "sourceType": "WORKFLOW_DATA"
+            }
+          ],
+          "outputSchema": [
+            {
+              "key": "failText",
+              "type": "string",
+              "label": "failText"
+            }
+          ]
+        },
+        "version": 1,
+        "position": {
+          "x": 2000,
+          "y": 1080
+        }
+      },
+      {
+        "id": "notifyFailed",
+        "name": "LINE แจ้ง: บันทึกไม่สำเร็จ",
+        "type": "line",
+        "config": {
+          "text": "{{ failText }}",
+          "baseUrl": "https://api.line.me",
+          "pushPath": "/v2/bot/message/push",
+          "replyPath": "/v2/bot/message/reply",
+          "messageType": "TEXT",
+          "recipientId": "{{ approverLineUserId }}",
+          "credentialRef": "line-direct-e5d02c1d57fabcb5b162dbef",
+          "recipientType": "USER",
+          "connectionMode": "DIRECT"
+        },
+        "version": 1,
+        "position": {
+          "x": 2320,
+          "y": 1080
+        }
+      },
+      {
+        "id": "doneFailed",
+        "name": "จบ — บันทึกไม่สำเร็จ",
+        "type": "end",
+        "config": {
+          "mode": "SUCCESS"
+        },
+        "version": 1,
+        "position": {
+          "x": 2640,
+          "y": 1080
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "start__prepareCard",
+        "source": "start",
+        "target": "prepareCard",
+        "default": true
+      },
+      {
+        "id": "prepareCard__askApprover",
+        "source": "prepareCard",
+        "target": "askApprover",
+        "default": true
+      },
+      {
+        "id": "askApprover__waitDecision",
+        "source": "askApprover",
+        "target": "waitDecision",
+        "default": true
+      },
+      {
+        "id": "waitDecision__decisionCheck",
+        "source": "waitDecision",
+        "target": "decisionCheck",
+        "default": true
+      },
+      {
+        "id": "decisionCheck__approve",
+        "source": "decisionCheck",
+        "target": "approve",
+        "default": false,
+        "rule": {
+          "match": "ALL",
+          "rules": [
+            {
+              "field": "decision",
+              "value": "la-ok-T6v3Qe8M",
+              "operator": "equals"
+            }
+          ]
+        },
+        "label": "อนุมัติ"
+      },
+      {
+        "id": "decisionCheck__reject",
+        "source": "decisionCheck",
+        "target": "reject",
+        "default": false,
+        "rule": {
+          "match": "ALL",
+          "rules": [
+            {
+              "field": "decision",
+              "value": "la-no-W2k9Hs5R",
+              "operator": "equals"
+            }
+          ]
+        },
+        "label": "ไม่อนุมัติ"
+      },
+      {
+        "id": "decisionCheck__notifyUnknown",
+        "source": "decisionCheck",
+        "target": "notifyUnknown",
+        "default": true
+      },
+      {
+        "id": "approve__notifyApproved",
+        "source": "approve",
+        "target": "notifyApproved",
+        "default": true
+      },
+      {
+        "id": "notifyApproved__doneApproved",
+        "source": "notifyApproved",
+        "target": "doneApproved",
+        "default": true
+      },
+      {
+        "id": "reject__notifyRejected",
+        "source": "reject",
+        "target": "notifyRejected",
+        "default": true
+      },
+      {
+        "id": "notifyRejected__doneRejected",
+        "source": "notifyRejected",
+        "target": "doneRejected",
+        "default": true
+      },
+      {
+        "id": "notifyUnknown__doneUnknown",
+        "source": "notifyUnknown",
+        "target": "doneUnknown",
+        "default": true
+      },
+      {
+        "id": "decisionFailed__notifyFailed",
+        "source": "decisionFailed",
+        "target": "notifyFailed",
+        "default": true
+      },
+      {
+        "id": "notifyFailed__doneFailed",
+        "source": "notifyFailed",
+        "target": "doneFailed",
+        "default": true
+      }
+    ],
+    "editor": {
+      "viewport": {
+        "x": 0,
+        "y": 0,
+        "zoom": 0.7
+      }
+    }
+  }
+}

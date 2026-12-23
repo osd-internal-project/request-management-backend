@@ -11,6 +11,7 @@ import {
   startOf,
   triggerProblems,
   TRIGGER_EVENT_KEYS,
+  EVENT_STARTED_KEYS,
 } from './workflow-trigger-rules';
 
 const SECRET = keyringFromEnv({ CONFIG_SECRET_KEY: 'test-config-secret' });
@@ -293,10 +294,11 @@ const claimed = (over: Record<string, unknown> = {}) => ({
 });
 
 describe('WorkflowTriggerDispatchService', () => {
-  it('subscribes to every event in the catalogue', () => {
+  it('subscribes to every event in the catalogue but approval.line, which an approval level starts', () => {
     const { service, events } = dispatch();
     service.onModuleInit();
-    expect(events.on).toHaveBeenCalledTimes(TRIGGER_EVENT_KEYS.length);
+    expect(events.on).toHaveBeenCalledTimes(EVENT_STARTED_KEYS.length);
+    expect(EVENT_STARTED_KEYS).toHaveLength(TRIGGER_EVENT_KEYS.length - 1);
   });
 
   it('queues one start per active trigger of the company, never twice for one document', async () => {

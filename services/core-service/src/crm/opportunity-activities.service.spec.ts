@@ -1,6 +1,7 @@
 import { PERMISSIONS_KEY, Principal } from '@request-management/share';
 import { OpportunityActivitiesService } from './opportunity-activities.service';
 import { OpportunitiesController } from './sales.controllers';
+import { fileRegistryStub } from '../files/file-registry.stub';
 
 function principal(): Principal {
   return {
@@ -50,12 +51,14 @@ function harness(
           createdAt: new Date('2026-09-18T03:00:00Z'),
           createdBy: 'me',
           completedBy: 'me',
+          photos: [],
         },
         {
           id: 'a2',
           createdAt: new Date('2026-09-17T03:00:00Z'),
           createdBy: 'ghost',
           completedBy: null,
+          photos: [],
         },
       ]),
     ),
@@ -121,6 +124,7 @@ function harness(
     timeline as never,
     audit as never,
     transactions as never,
+    fileRegistryStub(),
   );
 
   return {

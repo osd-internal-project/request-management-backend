@@ -35,6 +35,7 @@ import {
   type RequestAction,
   type ActionableRequest,
 } from './available-actions';
+import { markFileDeleted } from '../files/stored-files';
 import { AttachmentRepository } from './attachment.repository';
 import type { RequestListRow } from './request.repository';
 import {
@@ -1118,6 +1119,11 @@ export class RequestsService {
         { where: { id: attachment.id }, data: { deletedAt: new Date() } },
         { prisma },
       );
+      const fileNo = await markFileDeleted(
+        prisma,
+        found.companyId,
+        attachment.storageKey,
+      );
 
       await this.audit.record(
         {
@@ -1130,6 +1136,7 @@ export class RequestsService {
             requestId: found.id,
             docCode: attachment.docCode,
             fileName: attachment.fileName,
+            fileNo,
           },
         },
         { prisma },
@@ -2935,10 +2942,11 @@ export class RequestsService {
     this.assertMayAct(before, actor, 'return', 'ตีกลับคำขอ');
     assertNotFlowV2(before);
 
-    assertKnownReturnReason(
+    const reasonCode = assertKnownReturnReason(
       snapshotOf(before).returnReasonCodes ??
         before.requestType.returnReasonCodes,
       dto.reason_code,
+      dto.note,
     );
     assertTransition(before.status, 'returned');
 
@@ -2954,22 +2962,26 @@ export class RequestsService {
         actor,
         fromStatus: before.status,
         toStatus: 'returned',
-        data: { reasonCode: dto.reason_code, note: dto.note ?? null },
+        data: { reasonCode, note: dto.note ?? null },
       });
 
       if (before.status === 'pending_approval') {
         await this.approvals.closeOpenCases(prisma, id, 'voided', actor);
       }
 
-      await prisma.requestReturnReason.create({
-        data: {
-          requestId: id,
-          eventId: event.id,
-          code: dto.reason_code,
-          note: dto.note ?? null,
-          createdBy: actor.userId,
-        },
-      });
+      // The coded row is what bounce reports count; a type without a list has
+      // nothing to count, and its remark already sits on the event.
+      if (reasonCode) {
+        await prisma.requestReturnReason.create({
+          data: {
+            requestId: id,
+            eventId: event.id,
+            code: reasonCode,
+            note: dto.note ?? null,
+            createdBy: actor.userId,
+          },
+        });
+      }
 
       // SUP-01: the clock stops while the ball is in the requester's court —
       // time they spend fixing it is not time the approver kept them waiting.
@@ -2983,7 +2995,7 @@ export class RequestsService {
           resourceType: 'request',
           resourceId: id,
           before: { status: before.status },
-          after: { status: 'returned', reasonCode: dto.reason_code },
+          after: { status: 'returned', reasonCode },
         },
         { prisma },
       );

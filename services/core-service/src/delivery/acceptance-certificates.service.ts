@@ -19,6 +19,8 @@ import { safeFileName } from '../requests/attachments.service';
 import { certificatePdf } from './certificate-pdf';
 import { DeliveriesService } from './deliveries.service';
 import { SendCertificateDto } from './delivery.dto';
+import { DocumentNumbersService } from '../run-number/document-numbers.service';
+import { FileRegistry } from '../files/file-registry.service';
 
 const day = (value: Date) => value.toISOString().slice(0, 10);
 const REF = 'acceptance_certificate';
@@ -88,6 +90,8 @@ export class AcceptanceCertificatesService implements OnModuleInit {
     private readonly prisma: PrismaService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly audit: AuditWriter,
+    private readonly numbers: DocumentNumbersService,
+    private readonly registry: FileRegistry,
   ) {}
 
   onModuleInit(): void {
@@ -126,6 +130,10 @@ export class AcceptanceCertificatesService implements OnModuleInit {
       }),
     ]);
     const byRound = new Map(certificates.map((c) => [c.acceptanceId, c]));
+    const numbers = await this.registry.numbersOf(project.companyId, [
+      ...rounds.map((round) => round.certificateKey),
+      ...certificates.map((cert) => cert.signedKey),
+    ]);
     // internal signers: the project's manager and team
     const members = await this.prisma.projectMember.findMany({
       where: { projectId },
@@ -172,6 +180,8 @@ export class AcceptanceCertificatesService implements OnModuleInit {
             result: round.status,
             decidedOn: round.decidedOn ? day(round.decidedOn) : null,
             uploadedCertificate: round.certificateName,
+            uploadedCertificateFileNo:
+              numbers.get(round.certificateKey) ?? null,
             certificate: cert
               ? {
                   id: cert.id,
@@ -180,6 +190,7 @@ export class AcceptanceCertificatesService implements OnModuleInit {
                   source: cert.source,
                   envelopeId: cert.envelopeId,
                   signedName: cert.signedName,
+                  signedFileNo: numbers.get(cert.signedKey) ?? null,
                   signedAt: cert.signedAt,
                   paperReason: cert.paperReason,
                 }
@@ -207,7 +218,9 @@ export class AcceptanceCertificatesService implements OnModuleInit {
           : 'ใบรับรองส่งลงนามอยู่ — ถอนก่อนจึงสร้างใหม่ได้',
       );
     }
-    const certificateNo = `AC-${project.projectNo}-${round.seq}`;
+    const certificateNo =
+      existing?.certificateNo ??
+      (await this.numbers.next('ACCEPTANCE_CERTIFICATE', project.companyId));
     const pdf = await certificatePdf(
       await this.facts(project.companyId, projectId, round, certificateNo),
     );
@@ -385,15 +398,23 @@ export class AcceptanceCertificatesService implements OnModuleInit {
       key: round.certificateKey!,
       name: round.certificateName ?? 'certificate',
       size: null as number | null,
+      fileNo: null as string | null,
     };
     if (file) {
       const name = safeFileName(file.originalname);
       const key = `projects/${projectId}/acceptances/${acceptanceId}/${randomUUID()}/${name}`;
-      await this.storage.put(key, file.buffer, {
-        contentType: file.mimetype,
-        size: file.size,
+      const stored = await this.registry.store(this.storage, {
+        companyId: project.companyId,
+        group: 'PROJECT',
+        sourceId: projectId,
+        storageKey: key,
+        fileName: name,
+        mimeType: file.mimetype,
+        content: file.buffer,
+        uploadedBy: actor.userId,
       });
-      signed = { key, name, size: file.size };
+      signed = { key, name, size: file.size, fileNo: stored.fileNo };
+      await this.registry.register(stored);
       // the round shows it as its certificate too, if it had none
       await this.prisma.projectAcceptance.updateMany({
         where: { id: acceptanceId, certificateKey: null },
@@ -406,7 +427,8 @@ export class AcceptanceCertificatesService implements OnModuleInit {
       });
     }
     const certificateNo =
-      existing?.certificateNo ?? `AC-${project.projectNo}-${round.seq}`;
+      existing?.certificateNo ??
+      (await this.numbers.next('ACCEPTANCE_CERTIFICATE', project.companyId));
     await this.prisma.acceptanceCertificate.upsert({
       where: { acceptanceId },
       create: {
@@ -446,6 +468,7 @@ export class AcceptanceCertificatesService implements OnModuleInit {
         certificateNo,
         reason: reason.trim(),
         fileName: signed.name,
+        fileNo: signed.fileNo,
       },
     });
     return this.list(actor, projectId);
@@ -496,10 +519,20 @@ export class AcceptanceCertificatesService implements OnModuleInit {
     const bytes = await this.esign.signedBytes(envelopeId);
     const name = `${cert.certificateNo}-signed.pdf`;
     const key = `projects/${cert.projectId}/acceptances/${cert.acceptanceId}/${randomUUID()}/${name}`;
-    await this.storage.put(key, bytes, {
-      contentType: 'application/pdf',
-      size: bytes.length,
-    });
+    const stored = await this.registry.store(
+      this.storage,
+      {
+        companyId: cert.companyId,
+        group: 'PROJECT',
+        sourceId: cert.projectId,
+        storageKey: key,
+        fileName: name,
+        mimeType: 'application/pdf',
+        content: bytes,
+        uploadedBy: null,
+      },
+      { numberOptional: true },
+    );
     const claimed = await this.prisma.acceptanceCertificate.updateMany({
       where: { id: cert.id, status: 'sent' },
       data: {
@@ -514,6 +547,7 @@ export class AcceptanceCertificatesService implements OnModuleInit {
       await this.storage.remove(key).catch(() => undefined);
       return;
     }
+    await this.registry.register(stored);
     // the round's certificate, if it had none
     await this.prisma.projectAcceptance.updateMany({
       where: { id: cert.acceptanceId, certificateKey: null },
@@ -531,7 +565,12 @@ export class AcceptanceCertificatesService implements OnModuleInit {
       actorUsername: 'esign',
       resourceType: 'project',
       resourceId: cert.projectId,
-      after: { acceptanceId: cert.acceptanceId, envelopeId },
+      after: {
+        acceptanceId: cert.acceptanceId,
+        envelopeId,
+        fileName: name,
+        fileNo: stored.fileNo,
+      },
     });
   }
 

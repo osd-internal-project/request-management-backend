@@ -1,6 +1,7 @@
 import { Readable } from 'node:stream';
 import type { Principal } from '@request-management/share';
 import { TorService } from './tor.service';
+import { fileRegistryStub } from '../files/file-registry.stub';
 
 const presales = {
   userId: 'ps-1',
@@ -67,6 +68,7 @@ function harness(options: { clause?: Record<string, unknown> | null } = {}) {
     audit as never,
     { execute: jest.fn((work: (p: unknown) => unknown) => work({})) } as never,
     storage,
+    fileRegistryStub(),
   );
   return { service, tors, files, clauses, storage };
 }

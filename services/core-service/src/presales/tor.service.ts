@@ -25,6 +25,7 @@ import type {
   SaveTorDto,
   UpdateTorClauseDto,
 } from './dto/solution.dto';
+import { FileRegistry } from '../files/file-registry.service';
 
 /** A TOR with its annexes is big; this is generous without inviting video. */
 export const MAX_TOR_FILE_BYTES = 50 * 1024 * 1024;
@@ -65,6 +66,7 @@ export class TorService {
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
+    private readonly registry: FileRegistry,
   ) {}
 
   async saveFacts(id: string, dto: SaveTorDto, actor: Principal) {
@@ -152,12 +154,19 @@ export class TorService {
     const fileId = randomUUID();
     const fileName = safeFileName(file.originalname);
     const storageKey = `solutions/${id}/tor/${fileId}/${fileName}`;
-    await this.storage.put(storageKey, file.buffer, {
-      contentType: file.mimetype || 'application/octet-stream',
-      size: file.size,
+    const stored = await this.registry.store(this.storage, {
+      companyId: solution.companyId,
+      group: 'SOLUTION',
+      sourceId: id,
+      storageKey,
+      fileName,
+      mimeType: file.mimetype || 'application/octet-stream',
+      content: file.buffer,
+      uploadedBy: actor.userId,
     });
     try {
       await this.transactions.execute(async (prisma) => {
+        await this.registry.register(stored, { prisma });
         await this.files.create(
           {
             data: {
@@ -180,7 +189,12 @@ export class TorService {
           actor,
           prisma,
           {
-            after: { fileId, fileName, sizeBytes: file.size },
+            after: {
+              fileId,
+              fileName,
+              fileNo: stored.fileNo,
+              sizeBytes: file.size,
+            },
           },
         );
       });
@@ -220,13 +234,20 @@ export class TorService {
     const solution = await this.solutions.requireManageable(id, actor);
     const file = (await this.files.findFirst({
       where: { id: fileId, solutionId: id, deletedAt: null },
-      select: { fileName: true },
-    })) as { fileName: string } | null;
+      select: { fileName: true, storageKey: true },
+    })) as { fileName: string; storageKey: string } | null;
     if (!file) throw new AppError('NOT_FOUND', 'ไม่พบไฟล์ที่ระบุ');
     await this.transactions.execute(async (prisma) => {
       await this.files.update(
         { where: { id: fileId }, data: { deletedAt: new Date() } },
         { prisma },
+      );
+      const fileNo = await this.registry.markDeleted(
+        solution.companyId,
+        file.storageKey,
+        {
+          prisma,
+        },
       );
       await this.record(
         'presales.solution.tor_file_removed',
@@ -235,7 +256,7 @@ export class TorService {
         actor,
         prisma,
         {
-          before: { fileId, fileName: file.fileName },
+          before: { fileId, fileName: file.fileName, fileNo },
         },
       );
     });

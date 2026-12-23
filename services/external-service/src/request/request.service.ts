@@ -436,7 +436,8 @@ export class RequestApiService {
         return this.requests.returnToRequester(
           id,
           {
-            reason_code: required(dto.reason_code, 'reason_code'),
+            // Required only when the type declares a list — core decides.
+            reason_code: dto.reason_code,
             note: dto.note,
           },
           actor,
@@ -579,7 +580,13 @@ export class RequestApiService {
 
     return this.approvals.decide(
       approvalCase.id,
-      { decision, note: required(dto.note, 'note') },
+      {
+        decision,
+        note: required(dto.note, 'note'),
+        ...(dto.approval_step_id
+          ? { expected_step_id: dto.approval_step_id }
+          : {}),
+      },
       actor,
     );
   }

@@ -32,11 +32,16 @@ import {
   testSources,
   testState,
 } from './test-rules';
+import {
+  FileRegistry,
+  type StoredUpload,
+} from '../files/file-registry.service';
 
 interface RunRow {
   id: string;
   result: string;
   note: string | null;
+  evidenceKey: string | null;
   evidenceName: string | null;
   issueId: string | null;
   testedBy: string;
@@ -101,6 +106,7 @@ export class TestsService {
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
     private readonly taskEvidence: TaskEvidenceService,
+    private readonly registry: FileRegistry,
   ) {}
 
   async view(projectId: string, actor: Principal) {
@@ -116,6 +122,10 @@ export class TestsService {
     ]);
     const issueNos = await this.issueNos(
       rows.flatMap((row) => row.runs.map((run) => run.issueId)),
+    );
+    const numbers = await this.registry.numbersOf(
+      access.project.companyId,
+      rows.flatMap((row) => row.runs.map((run) => run.evidenceKey)),
     );
     const states = rows.map((row) => testState(row));
     return {
@@ -143,6 +153,7 @@ export class TestsService {
           result: run.result,
           note: run.note,
           evidenceName: run.evidenceName,
+          evidenceFileNo: numbers.get(run.evidenceKey) ?? null,
           issue: run.issueId
             ? { id: run.issueId, label: issueNos.get(run.issueId) ?? null }
             : null,
@@ -337,12 +348,19 @@ export class TestsService {
     }
     const runId = randomUUID();
     let evidence: { key: string; name: string } | null = null;
+    let upload: StoredUpload | null = null;
     if (file) {
       const name = safeFileName(file.originalname);
       const key = `projects/${projectId}/tests/${itemId}/${runId}/${name}`;
-      await this.storage.put(key, file.buffer, {
-        contentType: file.mimetype,
-        size: file.size,
+      upload = await this.registry.store(this.storage, {
+        companyId: access.project.companyId,
+        group: 'PROJECT',
+        sourceId: projectId,
+        storageKey: key,
+        fileName: name,
+        mimeType: file.mimetype,
+        content: file.buffer,
+        uploadedBy: actor.userId,
       });
       evidence = { key, name };
     }
@@ -383,6 +401,7 @@ export class TestsService {
             select: { id: true, seq: true, title: true },
           });
         }
+        if (upload) await this.registry.register(upload, { prisma });
         await prisma.projectTestRun.create({
           data: {
             id: runId,
@@ -411,6 +430,7 @@ export class TestsService {
               label,
               result,
               evidence: evidence?.name ?? null,
+              evidenceFileNo: upload?.fileNo ?? null,
               issueId: issue?.id ?? null,
             },
           },

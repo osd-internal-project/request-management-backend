@@ -1,6 +1,8 @@
 import { Readable } from 'node:stream';
 import type { Principal } from '@request-management/share';
 import { SolutionsService } from './solutions.service';
+import { documentNumbersStub } from '../run-number/document-numbers.stub';
+import { fileRegistryStub } from '../files/file-registry.stub';
 
 const presales = {
   userId: 'ps-1',
@@ -210,6 +212,8 @@ function harness(options: {
     {
       options: jest.fn(() => Promise.resolve({ levels: [], work_types: [] })),
     } as never,
+    documentNumbersStub(),
+    fileRegistryStub(),
   );
   return { service, solutions, versionRepo, files, audit, timeline, storage };
 }

@@ -33,6 +33,7 @@ import {
   type WorkDays,
 } from './leave-rules';
 import { EmployeesService } from './employees.service';
+import { DocumentNumbersService } from '../run-number/document-numbers.service';
 
 const day = (value: Date) => value.toISOString().slice(0, 10);
 const date = (value: string) => new Date(`${value}T00:00:00Z`);
@@ -41,6 +42,7 @@ const HOLDING = ['pending', 'approved'];
 
 interface LeaveRow {
   id: string;
+  runNo: string | null;
   companyId: string;
   userId: string;
   leaveTypeId: string;
@@ -90,6 +92,7 @@ export class LeavesService {
     private readonly employees: EmployeesService,
     private readonly notifications: NotificationsService,
     private readonly audit: AuditWriter,
+    private readonly numbers: DocumentNumbersService,
   ) {}
 
   // --- kinds of leave and allowances (HR) -------------------------------------
@@ -307,9 +310,11 @@ export class LeavesService {
       part,
       calendar,
     ).reduce((sum, share) => sum + share.share, 0);
+    const runNo = await this.numbers.next('LEAVE', companyId);
     const created = (await this.leaves.create({
       data: {
         companyId,
+        runNo,
         userId: actor.userId,
         leaveTypeId: type.id,
         startDate: date(dto.start_date),
@@ -663,6 +668,7 @@ function typeView(row: TypeRow) {
 function leaveView(row: LeaveRow) {
   return {
     id: row.id,
+    runNo: row.runNo,
     userId: row.userId,
     leaveTypeId: row.leaveTypeId,
     leaveType: row.leaveType.name,

@@ -425,6 +425,7 @@ model Company {
   docNumberCounter        DocNumberCounter[]
   runNumberSettings       RunNumberSetting[]
   runNumberCounters       RunNumberCounter[]
+  storedFiles             StoredFile[]
   approvalMatrices        ApprovalMatrix[]
   requestFlowVersions     RequestFlowVersion[]
   approvalCases           ApprovalCase[]
@@ -1528,6 +1529,35 @@ model RunNumberCounter {
   @@map("run_number_counters")
 }
 
+/// ทะเบียนเลขไฟล์ — ไฟล์จริงหนึ่งไฟล์มีหนึ่งแถว จับคู่กับตารางไฟล์เดิมด้วย `storageKey`.
+/// ไฟล์เดียวอาจถูกหลายแถวใช้ร่วม (แบบ/Solution เวอร์ชันใหม่) เลขจึงอยู่ที่นี่ ไม่ใช่ที่ตารางไฟล์.
+model StoredFile {
+  id         String @id @default(uuid())
+  companyId  String
+  fileNo     String
+  storageKey String @unique
+
+  fileName  String
+  mimeType  String?
+  sizeBytes Int?
+
+  /// รหัสกลุ่มใน `RUN_NUMBER_GROUPS` — ค่าเดียวกับ `scopeKey` ของเลขไฟล์
+  sourceType String
+  sourceId   String
+
+  uploadedBy String?
+  uploadedAt DateTime
+  /// ไฟล์ถูกลบแล้ว แถวยังอยู่ เลขจึงไม่ถูกใช้ซ้ำ
+  deletedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  company Company @relation(fields: [companyId], references: [id])
+
+  @@unique([companyId, fileNo])
+  @@index([companyId, sourceType, sourceId])
+  @@map("stored_files")
+}
+
 // ---------------------------------------------------------------------------
 // Approval  (D-31: a central service, callable without a Platform Request)
 // ---------------------------------------------------------------------------
@@ -1673,6 +1703,10 @@ model ApprovalStep {
   escalationLevel Int     @default(0)
   /// Why a `skipped` step was never asked: `condition` or `same_approver`.
   skipReason      String?
+  /// 18 ธ.ค. 2569 — copied from the level's `line.workflowTriggerId` at open: the
+  /// `approval.line` workflow trigger that sends this step's candidates a LINE card.
+  /// Null = no LINE for this step. Not a relation: a retired trigger must not block the case.
+  lineWorkflowTriggerId String?
 
   votes ApprovalVote[]
 
@@ -1867,6 +1901,9 @@ model NotificationPreference {
   emailEnabled Boolean @default(true)
   /// CD-51 — Teams master switch (the channel exists only when TEAMS_MODE is set).
   teamsEnabled Boolean @default(true)
+  /// 18 ธ.ค. 2569 — take approval cards in LINE (needs a linked LINE in this company).
+  /// On by default: a person with no row counts as on.
+  lineApprovalEnabled Boolean @default(true)
 
   /// CD-52 — per category `{ approval: { email: true, frequency: "daily" }, … }`;
   /// a category not listed is email on, immediate.
@@ -3279,6 +3316,8 @@ model HandoverChecklistItem {
 model SalesHandover {
   id                String              @id @default(uuid())
   companyId         String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   opportunityId     String              @unique
   status            SalesHandoverStatus @default(draft)
   toOrgUnitId       String?
@@ -3307,6 +3346,7 @@ model SalesHandover {
   solutionVersion SolutionVersion? @relation(fields: [solutionVersionId], references: [id])
 
   @@index([companyId, toOrgUnitId, status])
+  @@unique([companyId, runNo])
   @@map("sales_handovers")
 }
 
@@ -3814,6 +3854,8 @@ model SalesTargetRevision {
 model Campaign {
   id        String    @id @default(uuid())
   companyId String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   /// รหัสที่เว็บฟอร์ม/ไฟล์นำเข้าอ้าง — ตั้งครั้งเดียว แก้ไม่ได้.
   code      String
   name      String
@@ -3863,6 +3905,7 @@ model Campaign {
   contents      ContentItem[]
 
   @@unique([companyId, code])
+  @@unique([companyId, runNo])
   @@map("campaigns")
 }
 
@@ -4030,6 +4073,8 @@ model SoftphoneExtension {
 model BrandAsset {
   id               String    @id @default(uuid())
   companyId        String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   /// logo | proposal_template | presentation | guideline | graphic | other
   category         String
   name             String
@@ -4048,6 +4093,7 @@ model BrandAsset {
   versions BrandAssetVersion[]
 
   @@index([companyId, category])
+  @@unique([companyId, runNo])
   @@map("brand_assets")
 }
 
@@ -4082,6 +4128,8 @@ model BrandAssetVersion {
 model ContentItem {
   id            String    @id @default(uuid())
   companyId     String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   campaignId    String?
   /// line_oa | facebook | tiktok | instagram | website | email
   channel       String
@@ -4119,6 +4167,7 @@ model ContentItem {
 
   @@index([companyId, plannedAt])
   @@index([companyId, status])
+  @@unique([companyId, runNo])
   @@map("content_items")
 }
 
@@ -4328,6 +4377,8 @@ enum CustomerContractStatus {
 model CustomerContract {
   id         String  @id @default(uuid())
   companyId  String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   /// CD-161 — NULL for a contract with someone not in the customer register
   /// (a partner, a vendor, a prospect's NDA): `counterpartyName` then names
   /// them. A DB CHECK requires one or the other.
@@ -4409,6 +4460,7 @@ model CustomerContract {
   @@index([customerId])
   @@index([masterContractId])
   @@index([status, endOn])
+  @@unique([companyId, runNo])
   @@map("customer_contracts")
 }
 
@@ -4983,6 +5035,8 @@ enum SolutionVersionStatus {
 model Solution {
   id               String @id @default(uuid())
   companyId        String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   opportunityId    String
   /// คำขอ "ขอ Solution และประเมินต้นทุน" (CD-130) ที่เป็นโจทย์ของ Solution นี้.
   requestId        String @unique
@@ -5011,6 +5065,7 @@ model Solution {
   torClauses     SolutionTorClause[]
 
   @@index([companyId, opportunityId])
+  @@unique([companyId, runNo])
   @@map("solutions")
 }
 
@@ -5589,6 +5644,8 @@ model SolutionPartnerQuote {
 model PresalesPartner {
   id             String @id @default(uuid())
   companyId      String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   /// รหัสผู้ขายใน SAP (BP CardCode).
   vendorCode     String
   /// ชื่อตอนบันทึกล่าสุด — ใช้แสดงเมื่ออ่าน SAP ไม่ได้เท่านั้น.
@@ -5611,6 +5668,7 @@ model PresalesPartner {
   files PresalesPartnerFile[]
 
   @@unique([companyId, vendorCode])
+  @@unique([companyId, runNo])
   @@map("presales_partners")
 }
 
@@ -7408,6 +7466,8 @@ model ProjectTechChange {
 model HrTimesheet {
   id           String    @id @default(uuid())
   companyId    String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   userId       String
   /// วันจันทร์ของสัปดาห์
   weekStart    DateTime  @db.Date
@@ -7424,6 +7484,7 @@ model HrTimesheet {
 
   @@unique([companyId, userId, weekStart])
   @@index([companyId, status])
+  @@unique([companyId, runNo])
   @@map("hr_timesheets")
 }
 
@@ -7509,6 +7570,8 @@ model HrLeaveEntitlement {
 model HrLeave {
   id           String    @id @default(uuid())
   companyId    String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   userId       String
   leaveTypeId  String
   startDate    DateTime  @db.Date
@@ -7530,6 +7593,7 @@ model HrLeave {
 
   @@index([companyId, userId, startDate])
   @@index([companyId, status])
+  @@unique([companyId, runNo])
   @@map("hr_leaves")
 }
 
@@ -7911,6 +7975,8 @@ model AcceptanceCertificate {
 model InstallmentInvoice {
   id                 String    @id @default(uuid())
   companyId          String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   projectId          String
   contractId         String
   seq                Int
@@ -7950,6 +8016,7 @@ model InstallmentInvoice {
   @@unique([companyId, reference])
   @@index([projectId])
   @@index([erpStatus, erpCheckedAt])
+  @@unique([companyId, runNo])
   @@map("installment_invoices")
 }
 
@@ -7972,6 +8039,8 @@ model RetentionReminder {
 model ServiceHandover {
   id             String    @id @default(uuid())
   companyId      String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   projectId      String
   acceptanceId   String    @unique
   milestoneId    String?
@@ -7993,6 +8062,7 @@ model ServiceHandover {
 
   @@index([companyId, status])
   @@index([projectId])
+  @@unique([companyId, runNo])
   @@map("service_handovers")
 }
 
@@ -8491,6 +8561,8 @@ model ServiceOnCallDispatch {
 model ServiceBilling {
   id               String    @id @default(uuid())
   companyId        String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   workOrderId      String    @unique
   requestId        String
   customerId       String
@@ -8527,6 +8599,7 @@ model ServiceBilling {
   @@unique([companyId, reference])
   @@index([companyId, status])
   @@index([erpStatus, erpCheckedAt])
+  @@unique([companyId, runNo])
   @@map("service_billings")
 }
 
@@ -8683,6 +8756,8 @@ model ServiceMaOffer {
 model ServiceClaim {
   id                String    @id @default(uuid())
   companyId         String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   workOrderId       String?
   requestId         String?
   assetId           String?
@@ -8708,6 +8783,7 @@ model ServiceClaim {
 
   @@index([companyId, status])
   @@index([workOrderId])
+  @@unique([companyId, runNo])
   @@map("service_claims")
 }
 
@@ -9227,6 +9303,8 @@ model SmartProspect {
 model CareConversation {
   id             String    @id @default(uuid())
   companyId      String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   channel        String
   senderRef      String
   senderName     String?
@@ -9276,6 +9354,7 @@ model CareConversation {
   @@index([customerId])
   @@index([status, timelineAt])
   @@index([agentUserId])
+  @@unique([companyId, runNo])
   @@map("care_conversations")
 }
 
@@ -9668,6 +9747,8 @@ model OutboundConnection {
 model CompanyDocument {
   id          String    @id @default(uuid())
   companyId   String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   kind        String
   title       String
   description String?
@@ -9684,6 +9765,7 @@ model CompanyDocument {
   archivedBy  String?
 
   @@index([companyId, kind, archivedAt])
+  @@unique([companyId, runNo])
   @@map("company_documents")
 }
 

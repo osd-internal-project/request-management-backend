@@ -58,6 +58,7 @@ function serviceWith(
   const record = jest.fn(() => Promise.resolve());
   const requestEdited = jest.fn(() => Promise.resolve());
   const tx = {
+    storedFile: { findMany: jest.fn(() => Promise.resolve([])) },
     $queryRaw: jest.fn(() => Promise.resolve([])),
     requestEvent: {
       findFirst: jest.fn(() => Promise.resolve(null)),
@@ -65,8 +66,18 @@ function serviceWith(
     },
   };
   const files: Record<string, unknown> = {
-    'file-work': { id: 'file-work', fileName: 'รูปงาน.jpg', docCode: null, uploadedById: WORKER },
-    'file-request': { id: 'file-request', fileName: 'ใบเสนอราคา.pdf', docCode: 'QUOTE', uploadedById: REQUESTER },
+    'file-work': {
+      id: 'file-work',
+      fileName: 'รูปงาน.jpg',
+      docCode: null,
+      uploadedById: WORKER,
+    },
+    'file-request': {
+      id: 'file-request',
+      fileName: 'ใบเสนอราคา.pdf',
+      docCode: 'QUOTE',
+      uploadedById: REQUESTER,
+    },
   };
 
   const service = new RequestsService(
@@ -172,7 +183,11 @@ describe('the receiver saves its form without finishing (14 ธ.ค. 2569)', () 
     const { service, update } = serviceWith('completed');
 
     await expect(
-      service.saveReceiverForm('req-1', { data: { result: '' } }, principal(RECEIVER)),
+      service.saveReceiverForm(
+        'req-1',
+        { data: { result: '' } },
+        principal(RECEIVER),
+      ),
     ).rejects.toMatchObject({ code: 'REQ_FIELD_MISSING' });
     expect(update).not.toHaveBeenCalled();
   });
@@ -181,7 +196,11 @@ describe('the receiver saves its form without finishing (14 ธ.ค. 2569)', () 
     const { service } = serviceWith('in_progress');
 
     await expect(
-      service.saveReceiverForm('req-1', { data: { remark: 'x' } }, principal(REQUESTER)),
+      service.saveReceiverForm(
+        'req-1',
+        { data: { remark: 'x' } },
+        principal(REQUESTER),
+      ),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
@@ -191,7 +210,11 @@ describe('the receiver saves its form without finishing (14 ธ.ค. 2569)', () 
       const { service } = serviceWith(status);
 
       await expect(
-        service.saveReceiverForm('req-1', { data: { remark: 'x' } }, principal(RECEIVER)),
+        service.saveReceiverForm(
+          'req-1',
+          { data: { remark: 'x' } },
+          principal(RECEIVER),
+        ),
       ).rejects.toMatchObject({ code: 'REQ_STATE_INVALID' });
     },
   );
@@ -200,7 +223,11 @@ describe('the receiver saves its form without finishing (14 ธ.ค. 2569)', () 
     const { service } = serviceWith('in_progress', { schemaVersion: 2 });
 
     await expect(
-      service.saveReceiverForm('req-1', { data: { remark: 'x' } }, principal(RECEIVER)),
+      service.saveReceiverForm(
+        'req-1',
+        { data: { remark: 'x' } },
+        principal(RECEIVER),
+      ),
     ).rejects.toMatchObject({ code: 'REQ_STEP_INVALID' });
   });
 
@@ -231,7 +258,11 @@ describe('work files', () => {
     expect(removeFile).toHaveBeenCalledTimes(1);
     expect(createEvent).toHaveBeenCalledWith({
       data: expect.objectContaining({
-        data: { side: 'receiver', status: 'in_progress', files_removed: ['รูปงาน.jpg'] },
+        data: {
+          side: 'receiver',
+          status: 'in_progress',
+          files_removed: ['รูปงาน.jpg'],
+        },
       }),
     });
     expect(requestEdited).not.toHaveBeenCalled();
@@ -254,7 +285,11 @@ describe('work files', () => {
     const { service, removeFile } = serviceWith('in_progress');
 
     await expect(
-      service.removeWorkAttachment('req-1', 'file-request', principal(RECEIVER)),
+      service.removeWorkAttachment(
+        'req-1',
+        'file-request',
+        principal(RECEIVER),
+      ),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
     expect(removeFile).not.toHaveBeenCalled();
   });
