@@ -48,11 +48,14 @@ import {
   SaleOrderRepository,
 } from './sales.repositories';
 import { CrmConfigRepository } from './segment.repositories';
+import {
+  isOpenOpportunityStage,
+  OPEN_OPPORTUNITY_STAGE_FILTER,
+} from './opportunity-stages';
 
 const DAY_MS = 86_400_000;
 /** A portfolio is one person's book or a team's — this is plenty. */
 export const PORTFOLIO_LIMIT = 300;
-const OPEN_STAGES = ['qualifying', 'proposing', 'negotiating'];
 const CLOSED_REQUEST = ['completed', 'closed', 'cancelled', 'rejected'];
 const TIER_ORDER: Record<string, number> = { a: 0, b: 1, c: 2 };
 const HEALTH_ORDER: Record<HealthLevel, number> = {
@@ -303,7 +306,10 @@ export class KeeperService {
       seesSales
         ? (this.opportunities.findMany({
             where: {
-              AND: [salesWhere, { customerId, stage: { in: OPEN_STAGES } }],
+              AND: [
+                salesWhere,
+                { customerId, stage: OPEN_OPPORTUNITY_STAGE_FILTER },
+              ],
             },
             orderBy: { createdAt: 'desc' },
             select: {
@@ -805,9 +811,10 @@ export class KeeperService {
                   (ending[0].endOn.getTime() - today.getTime()) / DAY_MS,
                 )
               : null,
-            renewalOpen: ending.some((row) =>
-              OPEN_STAGES.includes(renewalOf(row)?.stage ?? ''),
-            ),
+            renewalOpen: ending.some((row) => {
+              const stage = renewalOf(row)?.stage;
+              return stage ? isOpenOpportunityStage(stage) : false;
+            }),
             renewalLost: ending.some((row) => renewalOf(row)?.stage === 'lost'),
           },
           satisfaction,
@@ -831,7 +838,8 @@ export class KeeperService {
 
       const openVisible = visible
         ? myDeals.filter(
-            (deal) => visible.has(deal.id) && OPEN_STAGES.includes(deal.stage),
+            (deal) =>
+              visible.has(deal.id) && isOpenOpportunityStage(deal.stage),
           )
         : null;
       result.set(customer.id, {

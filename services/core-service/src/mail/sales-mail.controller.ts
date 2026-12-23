@@ -30,7 +30,7 @@ export class SalesMailController {
       'งานขายอัตโนมัติของ Lead — สิ่งที่แต่ละ workflow ต้องมี + เหตุที่ติดขัดล่าสุด',
   })
   @Get('leads/:id/sales-automation')
-  @Permissions('crm.lead.read')
+  @Permissions('crm.lead.read', 'crm.salesautomation.read')
   automationForLead(
     @Param('id') id: string,
     @CurrentPrincipal() principal: Principal,
@@ -43,7 +43,7 @@ export class SalesMailController {
       'งานขายอัตโนมัติของโอกาสการขาย — สิ่งที่แต่ละ workflow ต้องมี + เหตุที่ติดขัดล่าสุด',
   })
   @Get('opportunities/:id/sales-automation')
-  @AnyPermission('crm.sales.read', 'crm.deal.read')
+  @Permissions('crm.deal.read', 'crm.salesautomation.read')
   automationForOpportunity(
     @Param('id') id: string,
     @CurrentPrincipal() principal: Principal,
@@ -57,7 +57,7 @@ export class SalesMailController {
       'step = intro | quote | close · เริ่มได้เมื่อรายการของขั้นนั้นผ่านครบ — อีเมล/ใบเสนอราคาอาจถูกส่งซ้ำ',
   })
   @Post('leads/:id/sales-automation/:step/start')
-  @Permissions('crm.lead.manage')
+  @Permissions('crm.lead.manage', 'crm.salesautomation.read')
   startForLead(
     @Param('id') id: string,
     @Param('step') step: string,
@@ -71,7 +71,7 @@ export class SalesMailController {
     description: 'step = intro | quote | close',
   })
   @Post('opportunities/:id/sales-automation/:step/start')
-  @AnyPermission('crm.sales.manage', 'crm.deal.manage')
+  @Permissions('crm.deal.manage', 'crm.salesautomation.read')
   startForOpportunity(
     @Param('id') id: string,
     @Param('step') step: string,

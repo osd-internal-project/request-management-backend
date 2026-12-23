@@ -433,7 +433,9 @@ export class ExternalOpportunitiesController {
 
   @ApiOperation({
     summary: 'ค้นโอกาสการขาย',
-    description: 'stage: qualifying · proposing · negotiating · won · lost',
+    description:
+      'stage: รหัสจาก GET /opportunities/stages (ชุดตั้งต้น new · qualifying · ' +
+      'assign_presales · value_proposition · proposing · negotiating · won · lost)',
   })
   @Get()
   @Permissions('integration.crm.deal.read')
@@ -443,6 +445,23 @@ export class ExternalOpportunitiesController {
     @Query() query: ListOpportunitiesQueryDto,
   ) {
     return this.opportunities.list(principal, query);
+  }
+
+  /**
+   * ขั้นของโอกาสการขายที่บริษัทตั้งไว้ (หน้าตั้งค่าสถานะโอกาสการขาย) ตามลำดับที่
+   * แสดง. ส่งรวมที่ปิดใช้งาน เพราะดีลเดิมยังต้องมีชื่อให้แสดง. ประกาศก่อน `:id`.
+   */
+  @ApiOperation({
+    summary: 'ขั้น (สถานะ) ของโอกาสการขาย',
+    description:
+      'code คือค่าที่ลง stage; won / lost เป็นขั้นปิด ที่เหลือเป็นขั้นเปิด. ' +
+      'ส่งรวมที่ปิดใช้งาน — หน้าจอกรอง active เอง',
+  })
+  @Get('stages')
+  @Permissions('integration.crm.deal.read')
+  @ActingPermissions('crm.deal.read')
+  listStages(@CurrentPrincipal() principal: Principal) {
+    return this.opportunities.listStages(principal);
   }
 
   /** CD-74 ยอดต่อขั้นของกระดาน — declared before `:id`. */

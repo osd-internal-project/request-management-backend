@@ -51,21 +51,6 @@ export const LEAD_ACTIVITY_TYPES = [
   'social',
 ] as const;
 
-export const OPPORTUNITY_STAGES = [
-  'qualifying',
-  'proposing',
-  'negotiating',
-  'won',
-  'lost',
-] as const;
-
-/** ขั้นที่แก้ผ่าน update ได้ — ปิด won/lost ต้องผ่าน endpoint ของมันเอง. */
-export const OPEN_OPPORTUNITY_STAGES = [
-  'qualifying',
-  'proposing',
-  'negotiating',
-] as const;
-
 export class CreateLeadDto {
   @ApiProperty({
     example: 'บริษัท ตัวอย่าง จำกัด',
@@ -909,9 +894,14 @@ export class UpdateOpportunityDto {
   @MaxLength(255)
   title?: string;
 
+  /**
+   * รหัสขั้นจากรายการของบริษัท (`GET /opportunities/stages`) — เฉพาะขั้นเปิดที่
+   * ใช้งานอยู่; ปิด won/lost ต้องผ่าน endpoint ของมันเอง.
+   */
   @IsOptional()
-  @IsIn(OPEN_OPPORTUNITY_STAGES)
-  stage?: (typeof OPEN_OPPORTUNITY_STAGES)[number];
+  @IsString()
+  @MaxLength(40)
+  stage?: string;
 
   @IsOptional()
   @IsNumber()
@@ -964,8 +954,9 @@ export class ListOpportunitiesQueryDto extends PageQueryDto {
 
   @ApiPropertyOptional({ example: 'proposing' })
   @IsOptional()
-  @IsIn(OPPORTUNITY_STAGES)
-  stage?: (typeof OPPORTUNITY_STAGES)[number];
+  @IsString()
+  @MaxLength(40)
+  stage?: string;
 
   /** เปิดอยู่ทั้งหมด (ไม่ won/lost) — ใช้โดยแท็บ 360°. */
   @ApiPropertyOptional({
