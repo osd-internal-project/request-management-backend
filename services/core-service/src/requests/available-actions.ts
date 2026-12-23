@@ -1,5 +1,9 @@
 import { RequestStatus } from '@prisma/client';
-import type { Principal, ScopePermission } from '@request-management/share';
+import type {
+  Permission,
+  Principal,
+  ScopePermission,
+} from '@request-management/share';
 import {
   REQUEST_TRANSITIONS,
   TERMINAL_STATUSES,
@@ -41,6 +45,7 @@ export type RequestAction =
   | 'hold'
   | 'resume'
   | 'complete'
+  | 'advance'
   | 'return'
   | 'resubmit'
   | 'approve'
@@ -69,6 +74,8 @@ export type Authority =
   | 'requester_or_lead'
   /** A candidate on the pending approval step. */
   | 'decider'
+  /** Whoever holds the current flow step: the requester (or their stand-in) under a requester scope, else the carrier. */
+  | 'step_holder'
   /** Anybody the visibility rules already let read it. */
   | 'viewer';
 
@@ -80,6 +87,11 @@ export interface ActionableRequest {
   readonly assigneeUserId: string | null;
   readonly requesterOrgUnitId: string | null;
   readonly receiverOrgUnitId: string | null;
+  /** v2 flows: who holds a requester step after the requester handed it on. */
+  readonly stepHolderUserId?: string | null;
+  readonly flowVersionId?: string | null;
+  /** The pinned flow's schema: 1 moves only inside in_progress, 2 owns the whole path. */
+  readonly flowVersion?: { readonly schemaVersion: number } | null;
 }
 
 /** One input an action needs, for a caller with no form to render. */
@@ -197,7 +209,8 @@ export const ACTIONS: readonly ActionSpec[] = [
     // it. Allowed wherever the request is still open.
     from: LIVE_STATUSES,
     to: [],
-    authority: 'carrier',
+    // A v2 requester step is handed on by its holder; elsewhere this is `carrier`.
+    authority: 'step_holder',
     scopePermission: 'request.complete',
     fields: [{ name: 'assignee_user_id', required: true }],
   },
@@ -232,6 +245,18 @@ export const ACTIONS: readonly ActionSpec[] = [
     ],
   },
   {
+    // Moves between the steps of the type's flow; a step with an exit ladder
+    // waits in `pending_approval`. Offered only on requests that have a flow.
+    action: 'advance',
+    // v1 flows move only inside in_progress; v2 steps may also sit under
+    // returned/approved, and a receiver may send a `submitted` step back.
+    from: ['submitted', 'returned', 'in_progress', 'approved'],
+    to: [],
+    authority: 'step_holder',
+    scopePermission: 'request.complete',
+    fields: [{ name: 'to_step', required: true }],
+  },
+  {
     // The use case calls this "rollback". Same thing: the ticket goes back to
     // the person who raised it, with a reason from the type's own list.
     action: 'return',
@@ -251,7 +276,10 @@ export const ACTIONS: readonly ActionSpec[] = [
     to: ['submitted', 'approved'],
     authority: 'decider',
     scopePermission: null,
-    fields: [{ name: 'note', required: false }],
+    // Required, like reject and send_back: ApprovalsService.decide refuses a
+    // blank note on every decision, so advertising it as optional here is what
+    // made integrations POST an empty body and get a 400 they could not read.
+    fields: [{ name: 'note', required: true }],
   },
   {
     action: 'reject',
@@ -281,7 +309,8 @@ export const ACTIONS: readonly ActionSpec[] = [
   },
   {
     action: 'close',
-    from: ['approved'],
+    // `completed`: a type without a matrix is never approved (requests.service `close`).
+    from: ['approved', 'completed'],
     to: ['closed'],
     authority: 'requester',
     scopePermission: null,
@@ -360,8 +389,20 @@ export function hasAuthority(
       return isRequester || leads(request, actor) || granted;
     case 'decider':
       return isDecider;
+    case 'step_holder':
+      return request.flowVersion?.schemaVersion === 2 &&
+        REQUESTER_SCOPES.includes(request.status)
+        ? actor.userId === (request.stepHolderUserId ?? request.requesterId)
+        : isCarrier || granted;
   }
 }
+
+/** Statuses whose flow steps the requester holds. */
+const REQUESTER_SCOPES: readonly RequestStatus[] = [
+  'draft',
+  'returned',
+  'approved',
+];
 
 /** Everything about the actor an authority question reads. */
 export type ScopeActor = Pick<
@@ -485,6 +526,7 @@ export function availableActions(
   return ACTIONS.filter(
     (spec) =>
       spec.from.includes(request.status) &&
+      offeredOnFlow(spec.action, request) &&
       hasAuthority(
         spec.authority,
         request,
@@ -493,6 +535,32 @@ export function availableActions(
         spec.scopePermission,
       ),
   );
+}
+
+/** Verbs a v2 flow replaces with `advance` along its own steps. */
+const REPLACED_BY_FLOW_V2: ReadonlySet<RequestAction> = new Set([
+  'complete',
+  'close',
+  'resubmit',
+  'return',
+]);
+
+/** `advance` exists only on a flow (v1: inside in_progress); a v2 flow retires the fixed verbs. */
+function offeredOnFlow(
+  action: RequestAction,
+  request: ActionableRequest,
+): boolean {
+  const schema = request.flowVersionId
+    ? (request.flowVersion?.schemaVersion ?? 1)
+    : null;
+  if (action === 'advance') {
+    return schema === 2 || (schema === 1 && request.status === 'in_progress');
+  }
+  // An approval step is handed on through delegation, not `assign`.
+  if (action === 'assign' && schema === 2) {
+    return request.status !== 'pending_approval';
+  }
+  return !(schema === 2 && REPLACED_BY_FLOW_V2.has(action));
 }
 
 /**
@@ -518,3 +586,51 @@ export function toRequestAction(value: string): RequestAction | null {
 
 /** Used by the spec that pins this table to `REQUEST_TRANSITIONS`. */
 export { REQUEST_TRANSITIONS };
+
+/**
+ * The permission each action requires of the person performing it.
+ *
+ * `hasAuthority` above answers *is this person the requester / the carrier /
+ * an approver on this request* — a question about one row. This answers a
+ * different one: *is this person allowed to do this kind of thing at all* —
+ * the question `PolicyGuard` asks from a route's `@Permissions()`.
+ *
+ * Both have always applied on the screens, one per route
+ * (`POST requests/:id/hold` declares `request.hold`, and so on). The external
+ * API collapses all fourteen verbs into one dispatcher, so it cannot state
+ * them in a decorator; it reads them from here and checks the acting user
+ * against them before dispatching. Without this table that check simply did
+ * not happen for an integration, because the swap runs after `PolicyGuard`
+ * (see `ActingPolicyGuard`).
+ *
+ * `action-permissions.spec.ts` fails if an action in {@link ACTIONS} is
+ * missing here, so a new verb cannot ship without deciding who may send it.
+ *
+ * Suggestion: `requests.controller.ts` currently repeats these in its
+ * decorators, which makes this the second copy. Having the controller read
+ * this table — or generating its decorators from it — would remove the drift
+ * for good; say the word and I'll do it.
+ */
+export const ACTION_PERMISSIONS: Readonly<Record<RequestAction, Permission>> = {
+  submit: 'request.create',
+  resubmit: 'request.create',
+  receive: 'request.complete',
+  assign: 'request.complete',
+  comment: 'request.read',
+  hold: 'request.hold',
+  resume: 'request.hold',
+  complete: 'request.complete',
+  advance: 'request.complete',
+  return: 'request.return',
+  approve: 'approval.decide',
+  reject: 'approval.decide',
+  send_back: 'approval.decide',
+  cancel: 'request.cancel.own',
+  close: 'request.create',
+  /*
+    Listed for completeness, never reached: a child request is an ordinary
+    request raised through the create route, and the dispatcher refuses this
+    verb with an explanation. `request.create` is what that route asks for.
+  */
+  create_child: 'request.create',
+};

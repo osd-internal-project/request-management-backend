@@ -43,7 +43,7 @@ export class ApprovalMatrixRepository extends BaseRepository<
    * route a case. A case that opens against this keeps `matrixVersion`, so a
    * later publish cannot re-judge work already in flight.
    */
-  findEffective(
+  async findEffective(
     companyId: string,
     subjectType: string,
     at: Date,
@@ -51,7 +51,7 @@ export class ApprovalMatrixRepository extends BaseRepository<
   ): Promise<ApprovalMatrix | null> {
     const client = option?.prisma ?? this.prisma;
 
-    return client.approvalMatrix.findFirst({
+    const latest = await client.approvalMatrix.findFirst({
       where: {
         companyId,
         subjectType,
@@ -60,6 +60,10 @@ export class ApprovalMatrixRepository extends BaseRepository<
       },
       orderBy: [{ effectiveFrom: 'desc' }, { version: 'desc' }],
     });
+    // CD-80 — the latest version retires the ladder: no stage, not the one
+    // before it. Every caller (route, preview, `hasPublishedMatrix`) sees the
+    // same answer because they all come through here.
+    return latest?.retired ? null : latest;
   }
 
   /** Highest version number so far, or 0 — the next publish is this plus one. */
@@ -88,4 +92,42 @@ export class ApprovalMatrixRepository extends BaseRepository<
 
     return latest?.version ?? 0;
   }
+
+  /** The requester form's fields plus every step form of the type's latest flow in this company. */
+  async formFieldsOfType(
+    typeCode: string,
+    companyId: string,
+  ): Promise<string[]> {
+    const type = await this.prisma.requestType.findUnique({
+      where: { code: typeCode },
+      select: {
+        formSchema: true,
+        flowVersions: {
+          where: { companyId },
+          orderBy: { version: 'desc' },
+          take: 1,
+          select: { steps: { select: { formSchema: true } } },
+        },
+      },
+    });
+    if (!type) return [];
+
+    const schemas = [
+      type.formSchema,
+      ...(type.flowVersions[0]?.steps.map((step) => step.formSchema) ?? []),
+    ];
+    return schemas.flatMap((schema) => Object.keys(propertiesOf(schema)));
+  }
+}
+
+function propertiesOf(schema: unknown): Record<string, unknown> {
+  const properties =
+    schema && typeof schema === 'object' && 'properties' in schema
+      ? schema.properties
+      : null;
+  return properties &&
+    typeof properties === 'object' &&
+    !Array.isArray(properties)
+    ? { ...properties }
+    : {};
 }

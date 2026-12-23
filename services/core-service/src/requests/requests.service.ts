@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { createHash, randomBytes } from 'crypto';
 import {
   AppError,
   AuditWriter,
@@ -13,16 +14,24 @@ import {
   paginated,
   toSkipTake,
 } from '@request-management/share';
+import { FormBindingRegistry } from './form-binding.registry';
+import { FormOptionSources } from './form-option-sources';
 import type { Principal } from '@request-management/share';
+import type { ApiKeyContext } from '../principal/api-key.service';
 import { Prisma } from '@prisma/client';
-import type { RequestStatus } from '@prisma/client';
-import { randomUUID } from 'node:crypto';
-import { assertTransition, OPEN_STATUSES } from './request-state-machine';
+import type { RequestSeverity, RequestStatus } from '@prisma/client';
+import { toFormFields } from './form-schema';
+import {
+  assertTransition,
+  OPEN_STATUSES,
+  TERMINAL_STATUSES,
+} from './request-state-machine';
 import {
   availableActions,
   hasAuthority,
   specFor,
   type RequestAction,
+  type ActionableRequest,
 } from './available-actions';
 import { AttachmentRepository } from './attachment.repository';
 import type { RequestListRow } from './request.repository';
@@ -32,9 +41,38 @@ import {
   assertReceiverFormComplete,
   assertSubmittable,
   assertUsableFormSchema,
+  assertUsableSubRequestTypes,
+  missingRequiredSubRequests,
+  receiverFor,
+  pickReceiver,
+  type SubRequestTypeRule,
 } from './submit-rules';
-import { AFTER_WORK, BEFORE_WORK, type ApprovalStage } from './approval-stage';
-import { DocNumberService } from './doc-number.service';
+import {
+  AFTER_WORK,
+  BEFORE_WORK,
+  stepExit,
+  type ApprovalStage,
+} from './approval-stage';
+import {
+  answersOf,
+  asRecord,
+  assertStepExitable,
+  backwardOptions,
+  firstStep,
+  isLastStep,
+  nextForward,
+  stepOf,
+  type Flow,
+  type FlowStep,
+} from './request-flow';
+import { holderOf, isSubmitMove, roleOf, scopeOf } from './request-flow-v2';
+import {
+  RequestFlowService,
+  type V2Request,
+} from '../request-flow/request-flow.service';
+import { toFlow } from '../request-flow/request-flow.repository';
+import { nextRequestEventSeq } from './request-event-seq';
+import { RunNumberClient } from '../run-number/run-number.client';
 import {
   RequestDetail,
   RequestRepository,
@@ -43,7 +81,22 @@ import {
 import { RequestTypeRepository } from './request-type.repository';
 import { RequestCommentRepository } from './request-comment.repository';
 import { OrgUnitRepository } from '../access/org-unit.repository';
-import { SlaService } from '../sla/sla.service';
+import { SlaService, type ClockSubject } from '../sla/sla.service';
+import { applyComputedFields } from './computed-fields';
+import {
+  formChanges,
+  lockedFieldsOf,
+  RECEIVER_LIVE_EDIT,
+  REQUESTER_LIVE_EDIT,
+  type EditSide,
+  type FieldChange,
+  type LockReason,
+} from './request-edits';
+import {
+  assertSeverityGiven,
+  readSeverityTargets,
+  severityTargetProblems,
+} from '../sla/severity';
 import { ApprovalsService } from '../approvals/approvals.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { DomainEventsService } from '../events/domain-events.service';
@@ -57,13 +110,15 @@ import {
   ResumeRequestDto,
   ReturnRequestDto,
   UpdateRequestDto,
-  AddAttachmentDto,
   CreateIntegrationRequestDto,
   CreateRequestTypeDto,
   UpdateRequestTypeDto,
   AddCommentDto,
   CloseRequestDto,
   CompleteRequestDto,
+  ReceiverFormDto,
+  AdvanceRequestDto,
+  StepFormDto,
 } from './dto/request.dto';
 
 /** What one node of the สายคำขอ panel needs — never the whole request. */
@@ -73,27 +128,61 @@ const REQUEST_TREE_SELECT = {
   typeCode: true,
   status: true,
   parentRequestId: true,
+  parentStepCode: true,
   ancestorIds: true,
   requester: { select: { displayName: true } },
   assignee: { select: { displayName: true } },
   receiver: { select: { displayName: true } },
 } as const;
 
+/** The moves another module may hold a request at (CD-239; `cancel`, `advance` — disbursement). */
+export type GuardedAction = 'receive' | 'complete' | 'cancel' | 'advance';
+export type RequestGuard = (
+  request: { id: string; companyId: string },
+  /** `advance` only: the v2 step being left and where it goes (`END` = closing). */
+  move?: { from: string; to: string; backward: boolean },
+) => Promise<void>;
+
 @Injectable()
 export class RequestsService {
+  /**
+   * CD-239 — checks another module holds on a request before it moves: a
+   * service work order may not start before it is decided in-contract or
+   * billable, nor close without its cause and fix. A guard throws an
+   * AppError to stop the move; the engine keeps the transition table.
+   */
+  private readonly guards = new Map<GuardedAction, RequestGuard[]>();
+
+  addGuard(action: GuardedAction, guard: RequestGuard): void {
+    this.guards.set(action, [...(this.guards.get(action) ?? []), guard]);
+  }
+
+  private async runGuards(
+    action: GuardedAction,
+    request: { id: string; companyId: string },
+    move?: Parameters<RequestGuard>[1],
+  ): Promise<void> {
+    for (const guard of this.guards.get(action) ?? []) {
+      await guard(request, move);
+    }
+  }
+
   constructor(
     private readonly requests: RequestRepository,
     private readonly attachments: AttachmentRepository,
     private readonly comments: RequestCommentRepository,
     private readonly types: RequestTypeRepository,
     private readonly orgUnits: OrgUnitRepository,
-    private readonly docNumbers: DocNumberService,
+    private readonly runNumbers: RunNumberClient,
     private readonly approvals: ApprovalsService,
     private readonly sla: SlaService,
     private readonly notifications: NotificationsService,
     private readonly domainEvents: DomainEventsService,
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
+    private readonly flows: RequestFlowService,
+    @Optional() private readonly bindings?: FormBindingRegistry,
+    @Optional() private readonly optionSources?: FormOptionSources,
   ) {}
 
   // --- REQ-01: types are configuration -----------------------------------
@@ -104,39 +193,49 @@ export class RequestsService {
    * REQ-01: an inactive type is one still being configured, so offering it on
    * the submit screen would produce requests nobody can route.
    */
-  async listTypes(actor: Principal) {
-    /*
-      A type may name the groups allowed to raise it, and naming a group covers
-      everything under it. Resolved by asking which groups the requester sits
-      beneath — one closure read — rather than expanding each named group's
-      subtree, which would be a query per group on every submit screen.
-
-      A type with no rows is open to everybody, which is the default and what
-      all forty imported types carry.
-    */
+  async listTypes(actor: Principal, parentRequestId?: string) {
     const ancestors = actor.orgUnitId
       ? await this.orgUnits.ancestorIdsOf(actor.orgUnitId)
       : [];
+    // Raising a checklist sub request from its parent skips the group rule.
+    const checklistCodes = parentRequestId
+      ? (
+          await this.checklistOf(await this.require(parentRequestId, actor))
+        ).map((item) => item.code)
+      : [];
+    const [types, caseTargets] = await Promise.all([
+      this.types.findMany({
+        where: {
+          active: true,
+          companies: {
+            some: { companyId: actor.activeCompanyId, active: true },
+          },
+          OR: [
+            { eligibleUnits: { none: {} } },
+            { eligibleUnits: { some: { orgUnitId: { in: ancestors } } } },
+            { code: { in: checklistCodes } },
+          ],
+        },
+        // The receiving team travels with the type so the submit screen can
+        // both preselect it and name it. Reading the chart directly is not open
+        // to a requester — `GET /admin/org-units` needs `admin.org.manage` — and
+        // a page that fetches what its viewer cannot read is a guaranteed 403.
+        include: {
+          receiverOrgUnit: { select: { id: true, name: true } },
+          receiverUser: { select: { id: true, displayName: true } },
+          eligibleUnits: { select: { orgUnitId: true } },
+        },
+        orderBy: { code: 'asc' },
+      }),
+      this.sla.caseTargetsOf(actor.activeCompanyId),
+    ]);
 
-    return this.types.findMany({
-      where: {
-        active: true,
-        companies: { some: { companyId: actor.activeCompanyId, active: true } },
-        OR: [
-          { eligibleUnits: { none: {} } },
-          { eligibleUnits: { some: { orgUnitId: { in: ancestors } } } },
-        ],
-      },
-      // The receiving team travels with the type so the submit screen can
-      // both preselect it and name it. Reading the chart directly is not open
-      // to a requester — `GET /admin/org-units` needs `admin.org.manage` — and
-      // a page that fetches what its viewer cannot read is a guaranteed 403.
-      include: {
-        receiverOrgUnit: { select: { id: true, name: true } },
-        eligibleUnits: { select: { orgUnitId: true } },
-      },
-      orderBy: { code: 'asc' },
-    });
+    // CD-67 — a case type tells the submit screen to ask for severity and
+    // what each level promises.
+    return types.map((type) => ({
+      ...type,
+      severityTargets: caseTargets.get(type.code) ?? null,
+    }));
   }
 
   /**
@@ -151,19 +250,29 @@ export class RequestsService {
    * of the header switcher. It goes through `resolveTargetCompany` so asking
    * for a company you do not belong to is refused, not answered (SCOPE-03).
    */
-  listAdminTypes(actor: Principal, companyId?: string) {
+  async listAdminTypes(actor: Principal, companyId?: string) {
     const target = resolveTargetCompany(actor, companyId);
 
-    return this.types.findMany({
-      where: { companies: { some: { companyId: target } } },
-      // A2 edits both of these, so both travel with the row rather than being
-      // fetched again per selection.
-      include: {
-        receiverOrgUnit: { select: { id: true, name: true } },
-        eligibleUnits: { select: { orgUnitId: true } },
-      },
-      orderBy: { code: 'asc' },
-    });
+    const [types, caseTargets] = await Promise.all([
+      this.types.findMany({
+        where: { companies: { some: { companyId: target } } },
+        // A2 edits both of these, so both travel with the row rather than being
+        // fetched again per selection.
+        include: {
+          receiverOrgUnit: { select: { id: true, name: true } },
+          receiverUser: { select: { id: true, displayName: true } },
+          eligibleUnits: { select: { orgUnitId: true } },
+        },
+        // Active first so the ones in use lead A2's list; then by code.
+        orderBy: [{ active: 'desc' }, { code: 'asc' }],
+      }),
+      this.sla.caseTargetsOf(target),
+    ]);
+    // CD-67 — A2 edits the case targets beside the type's SLA.
+    return types.map((type) => ({
+      ...type,
+      severityTargets: caseTargets.get(type.code) ?? null,
+    }));
   }
 
   /**
@@ -186,6 +295,8 @@ export class RequestsService {
       assertUsableFormSchema(dto.receiver_form_schema);
     }
 
+    await this.assertSubRequestTypes(dto.code, dto.sub_request_types);
+
     const existing = await this.types.findFirst({
       where: { code: dto.code },
     });
@@ -200,18 +311,25 @@ export class RequestsService {
       (companyId) => resolveTargetCompany(actor, companyId),
     );
 
+    if (dto.receiver_user_id) {
+      await this.assertTypeReceiver(dto.receiver_user_id, actor);
+    }
+
     const created = await this.transactions.execute(async (prisma) => {
       const type = await prisma.requestType.create({
         data: {
           code: dto.code,
           name: dto.name,
           receiverOrgUnitId: dto.receiver_org_unit_id ?? null,
+          receiverUserId: dto.receiver_user_id ?? null,
           formSchema: dto.form_schema as Prisma.InputJsonValue,
           receiverFormSchema:
             (dto.receiver_form_schema as Prisma.InputJsonValue) ?? undefined,
           requiredDocs: (dto.required_docs ??
             []) as unknown as Prisma.InputJsonValue,
           returnReasonCodes: (dto.return_reason_codes ??
+            []) as unknown as Prisma.InputJsonValue,
+          subRequestTypes: (dto.sub_request_types ??
             []) as unknown as Prisma.InputJsonValue,
           approvalPolicy: (dto.approval_policy ?? {}) as Prisma.InputJsonValue,
           slaHours: dto.sla_hours ?? null,
@@ -259,7 +377,10 @@ export class RequestsService {
       // shows a brand-new type as open to everybody.
       return prisma.requestType.findUniqueOrThrow({
         where: { id: type.id },
-        include: { eligibleUnits: true },
+        include: {
+          eligibleUnits: true,
+          receiverUser: { select: { id: true, displayName: true } },
+        },
       });
     });
 
@@ -295,6 +416,28 @@ export class RequestsService {
       assertUsableFormSchema(dto.receiver_form_schema);
     }
 
+    if (dto.form_schema) {
+      await this.bindings?.assertBound(code, dto.form_schema);
+    }
+
+    await this.assertSubRequestTypes(code, dto.sub_request_types);
+
+    if (dto.receiver_user_id) {
+      await this.assertTypeReceiver(dto.receiver_user_id, actor);
+    }
+
+    // CD-67 — checked before the transaction, like the form schema above.
+    if (dto.severity_targets) {
+      const problems = severityTargetProblems(dto.severity_targets);
+      if (problems.length) {
+        throw new AppError(
+          'VALIDATION_FAILED',
+          `เป้าเวลาตามความรุนแรงไม่ถูกต้อง: ${problems[0]}`,
+          problems.map((reason) => ({ field: 'severity_targets', reason })),
+        );
+      }
+    }
+
     return this.transactions.execute(async (prisma) => {
       const updated = await prisma.requestType.update({
         where: { code },
@@ -302,6 +445,9 @@ export class RequestsService {
           ...(dto.name !== undefined ? { name: dto.name } : {}),
           ...(dto.receiver_org_unit_id !== undefined
             ? { receiverOrgUnitId: dto.receiver_org_unit_id }
+            : {}),
+          ...(dto.receiver_user_id !== undefined
+            ? { receiverUserId: dto.receiver_user_id }
             : {}),
           ...(dto.form_schema !== undefined
             ? { formSchema: dto.form_schema as Prisma.InputJsonValue }
@@ -326,6 +472,12 @@ export class RequestsService {
             ? {
                 returnReasonCodes:
                   dto.return_reason_codes as unknown as Prisma.InputJsonValue,
+              }
+            : {}),
+          ...(dto.sub_request_types !== undefined
+            ? {
+                subRequestTypes:
+                  dto.sub_request_types as unknown as Prisma.InputJsonValue,
               }
             : {}),
           ...(dto.approval_policy !== undefined
@@ -371,6 +523,17 @@ export class RequestsService {
         make removal impossible, which is the same bug the Keycloak mapping
         table was written to avoid.
       */
+      let severityBefore: unknown;
+      if (dto.severity_targets !== undefined) {
+        severityBefore = await this.sla.setSeverityTargets(
+          prisma,
+          actor.activeCompanyId,
+          updated,
+          readSeverityTargets(dto.severity_targets),
+          actor.userId,
+        );
+      }
+
       if (dto.eligible_org_unit_ids !== undefined) {
         await prisma.requestTypeOrgUnit.deleteMany({
           where: { requestTypeId: updated.id },
@@ -396,12 +559,24 @@ export class RequestsService {
             active: before.active,
             slaHours: before.slaHours,
             formSchema: before.formSchema as Prisma.InputJsonValue,
+            subRequestTypes: before.subRequestTypes as Prisma.InputJsonValue,
+            ...(dto.severity_targets !== undefined
+              ? { severityTargets: severityBefore as Prisma.InputJsonValue }
+              : {}),
           },
           after: {
             name: updated.name,
             active: updated.active,
             slaHours: updated.slaHours,
             formSchema: updated.formSchema as Prisma.InputJsonValue,
+            subRequestTypes: updated.subRequestTypes as Prisma.InputJsonValue,
+            ...(dto.severity_targets !== undefined
+              ? {
+                  severityTargets: readSeverityTargets(
+                    dto.severity_targets,
+                  ) as unknown as Prisma.InputJsonValue,
+                }
+              : {}),
           },
         },
         { prisma },
@@ -415,10 +590,22 @@ export class RequestsService {
         reopening the type to every group. Found on 1 ก.ย. 2569 by saving the
         same type twice.
       */
-      return prisma.requestType.findUniqueOrThrow({
+      const saved = await prisma.requestType.findUniqueOrThrow({
         where: { id: updated.id },
-        include: { eligibleUnits: true },
+        include: {
+          eligibleUnits: true,
+          receiverUser: { select: { id: true, displayName: true } },
+        },
       });
+      // CD-67 — merged over A2's row like the rest, so it must be current.
+      const config = await prisma.slaConfig.findFirst({
+        where: { companyId: actor.activeCompanyId, requestTypeCode: code },
+        select: { severityTargets: true },
+      });
+      return {
+        ...saved,
+        severityTargets: readSeverityTargets(config?.severityTargets),
+      };
     });
   }
 
@@ -444,13 +631,21 @@ export class RequestsService {
       ]);
     }
 
-    const [requests, matrices] = await Promise.all([
+    const [requests, matrices, parentTypes] = await Promise.all([
       this.requests.countWhere({ requestTypeId: before.id }),
       this.approvals.countMatricesFor(`request:${code}`),
+      this.types.findMany({
+        where: { subRequestTypes: { array_contains: [{ code }] } },
+        select: { code: true },
+      }),
     ]);
 
     const blockers = [
       requests && { field: 'requests', reason: `คำขอ ${requests}` },
+      ...parentTypes.map((parent) => ({
+        field: 'sub_request_types',
+        reason: `เป็นคำขอย่อยของ ${parent.code}`,
+      })),
       matrices && {
         field: 'approval_matrix',
         reason: `ตารางอำนาจอนุมัติ ${matrices}`,
@@ -499,31 +694,66 @@ export class RequestsService {
     const ancestorIds = dto.parent_request_id
       ? await this.lineageOf(dto.parent_request_id)
       : [];
+    // Which step of the parent's flow this child belongs to, for that step's checklist.
+    const parentStepCode = dto.parent_request_id
+      ? ((
+          await this.requests.findUnique({
+            where: { id: dto.parent_request_id },
+            select: { currentStepCode: true },
+          })
+        )?.currentStepCode ?? null)
+      : null;
 
-    return this.requests.create({
-      data: {
-        requestTypeId: type.id,
-        typeCode: type.code,
-        companyId: actor.activeCompanyId,
-        requesterId: actor.userId,
-        requesterOrgUnitId: actor.orgUnitId,
-        formData: (dto.form_data ?? {}) as Prisma.InputJsonValue,
-        refType: dto.ref_type ?? null,
-        refId: dto.ref_id ?? null,
-        receiverUserId: dto.receiver_user_id ?? null,
-        // The type's `ทีมผู้รับ` is the starting point; the requester may send
-        // it somewhere else. Copied onto the row rather than read back off the
-        // type, so a later edit to the type cannot re-route this (REQ-01).
-        receiverOrgUnitId: await this.resolveReceiverUnit(
-          dto.receiver_org_unit_id,
-          type.receiverOrgUnitId,
-          actor.activeCompanyId,
-        ),
-        parentRequestId: dto.parent_request_id ?? null,
-        ancestorIds,
-        status: 'draft',
-        createdBy: actor.userId,
-      },
+    const receiverOrgUnitId = await this.resolveReceiverUnit(
+      dto.receiver_org_unit_id,
+      type.receiverOrgUnitId,
+      actor.activeCompanyId,
+    );
+    // A v2 flow owns the whole path, so the request is on its first step from birth.
+    const latest = await this.flows.latestFor(actor.activeCompanyId, type.id);
+    const flowV2 = latest?.schemaVersion === 2 ? latest : null;
+
+    return this.transactions.execute(async (prisma) => {
+      const created = await this.requests.create(
+        {
+          data: {
+            requestTypeId: type.id,
+            typeCode: type.code,
+            companyId: actor.activeCompanyId,
+            requesterId: actor.userId,
+            requesterOrgUnitId: actor.orgUnitId,
+            // CD-80 — computed fields are the system's, never the caller's.
+            formData: applyComputedFields(
+              flowV2 ? firstStep(toFlow(flowV2)).formSchema : type.formSchema,
+              dto.form_data ?? {},
+            ) as Prisma.InputJsonValue,
+            refType: dto.ref_type ?? null,
+            refId: dto.ref_id ?? null,
+            severity: dto.severity ?? null,
+            receiverUserId: receiverFor(type, dto.receiver_user_id),
+            // The type's `ทีมผู้รับ` is the starting point; the requester may send
+            // it somewhere else. Copied onto the row rather than read back off the
+            // type, so a later edit to the type cannot re-route this (REQ-01).
+            receiverOrgUnitId,
+            parentRequestId: dto.parent_request_id ?? null,
+            parentStepCode,
+            ancestorIds,
+            flowVersionId: flowV2?.id ?? null,
+            status: 'draft',
+            createdBy: actor.userId,
+          },
+        },
+        { prisma },
+      );
+      if (!flowV2) return created;
+
+      await this.flows.enterV2(
+        prisma,
+        created,
+        firstStep(toFlow(flowV2)),
+        actor,
+      );
+      return prisma.request.findUniqueOrThrow({ where: { id: created.id } });
     });
   }
 
@@ -607,94 +837,200 @@ export class RequestsService {
     }
   }
 
+  /**
+   * The requester's edit: a draft or returned request as before, and since 14 ธ.ค. 2569
+   * also `submitted` / `in_progress` / `on_hold`, where only answers change, the fields
+   * another module or a ladder reads stay locked, and the team is told.
+   */
   async update(id: string, dto: UpdateRequestDto, actor: Principal) {
-    const found = await this.require(id, actor);
+    const found = await this.requireEditableOwn(id, actor, 'แก้ไข');
+    const live = REQUESTER_LIVE_EDIT.includes(found.status);
+    const schema = found.requestType.formSchema;
 
-    // §7.1: only a draft or a returned request may be edited. Editing one
-    // already in the ladder would change what approvers agreed to.
-    if (!['draft', 'returned'].includes(found.status)) {
-      throw new AppError(
-        'REQ_STATE_INVALID',
-        'แก้ไขได้เฉพาะคำขอที่เป็นร่างหรือถูกตีกลับ',
-        [{ field: 'status', reason: found.status }],
+    if (live) assertAnswersOnly(dto);
+
+    // Answers merge rather than replace: a field masked from this viewer never
+    // reached their screen, and a full replace would delete it.
+    const incoming = dto.form_data
+      ? { ...asRecord(found.formData), ...dto.form_data }
+      : undefined;
+    const formData = incoming
+      ? applyComputedFields(schema, incoming)
+      : undefined;
+    const changes = formData
+      ? formChanges(schema, found.formData, formData)
+      : [];
+    if (live) this.assertUnlocked(changes, await this.lockedFieldsFor(found));
+
+    const updated = await this.transactions.execute(async (prisma) => {
+      const row = await this.requests
+        .update(
+          {
+            where: {
+              id,
+              ...(dto.expected_updated_at
+                ? { updatedAt: new Date(dto.expected_updated_at) }
+                : {}),
+            },
+            data: {
+              ...(formData
+                ? { formData: formData as Prisma.InputJsonValue }
+                : {}),
+              ...(dto.ref_type !== undefined ? { refType: dto.ref_type } : {}),
+              ...(dto.ref_id !== undefined ? { refId: dto.ref_id } : {}),
+              ...(dto.severity !== undefined ? { severity: dto.severity } : {}),
+              ...(dto.receiver_user_id !== undefined
+                ? {
+                    receiverUserId: receiverFor(
+                      found.requestType,
+                      dto.receiver_user_id,
+                    ),
+                  }
+                : {}),
+              ...(dto.receiver_org_unit_id !== undefined
+                ? {
+                    receiverOrgUnitId: await this.resolveReceiverUnit(
+                      dto.receiver_org_unit_id,
+                      found.receiverOrgUnitId,
+                      actor.activeCompanyId,
+                    ),
+                  }
+                : {}),
+              updatedBy: actor.userId,
+            },
+          },
+          { prisma },
+        )
+        .catch((error: unknown) => {
+          throw staleOr(error);
+        });
+
+      const fields = [...changes, ...settingChanges(found, row)];
+      // A draft is autosaved and nobody else is waiting on it yet.
+      if (found.status !== 'draft' && fields.length) {
+        await this.recordEdit(prisma, found, actor, 'requester', { fields });
+      }
+      return row;
+    });
+
+    if (live && changes.length) {
+      await this.announceEdit(
+        found,
+        actor,
+        'requester',
+        changes.map((change) => change.title).join(', '),
       );
     }
+    return updated;
+  }
 
-    if (found.requesterId !== actor.userId) {
-      throw new AppError('FORBIDDEN', 'แก้ไขได้เฉพาะคำขอของตนเอง');
-    }
-
-    return this.requests.update({
-      where: { id },
-      data: {
-        ...(dto.form_data
-          ? { formData: dto.form_data as Prisma.InputJsonValue }
-          : {}),
-        ...(dto.ref_type !== undefined ? { refType: dto.ref_type } : {}),
-        ...(dto.ref_id !== undefined ? { refId: dto.ref_id } : {}),
-        ...(dto.receiver_user_id !== undefined
-          ? { receiverUserId: dto.receiver_user_id }
-          : {}),
-        ...(dto.receiver_org_unit_id !== undefined
-          ? {
-              receiverOrgUnitId: await this.resolveReceiverUnit(
-                dto.receiver_org_unit_id,
-                found.receiverOrgUnitId,
-                actor.activeCompanyId,
+  /**
+   * The form fields that stay as submitted, with why: read by another module
+   * (`x-bind` or its legacy names), tested by a ladder or a flow exit, or computed.
+   */
+  async lockedFieldsFor(
+    found: RequestWithType,
+  ): Promise<Record<string, LockReason>> {
+    const schema = found.requestType.formSchema;
+    const [moduleFields, ladderFields, flowFields] = await Promise.all([
+      this.bindings?.readFields(found.typeCode, schema, found.companyId) ??
+        Promise.resolve([]),
+      this.approvals.conditionFieldsFor(found.companyId, found.typeCode),
+      found.flowVersionId
+        ? this.flows
+            .load(found.flowVersionId)
+            .then((flow) =>
+              flow.transitions.flatMap((exit) =>
+                exit.condition ? [exit.condition.field] : [],
               ),
-            }
-          : {}),
-        updatedBy: actor.userId,
-      },
+            )
+        : Promise.resolve([]),
+    ]);
+    return lockedFieldsOf(schema, moduleFields, [
+      ...ladderFields,
+      ...flowFields,
+    ]);
+  }
+
+  private assertUnlocked(
+    changes: readonly FieldChange[],
+    locked: Readonly<Record<string, LockReason>>,
+  ): void {
+    // `computed` is recomputed from its inputs on every save, so it never blocks.
+    const refused = changes.filter(
+      (change) => locked[change.field] && locked[change.field] !== 'computed',
+    );
+    if (!refused.length) return;
+    throw new AppError(
+      'VALIDATION_FAILED',
+      `แก้ช่องเหล่านี้หลังส่งไม่ได้: ${refused.map((c) => c.title).join(', ')}`,
+      refused.map((change) => ({
+        field: change.field,
+        reason: locked[change.field],
+      })),
+    );
+  }
+
+  /** `request.edited` on the timeline plus its audit row, in the caller's transaction. */
+  async recordEdit(
+    prisma: Prisma.TransactionClient,
+    found: RequestWithType,
+    actor: Principal,
+    side: EditSide,
+    edit: {
+      fields?: readonly FieldChange[];
+      files_added?: readonly string[];
+      files_removed?: readonly string[];
+    },
+  ): Promise<void> {
+    const data = {
+      side,
+      // The banner counts a receiver edit only once the work was reported done.
+      status: found.status,
+      ...edit,
+    } as unknown as Prisma.InputJsonValue; // FieldChange values are JSON read from formData.
+    await this.recordEvent(prisma, {
+      requestId: found.id,
+      type: 'request.edited',
+      actor,
+      data,
     });
+    await this.audit.record(
+      {
+        eventType: 'request.edited',
+        companyId: found.companyId,
+        ...auditActor(actor),
+        resourceType: 'request',
+        resourceId: found.id,
+        after: data,
+      },
+      { prisma },
+    );
+  }
+
+  /** After commit: the other side of a live request hears about an edit. */
+  async announceEdit(
+    found: RequestWithType,
+    actor: Principal,
+    side: EditSide,
+    summary: string,
+  ): Promise<void> {
+    await this.notifications.requestEdited(
+      {
+        id: found.id,
+        companyId: found.companyId,
+        requestNo: found.requestNo,
+        typeName: found.requestType.name,
+      },
+      side === 'requester'
+        ? [found.receiverUserId, found.assigneeUserId]
+        : [found.requesterId],
+      { userId: actor.userId, displayName: actor.displayName || actor.username },
+      summary,
+    );
   }
 
   // --- REQ-03: documents -----------------------------------------------
-
-  /**
-   * Records an attached document. **No bytes are stored** — see
-   * `AddAttachmentDto` and open question G.
-   *
-   * Editable states only, and only the requester: an approver who could add a
-   * document to a case already in the ladder would change what the earlier
-   * approvers agreed to, which is the same reason `update` is fenced.
-   */
-  async addAttachment(id: string, dto: AddAttachmentDto, actor: Principal) {
-    const found = await this.requireEditableOwn(id, actor, 'แนบเอกสาร');
-
-    assertKnownDocCode(found.requestType.requiredDocs, dto.doc_code);
-
-    const created = await this.attachments.create({
-      data: {
-        requestId: found.id,
-        docCode: dto.doc_code ?? null,
-        fileName: dto.file_name,
-        mimeType: dto.mime_type,
-        sizeBytes: dto.size_bytes,
-        // Deliberately not a path: nothing was written anywhere, and a value
-        // that looks like a location would invite a download route that could
-        // only ever 404.
-        storageKey: `pending://${randomUUID()}`,
-        uploadedById: actor.userId,
-      },
-    });
-
-    await this.audit.record({
-      eventType: 'request.attachment.added',
-      companyId: found.companyId,
-      ...auditActor(actor),
-      resourceType: 'request_attachment',
-      resourceId: created.id,
-      after: {
-        requestId: found.id,
-        docCode: dto.doc_code ?? null,
-        fileName: dto.file_name,
-        sizeBytes: dto.size_bytes,
-      },
-    });
-
-    return created;
-  }
 
   /**
    * Soft-deletes one attachment (rule 4: no hard deletes). The row survives so
@@ -702,7 +1038,35 @@ export class RequestsService {
    */
   async removeAttachment(id: string, attachmentId: string, actor: Principal) {
     const found = await this.requireEditableOwn(id, actor, 'ลบเอกสาร');
+    // Once the team holds the request, files they attached are not the requester's to remove.
+    const ownOnly = REQUESTER_LIVE_EDIT.includes(found.status);
+    return this.withdrawAttachment(found, attachmentId, actor, {
+      side: 'requester',
+      ownOnly,
+      announce: ownOnly,
+    });
+  }
 
+  /** The work's files: whoever carries the work removes only what they attached. */
+  async removeWorkAttachment(
+    id: string,
+    attachmentId: string,
+    actor: Principal,
+  ) {
+    const found = await this.requireWorkEditable(id, actor, 'ลบเอกสารผลงาน');
+    return this.withdrawAttachment(found, attachmentId, actor, {
+      side: 'receiver',
+      ownOnly: true,
+      announce: found.status === 'completed',
+    });
+  }
+
+  private async withdrawAttachment(
+    found: RequestWithType,
+    attachmentId: string,
+    actor: Principal,
+    rule: { side: EditSide; ownOnly: boolean; announce: boolean },
+  ) {
     const attachment = await this.attachments.findOfRequest(
       found.id,
       attachmentId,
@@ -711,26 +1075,144 @@ export class RequestsService {
     if (!attachment) {
       throw new AppError('NOT_FOUND', 'ไม่พบเอกสารแนบที่ระบุ');
     }
+    if (rule.ownOnly && attachment.uploadedById !== actor.userId) {
+      throw new AppError('FORBIDDEN', 'ลบได้เฉพาะเอกสารที่ตนเองแนบ');
+    }
 
-    const removed = await this.attachments.update({
-      where: { id: attachment.id },
-      data: { deletedAt: new Date() },
+    const removed = await this.transactions.execute(async (prisma) => {
+      const row = await this.attachments.update(
+        { where: { id: attachment.id }, data: { deletedAt: new Date() } },
+        { prisma },
+      );
+
+      await this.audit.record(
+        {
+          eventType: 'request.attachment.removed',
+          companyId: found.companyId,
+          ...auditActor(actor),
+          resourceType: 'request_attachment',
+          resourceId: attachment.id,
+          before: {
+            requestId: found.id,
+            docCode: attachment.docCode,
+            fileName: attachment.fileName,
+          },
+        },
+        { prisma },
+      );
+      if (found.status !== 'draft') {
+        await this.recordEdit(prisma, found, actor, rule.side, {
+          files_removed: [attachment.fileName],
+        });
+      }
+      return row;
     });
 
-    await this.audit.record({
-      eventType: 'request.attachment.removed',
-      companyId: found.companyId,
-      ...auditActor(actor),
-      resourceType: 'request_attachment',
-      resourceId: attachment.id,
-      before: {
-        requestId: found.id,
-        docCode: attachment.docCode,
-        fileName: attachment.fileName,
-      },
-    });
-
+    if (rule.announce) {
+      await this.announceEdit(
+        found,
+        actor,
+        rule.side,
+        `ลบไฟล์ ${attachment.fileName}`,
+      );
+    }
     return removed;
+  }
+
+  /**
+   * The gate every write to the work's side shares (receiver form, work files):
+   * the caller carries the work (`complete`'s authority) and it is still theirs to change.
+   */
+  async requireWorkEditable(id: string, actor: Principal, action: string) {
+    return this.assertWorkEditable(await this.require(id, actor), actor, action);
+  }
+
+  private assertWorkEditable(
+    found: RequestWithType,
+    actor: Principal,
+    action: string,
+  ): RequestWithType {
+    if (!RECEIVER_LIVE_EDIT.includes(found.status)) {
+      throw new AppError(
+        'REQ_STATE_INVALID',
+        `${action}ได้ระหว่างทำงานและหลังแจ้งเสร็จจนผู้ขอปิดงาน`,
+        [{ field: 'status', reason: found.status }],
+      );
+    }
+    this.assertMayAct(found, actor, 'complete', action);
+    return found;
+  }
+
+  /**
+   * The receiver's form saved without finishing: a draft while working, a correction
+   * once completed. A completed form must stay complete, and the requester is told.
+   */
+  async saveReceiverForm(
+    id: string,
+    dto: ReceiverFormDto,
+    actor: Principal,
+  ) {
+    const found = await this.requireWorkEditable(id, actor, 'บันทึกผลงาน');
+    assertNotFlowV2(found);
+
+    const schema =
+      snapshotOf(found).receiverFormSchema ??
+      found.requestType.receiverFormSchema;
+    const before = asRecord(found.receiverFormData);
+    const merged = { ...before, ...dto.data };
+    const completed = found.status === 'completed';
+    if (completed) assertReceiverFormComplete(schema, merged);
+    const changes = formChanges(schema, before, merged);
+
+    await this.transactions.execute(async (prisma) => {
+      await this.requests
+        .update(
+          {
+            where: {
+              id,
+              ...(dto.expected_updated_at
+                ? { updatedAt: new Date(dto.expected_updated_at) }
+                : {}),
+            },
+            data: {
+              receiverFormData: merged as Prisma.InputJsonValue,
+              updatedBy: actor.userId,
+            },
+          },
+          { prisma },
+        )
+        .catch((error: unknown) => {
+          throw staleOr(error);
+        });
+
+      await this.audit.record(
+        {
+          eventType: 'request.receiver_form.saved',
+          companyId: found.companyId,
+          ...auditActor(actor),
+          resourceType: 'request',
+          resourceId: id,
+          after: { fields: changes.map((change) => change.field) },
+        },
+        { prisma },
+      );
+      // While working it is a draft; once the requester was told it is done, it is an edit.
+      if (completed && changes.length) {
+        await this.recordEdit(prisma, found, actor, 'receiver', {
+          fields: changes,
+        });
+      }
+    });
+
+    if (completed && changes.length) {
+      await this.announceEdit(
+        found,
+        actor,
+        'receiver',
+        changes.map((change) => change.title).join(', '),
+      );
+    }
+    return this.findOne(id, actor);
   }
 
   // --- REQ-10: raised by another system -----------------------------------
@@ -750,20 +1232,48 @@ export class RequestsService {
     dto: CreateIntegrationRequestDto,
     actor: Principal,
     authorization: string,
+    /** The API key that called; its `companyId` null = an unbound key. */
+    key: Pick<ApiKeyContext, 'id' | 'prefix' | 'name' | 'companyId'> | null = null,
   ) {
+    const keyCompanyId = key?.companyId ?? null;
+    // CD-66 fix: a key bound to one company must not raise work in another by
+    // naming it in the body — the header was pinned, the body was not.
+    if (keyCompanyId && dto.company_id !== keyCompanyId) {
+      throw new AppError(
+        'COMPANY_FORBIDDEN',
+        'API key นี้ผูกกับบริษัทอื่น — company_id ต้องเป็นบริษัทของ key',
+        [{ field: 'company_id', reason: dto.company_id }],
+      );
+    }
     const companyId = resolveTargetCompany(actor, dto.company_id);
     const type = await this.requireType(dto.type_code, companyId);
+    const requesterId =
+      dto.requester_user_id ??
+      (await this.systemRequesterFor(key, companyId));
+    // SCOPE-02 — the requester's group at submit, as the screen path snapshots it;
+    // null left the request reachable only by the people named on it.
+    const requesterOrgUnitId = await this.orgUnits.unitOfMember(
+      requesterId,
+      companyId,
+    );
 
     const created = await this.requests.create({
       data: {
         requestTypeId: type.id,
         typeCode: type.code,
         companyId,
-        requesterId: dto.requester_user_id,
-        requesterOrgUnitId: null,
-        formData: (dto.form_data ?? {}) as Prisma.InputJsonValue,
+        requesterId,
+        requesterOrgUnitId,
+        formData: applyComputedFields(
+          type.formSchema,
+          dto.form_data ?? {},
+        ) as Prisma.InputJsonValue,
         refType: dto.ref_type ?? null,
         refId: dto.ref_id ?? null,
+        severity: dto.severity ?? null,
+        receiverUserId: type.receiverUserId,
+        // the type's receiving team, as the screen path copies it — what lets the submit pick a team member
+        receiverOrgUnitId: type.receiverOrgUnitId,
         status: 'draft',
         source: 'SYSTEM',
         createdBy: null,
@@ -783,10 +1293,274 @@ export class RequestsService {
       created.id,
       { ...actor, activeCompanyId: companyId },
       authorization,
+      { forRequester: true },
     );
   }
 
+  /**
+   * The key's own "system (<key name>)" account, made on first use: the requester
+   * when an integration names nobody. SUSPENDED and a non-Keycloak `keycloakId`,
+   * so it can never log in, be picked, or be named in `X-Acting-User`.
+   */
+  private async systemRequesterFor(
+    key: Pick<ApiKeyContext, 'id' | 'prefix' | 'name'> | null,
+    companyId: string,
+  ): Promise<string> {
+    if (!key) {
+      throw new AppError(
+        'VALIDATION_FAILED',
+        'ต้องระบุ requester_user_id เมื่อไม่ได้เรียกด้วย API key',
+        [{ field: 'requester_user_id', reason: 'required' }],
+      );
+    }
+    const displayName = `system (${key.name})`;
+    return this.transactions.execute(async (prisma) => {
+      const user = await prisma.user.upsert({
+        where: { keycloakId: `apikey:${key.id}` },
+        update: { displayName },
+        create: {
+          keycloakId: `apikey:${key.id}`,
+          username: `system-${key.prefix}`,
+          displayName,
+          status: 'SUSPENDED',
+          suspendedAt: new Date(),
+          suspendReason: 'บัญชีระบบของ API key — ใช้เป็นผู้ยื่นคำขอจากระบบภายนอก',
+        },
+        select: { id: true },
+      });
+      await prisma.userCompany.upsert({
+        where: { userId_companyId: { userId: user.id, companyId } },
+        update: {},
+        create: { userId: user.id, companyId },
+      });
+      return user.id;
+    });
+  }
+
+  /**
+   * CD-66 — a customer's request through a company's intake channel. The
+   * requester is the channel's designated staff user (user decision 29 ก.ย.
+   * 2569); the customer is the contact on the row, and `ref` points at their
+   * customer record when one matched. Submitted at once, like the
+   * integration path, and the private status token is returned exactly once
+   * — only its hash is kept.
+   */
+  async createFromChannel(
+    input: {
+      companyId: string;
+      channel: 'web_form' | 'line' | 'ai_care';
+      typeCode: string;
+      requesterUserId: string;
+      formData: Record<string, unknown>;
+      severity?: RequestSeverity | null;
+      contact: {
+        name: string;
+        email?: string | null;
+        phone?: string | null;
+        company?: string | null;
+        taxId?: string | null;
+        lineUserId?: string | null;
+      };
+      ref?: { type: string; id: string } | null;
+      /** CD-282 — when the matter reached us (see `submit`). */
+      receivedAt?: Date;
+    },
+    actor: Principal,
+    authorization: string,
+  ): Promise<{ detail: RequestDetail; statusToken: string }> {
+    const type = await this.requireType(input.typeCode, input.companyId);
+    const statusToken = randomBytes(24).toString('base64url');
+    const requesterOrgUnitId = await this.orgUnits.unitOfMember(
+      input.requesterUserId,
+      input.companyId,
+    );
+
+    const created = await this.requests.create({
+      data: {
+        requestTypeId: type.id,
+        typeCode: type.code,
+        companyId: input.companyId,
+        requesterId: input.requesterUserId,
+        requesterOrgUnitId,
+        formData: applyComputedFields(
+          type.formSchema,
+          input.formData,
+        ) as Prisma.InputJsonValue,
+        refType: input.ref?.type ?? null,
+        refId: input.ref?.id ?? null,
+        severity: input.severity ?? null,
+        receiverUserId: type.receiverUserId,
+        receiverOrgUnitId: type.receiverOrgUnitId,
+        status: 'draft',
+        source: 'SYSTEM',
+        createdBy: null,
+        channel: input.channel,
+        contactName: input.contact.name,
+        contactEmail: input.contact.email ?? null,
+        contactPhone: input.contact.phone ?? null,
+        contactCompany: input.contact.company ?? null,
+        contactTaxId: input.contact.taxId ?? null,
+        contactLineUserId: input.contact.lineUserId ?? null,
+        statusTokenHash: hashStatusToken(statusToken),
+      },
+    });
+
+    const detail = await this.submit(
+      created.id,
+      { ...actor, activeCompanyId: input.companyId },
+      authorization,
+      { forRequester: true, receivedAt: input.receivedAt },
+    );
+    return { detail, statusToken };
+  }
+
+  /**
+   * CD-66 — the request types a channel offers, with their form fields, for
+   * the public form to draw. Inactive or unassigned types drop out silently:
+   * the admin's list may name one that was switched off since.
+   */
+  async channelTypes(companyId: string, codes: readonly string[]) {
+    if (!codes.length) return [];
+    const rows = (await this.types.findMany({
+      where: {
+        code: { in: [...codes] },
+        active: true,
+        companies: { some: { companyId, active: true } },
+      },
+      select: {
+        code: true,
+        name: true,
+        formSchema: true,
+        requiredDocs: true,
+        refRequired: true,
+      },
+    })) as unknown as {
+      code: string;
+      name: string;
+      formSchema: unknown;
+      requiredDocs: unknown;
+      refRequired: boolean;
+    }[];
+    return rows
+      .sort((a, b) => codes.indexOf(a.code) - codes.indexOf(b.code))
+      .map((row) => ({
+        code: row.code,
+        name: row.name,
+        fields: toFormFields(row.formSchema),
+        // a type that needs attachments or a ref cannot be completed by an
+        // outsider on this form — the screen says so rather than failing at submit
+        needs_staff: Boolean(
+          row.refRequired ||
+          (Array.isArray(row.requiredDocs) && row.requiredDocs.length),
+        ),
+      }));
+  }
+
+  /**
+   * CD-66 — what a customer may see of their request by its private token:
+   * the number, the type, where it stands and when it is due. No notes, no
+   * names of staff, nothing else.
+   */
+  async statusByToken(token: string) {
+    const found = (await this.requests.findFirst({
+      where: { statusTokenHash: hashStatusToken(token) },
+      select: {
+        requestNo: true,
+        status: true,
+        submittedAt: true,
+        dueAt: true,
+        completedAt: true,
+        closedAt: true,
+        updatedAt: true,
+        typeSnapshot: true,
+        typeCode: true,
+        company: { select: { name: true } },
+      },
+    })) as {
+      requestNo: string | null;
+      status: string;
+      submittedAt: Date | null;
+      dueAt: Date | null;
+      completedAt: Date | null;
+      closedAt: Date | null;
+      updatedAt: Date;
+      typeSnapshot: { name?: unknown } | null;
+      typeCode: string;
+      company: { name: string };
+    } | null;
+    if (!found) throw new AppError('NOT_FOUND', 'ไม่พบคำขอ');
+    return {
+      request_no: found.requestNo,
+      type_name:
+        typeof found.typeSnapshot?.name === 'string'
+          ? found.typeSnapshot.name
+          : found.typeCode,
+      company_name: found.company.name,
+      status: found.status,
+      submitted_at: found.submittedAt,
+      due_at: found.dueAt,
+      completed_at: found.completedAt,
+      closed_at: found.closedAt,
+      updated_at: found.updatedAt,
+    };
+  }
+
   // --- the ticket: receive, assign, complete, close -----------------------
+
+  /**
+   * No receiver named and none fixed by the type, but a receiving team: hand it
+   * to the team member holding the least open work, or to the team's manager
+   * when it has no members (17 Nov 2026, user decision).
+   * Written before the submit's own checks, so a submit that fails later keeps
+   * the receiver on the draft — the next submit sees the same person.
+   */
+  private async withTeamReceiver(
+    request: RequestWithType,
+    actor: Principal,
+  ): Promise<RequestWithType> {
+    if (
+      request.receiverUserId ||
+      request.requestType.receiverUserId ||
+      !request.receiverOrgUnitId
+    ) {
+      return request;
+    }
+    const members = await this.requests.teamMemberIds(
+      request.companyId,
+      request.receiverOrgUnitId,
+    );
+    const loads = await this.requests.openLoad(request.companyId, members);
+    const least = pickReceiver(
+      members.map((userId) => ({ userId, open: loads.get(userId) ?? 0 })),
+    );
+    const manager = least
+      ? null
+      : await this.requests.activeManagerOf(
+          request.companyId,
+          request.receiverOrgUnitId,
+        );
+    const chosen = least ?? (manager ? { userId: manager, open: null } : null);
+    if (!chosen) return request;
+
+    await this.transactions.execute(async (prisma) => {
+      await prisma.request.update({
+        where: { id: request.id },
+        data: { receiverUserId: chosen.userId, updatedBy: actor.userId },
+      });
+      await this.recordEvent(prisma, {
+        requestId: request.id,
+        type: 'request.receiver_auto_assigned',
+        actor,
+        data: {
+          receiver_user_id: chosen.userId,
+          org_unit_id: request.receiverOrgUnitId,
+          open_requests: chosen.open,
+          reason: least ? 'least_open' : 'team_manager',
+        },
+      });
+    });
+    return { ...request, receiverUserId: chosen.userId };
+  }
 
   /**
    * A submit needs somebody to hand the ticket to.
@@ -816,6 +1590,97 @@ export class RequestsService {
         { field: 'receiver_user_id', reason: request.receiverUserId },
       ]);
     }
+
+    // A draft saved before the admin fixed the receiver must not slip past it.
+    receiverFor(request.requestType, request.receiverUserId);
+  }
+
+  /** The parent's type checklist plus, on a flow, its current step's. */
+  private async checklistOf(
+    parent: RequestWithType,
+  ): Promise<SubRequestTypeRule[]> {
+    const typeLevel = subRequestTypesOf(parent);
+    if (!parent.flowVersionId || !parent.currentStepCode) return typeLevel;
+
+    const flow = await this.flows.load(parent.flowVersionId);
+    return [
+      ...typeLevel,
+      ...stepOf(flow, parent.currentStepCode).subRequestTypes,
+    ];
+  }
+
+  /** A2 — checks a sub-request checklist against the types that exist. */
+  private async assertSubRequestTypes(
+    ownCode: string,
+    items: readonly SubRequestTypeRule[] | undefined,
+  ): Promise<void> {
+    if (!items?.length) return;
+
+    const known = await this.types.findMany({
+      where: { code: { in: items.map((item) => item.code) } },
+      select: { code: true },
+    });
+
+    assertUsableSubRequestTypes(
+      ownCode,
+      items,
+      known.map((type) => type.code),
+    );
+  }
+
+  /** The type's checklist with each name attached, as the snapshot keeps it. */
+  private async namedSubRequestTypes(
+    checklist: unknown,
+  ): Promise<{ code: string; name: string; required: boolean }[]> {
+    const items = asSubRequestTypes(checklist);
+    if (!items.length) return [];
+
+    const types = await this.types.findMany({
+      where: { code: { in: items.map((item) => item.code) } },
+      select: { code: true, name: true },
+    });
+
+    return items.map((item) => ({
+      code: item.code,
+      name: types.find((type) => type.code === item.code)?.name ?? item.code,
+      required: item.required,
+    }));
+  }
+
+  /** Blocks `complete` while a required sub request from the checklist is missing. */
+  private async assertRequiredSubRequests(
+    request: RequestWithType,
+  ): Promise<void> {
+    const items = subRequestTypesOf(request);
+    if (!items.some((item) => item.required)) return;
+
+    const children = await this.requests.findChildTypes(request.id);
+    const missing = missingRequiredSubRequests(items, children);
+
+    if (missing.length) {
+      throw new AppError(
+        'REQ_SUB_REQUEST_MISSING',
+        'ยังไม่ได้สร้างคำขอย่อยที่บังคับ — ต้องสร้างให้ครบก่อน',
+        missing.map((code) => ({ field: 'sub_request_types', reason: code })),
+      );
+    }
+  }
+
+  /** A2 — the fixed receiver must be a member of the company being administered. */
+  private async assertTypeReceiver(
+    userId: string,
+    actor: Principal,
+  ): Promise<void> {
+    const receiver = await this.requests.findReceiver(
+      userId,
+      actor.activeCompanyId,
+    );
+
+    if (!receiver) {
+      throw new AppError('VALIDATION_FAILED', 'ไม่พบผู้รับเรื่องที่ระบุ', [
+        { field: 'receiver_user_id', reason: userId },
+      ]);
+    }
   }
 
   /**
@@ -837,8 +1702,18 @@ export class RequestsService {
         'รับเรื่องได้เฉพาะผู้ที่ถูกระบุเป็นผู้รับเรื่อง',
       );
     }
+    await this.runGuards('receive', before);
+
+    const flowV2 = await this.flowV2Of(before);
+    if (flowV2) return this.receiveV2(before, flowV2, actor);
 
     assertTransition(before.status, 'in_progress');
+
+    // A re-receive after a return resumes the step the work was on.
+    const flow =
+      before.flowVersionId && !before.currentStepCode
+        ? await this.flows.load(before.flowVersionId)
+        : null;
 
     return this.transactions.execute(async (prisma) => {
       const now = new Date();
@@ -863,6 +1738,12 @@ export class RequestsService {
 
       // The clock was paused through `submitted`; accepting is what starts it.
       await this.sla.resume(prisma, id, now);
+      // CD-67 — accepting is the receiving side's first response.
+      await this.sla.markResponded(id, now, prisma);
+
+      if (flow) {
+        await this.flows.enter(prisma, before, firstStep(flow), actor);
+      }
 
       await this.audit.record(
         {
@@ -912,11 +1793,22 @@ export class RequestsService {
       ]);
     }
 
+    if (before.flowVersion?.schemaVersion === 2) {
+      return this.handOnV2(before, dto, actor);
+    }
+
     return this.transactions.execute(async (prisma) => {
       const updated = await prisma.request.update({
         where: { id },
         data: { assigneeUserId: dto.assignee_user_id, updatedBy: actor.userId },
       });
+
+      // SLA counts from the first assignment; no-op when already running.
+      if (before.status === 'submitted' || before.status === 'in_progress') {
+        await this.sla.resume(prisma, id);
+      }
+      // CD-67 — handing it to someone counts as the receiving side responding.
+      await this.sla.markResponded(id, new Date(), prisma);
 
       await this.recordEvent(prisma, {
         requestId: id,
@@ -948,6 +1840,42 @@ export class RequestsService {
   }
 
   /**
+   * A `completed` request with no `request.accepted` on record. With no matrix
+   * nobody was ever going to check it (imported rows, 14 Dec 2026): accept it
+   * now. With one, the check never opened, so closing would skip it.
+   */
+  private async acceptBeforeClose(
+    prisma: Prisma.TransactionClient,
+    before: RequestWithType,
+    actor: Principal,
+    hasMatrix: boolean,
+  ): Promise<void> {
+    const accepted = await prisma.requestEvent.findFirst({
+      where: { requestId: before.id, type: 'request.accepted' },
+      select: { id: true },
+    });
+    if (accepted) return;
+
+    if (hasMatrix) {
+      throw new AppError(
+        'REQ_STATE_INVALID',
+        'ประเภทนี้ต้องตรวจผลงานตามตารางอนุมัติ แต่ยังไม่มีเคสตรวจของคำขอนี้ จึงปิดไม่ได้ — แจ้งผู้ดูแลระบบ',
+        [{ field: 'status', reason: 'approval_case_missing' }],
+      );
+    }
+
+    await this.recordEvent(prisma, {
+      requestId: before.id,
+      type: 'request.accepted',
+      actor,
+      fromStatus: 'completed',
+      toStatus: 'completed',
+      data: { reason: 'no_approval_matrix', accepted_at: 'close' },
+    });
+    await this.sla.stop(prisma, before.id, 'met');
+  }
+
+  /**
    * The requester accepts the result — `approved → closed`.
    *
    * Only the person who asked can close: `completed` is the doing team saying
@@ -960,6 +1888,7 @@ export class RequestsService {
     if (before.requesterId !== actor.userId) {
       throw new AppError('FORBIDDEN', 'ปิดคำขอได้เฉพาะผู้ยื่นคำขอ');
     }
+    assertNotFlowV2(before);
 
     assertTransition(before.status, 'closed');
 
@@ -975,7 +1904,20 @@ export class RequestsService {
     */
     await this.assertNoOpenChildren(id);
 
+    // hasPublishedMatrix reads this service's own matrix table; the token is never forwarded.
+    const hasMatrix =
+      before.status === 'completed' &&
+      (await this.approvals.hasPublishedMatrix(
+        AFTER_WORK.subjectOf(before.typeCode),
+        before.companyId,
+        '',
+      ));
+
     return this.transactions.execute(async (prisma) => {
+      if (before.status === 'completed') {
+        await this.acceptBeforeClose(prisma, before, actor, hasMatrix);
+      }
+
       const updated = await prisma.request.update({
         where: { id },
         data: {
@@ -1041,10 +1983,18 @@ export class RequestsService {
     // The work is finished by whoever did it. An approver signs it off later;
     // a bystander does neither.
     this.assertMayAct(before, actor, 'complete', 'แจ้งงานเสร็จ');
+    assertNotFlowV2(before);
+    await this.runGuards('complete', before);
 
     assertTransition(before.status, 'completed');
 
     await this.assertNoOpenChildren(id);
+    await this.assertRequiredSubRequests(before);
+
+    const flow = before.flowVersionId
+      ? await this.flows.load(before.flowVersionId)
+      : null;
+    if (flow) await this.assertCurrentStepFinishes(before, flow);
 
     /*
       H2.2 ข้อ 3 — the receiver's own form, checked here rather than at submit.
@@ -1083,10 +2033,19 @@ export class RequestsService {
         toStatus: 'completed',
       });
 
-      // `met` rather than a bare stop: `stop` decides between `met` and
-      // `breached` by comparing now against the deadline, which is what lets
-      // REQ-09 tell a success from a failure afterwards.
-      await this.sla.stop(prisma, id, 'met');
+      if (flow && before.currentStepCode) {
+        await this.flows.leave(
+          prisma,
+          id,
+          before.currentStepCode,
+          'completed',
+          actor,
+        );
+      }
+
+      // Paused, not stopped: a send-back after the check resumes it, and
+      // acceptance stops it with met/breached judged from the time used.
+      await this.sla.pause(prisma, id);
 
       await this.audit.record(
         {
@@ -1153,30 +2112,7 @@ export class RequestsService {
     );
 
     if (!hasMatrix) {
-      // Nothing to check at this stage. The pre-work stage simply hands the
-      // ticket on, which is what every type without a `:pre` matrix does —
-      // that is, all of them until somebody publishes one.
-      if (!stage.recordsAcceptance) return completed;
-
-      return this.transactions.execute(async (prisma) => {
-        const updated = await prisma.request.update({
-          where: { id },
-          data: { status: 'approved', updatedBy: actor.userId },
-        });
-
-        await this.recordEvent(prisma, {
-          requestId: id,
-          // No approver was involved — the type has no matrix, so accepting
-          // the delivered result is the system's own step, not a person's.
-          type: 'request.accepted',
-          actor,
-          fromStatus: 'completed',
-          toStatus: 'approved',
-          data: { reason: 'no_approval_matrix' },
-        });
-
-        return updated;
-      });
+      return this.acceptWithoutCheck(before, actor, completed, stage);
     }
 
     const approvalCase = await this.approvals.openCase(
@@ -1194,11 +2130,29 @@ export class RequestsService {
           managers to sign off Marketing's output.
         */
         chart_owner_user_id: stage.chartOwnerOf(before),
-        payload: before.formData as Record<string, unknown>,
+        // Step answers too, so a level condition can read what a step recorded.
+        payload: answersOf(before.formData, before.stepFormData),
       },
       actor,
       authorization,
     );
+
+    // Every level skipped by its condition: the case is on record, the work moves on.
+    if (approvalCase.status !== 'pending') {
+      await this.transactions.execute((prisma) =>
+        prisma.approvalCase.update({
+          where: { id: approvalCase.id },
+          data: { requestId: id },
+        }),
+      );
+      return this.acceptWithoutCheck(
+        before,
+        actor,
+        completed,
+        stage,
+        'all_levels_skipped',
+      );
+    }
 
     return this.transactions.execute(async (prisma) => {
       await prisma.approvalCase.update({
@@ -1210,6 +2164,9 @@ export class RequestsService {
         where: { id },
         data: { status: 'pending_approval', updatedBy: actor.userId },
       });
+
+      // Waiting on a step's exit approval is the approver's time, not the team's.
+      if (stage.name === 'step') await this.sla.pause(prisma, id);
 
       await this.recordEvent(prisma, {
         requestId: id,
@@ -1226,6 +2183,70 @@ export class RequestsService {
 
       return updated;
     });
+  }
+
+  /**
+   * Nothing to check at this stage (no ladder, or every level skipped): the
+   * pre-work and step stages hand on; after the work, the result is accepted.
+   */
+  private async acceptWithoutCheck(
+    before: RequestWithType,
+    actor: Principal,
+    completed: { id: string },
+    stage: ApprovalStage,
+    reason: 'no_approval_matrix' | 'all_levels_skipped' = 'no_approval_matrix',
+  ) {
+    const id = completed.id;
+    // Nothing to check at this stage. The pre-work stage simply hands the
+    // ticket on, which is what every type without a `:pre` matrix does —
+    // that is, all of them until somebody publishes one.
+    if (!stage.recordsAcceptance) return completed;
+
+    // No matrix: nobody approves, so the status stays `completed` for the
+    // requester to close. A skipped ladder has a case on record, so it reads `approved`.
+    const toStatus = reason === 'no_approval_matrix' ? 'completed' : 'approved';
+
+    const accepted = await this.transactions.execute(async (prisma) => {
+      const updated =
+        toStatus === 'approved'
+          ? await prisma.request.update({
+              where: { id },
+              data: { status: 'approved', updatedBy: actor.userId },
+            })
+          : completed;
+
+      await this.recordEvent(prisma, {
+        requestId: id,
+        // No approver was involved — the type has no matrix, so accepting
+        // the delivered result is the system's own step, not a person's.
+        // `close` from `completed` requires this event.
+        type: 'request.accepted',
+        actor,
+        fromStatus: 'completed',
+        toStatus,
+        data: { reason },
+      });
+
+      await this.sla.stop(prisma, id, 'met');
+
+      return updated;
+    });
+
+    // §11.8 — after the commit. Same event an approver's final sign-off
+    // emits, so a consumer waiting on the outcome need not know that this
+    // type has no matrix.
+    await this.domainEvents.emit({
+      name: DOMAIN_EVENTS.requestApproved,
+      payload: {
+        company_id: before.companyId,
+        request_id: id,
+        request_no: before.requestNo,
+        type_code: before.typeCode,
+        requester_id: before.requesterId,
+      },
+    });
+
+    return accepted;
   }
 
   /**
@@ -1255,20 +2276,29 @@ export class RequestsService {
   }
 
   /**
-   * The gate both attachment routes share: the request exists, is visible to
-   * this caller, is still editable, and is theirs.
+   * The gate every requester write shares (form and files): the request exists, is
+   * visible to this caller, is theirs, and is a draft, returned, or live but not yet
+   * judged (`REQUESTER_LIVE_EDIT`).
    */
-  private async requireEditableOwn(
-    id: string,
+  async requireEditableOwn(id: string, actor: Principal, action: string) {
+    return this.assertEditableOwn(await this.require(id, actor), actor, action);
+  }
+
+  private async assertEditableOwn(
+    found: RequestWithType,
     actor: Principal,
     action: string,
-  ) {
-    const found = await this.require(id, actor);
+  ): Promise<RequestWithType> {
+    const flowV2 = await this.flowV2Of(found);
+    if (flowV2)
+      return this.requireRequesterStepHolder(found, flowV2, actor, action);
 
-    if (!['draft', 'returned'].includes(found.status)) {
+    if (
+      !['draft', 'returned', ...REQUESTER_LIVE_EDIT].includes(found.status)
+    ) {
       throw new AppError(
         'REQ_STATE_INVALID',
-        `${action}ได้เฉพาะคำขอที่เป็นร่างหรือถูกตีกลับ`,
+        `${action}ไม่ได้ระหว่างรออนุมัติหรือหลังงานเสร็จ`,
         [{ field: 'status', reason: found.status }],
       );
     }
@@ -1278,6 +2308,42 @@ export class RequestsService {
     }
 
     return found;
+  }
+
+  /** v2: files belong to whichever requester step is current, held by its holder. */
+  private requireRequesterStepHolder(
+    found: RequestWithType,
+    flow: Flow,
+    actor: Principal,
+    action: string,
+  ): RequestWithType {
+    const step = found.currentStepCode
+      ? stepOf(flow, found.currentStepCode)
+      : null;
+    if (!step || roleOf(scopeOf(step)) !== 'requester') {
+      throw new AppError(
+        'REQ_STATE_INVALID',
+        `${action}ได้เฉพาะขั้นที่ผู้ขอเป็นผู้ดำเนินการ`,
+        [{ field: 'status', reason: found.status }],
+      );
+    }
+    if ((found.stepHolderUserId ?? found.requesterId) !== actor.userId) {
+      throw new AppError('FORBIDDEN', `${action}ได้เฉพาะผู้ถือขั้นนี้`);
+    }
+    return found;
+  }
+
+  /** Document codes a file may be filed under: the type's, plus a v2 step's own. */
+  async attachableDocs(found: RequestWithType): Promise<unknown[]> {
+    const typeDocs = Array.isArray(found.requestType.requiredDocs)
+      ? found.requestType.requiredDocs
+      : [];
+    const flowV2 = await this.flowV2Of(found);
+    if (!flowV2 || !found.currentStepCode) return typeDocs;
+    return [
+      ...typeDocs,
+      ...(stepOf(flowV2, found.currentStepCode).requiredDocs ?? []),
+    ];
   }
 
   /**
@@ -1296,10 +2362,45 @@ export class RequestsService {
   // another service: `createForIntegration` submits on someone's behalf and
   // passes its own token through, and dropping the parameter would move that
   // decision into every caller.
-  async submit(id: string, actor: Principal, authorization: string) {
-    const before = await this.require(id, actor);
+  async submit(
+    id: string,
+    actor: Principal,
+    authorization: string,
+    /**
+     * `forRequester` — a machine submitting on the named requester's behalf
+     * (the integration and customer-channel paths, which create the draft
+     * themselves just before). Only the owner check is skipped; every rule of
+     * the submit still applies. Before this existed the integration path
+     * failed here every time: a service account is never the requester.
+     */
+    options: {
+      forRequester?: boolean;
+      /**
+       * CD-282 — when the matter actually reached us, if before this submit:
+       * AI CARE takes a customer's report and only later opens the case, and
+       * the service level counts from the report. `submittedAt` and the SLA
+       * clock start then; never in the future, at most 7 days back.
+       */
+      receivedAt?: Date;
+    } = {},
+  ) {
+    let before = await this.require(id, actor);
+    const receivedAt = receivedWithin(options.receivedAt);
 
-    if (before.requesterId !== actor.userId) {
+    // v2: submitting is advancing off the requester's step.
+    const flowV2 = await this.flowV2Of(before);
+    if (flowV2) {
+      return this.advanceV2(
+        before,
+        flowV2,
+        null,
+        actor,
+        options.forRequester === true,
+        receivedAt,
+      );
+    }
+
+    if (!options.forRequester && before.requesterId !== actor.userId) {
       throw new AppError('FORBIDDEN', 'ยื่นได้เฉพาะคำขอของตนเอง');
     }
 
@@ -1317,6 +2418,19 @@ export class RequestsService {
         .filter((attachment) => !attachment.deletedAt)
         .map((attachment) => attachment.docCode ?? ''),
     });
+    await this.optionSources?.assertValid(
+      before.companyId,
+      before.requestType.formSchema,
+      before.formData,
+    );
+
+    // CD-67 — a case type must carry a severity before its clocks start.
+    if (!before.severity) {
+      assertSeverityGiven(
+        await this.sla.isCaseType(before.companyId, before.typeCode),
+        before.severity,
+      );
+    }
 
     /**
      * A ticket has to be handed to somebody.
@@ -1326,22 +2440,30 @@ export class RequestsService {
      * no one's queue is invisible, and invisible is the failure mode this
      * whole system exists to prevent.
      */
+    before = await this.withTeamReceiver(before, actor);
     await this.assertReceivable(before);
 
-    const submitted = await this.transactions.execute(async (prisma) => {
-      // REQ-02: the number is issued **once**, at the first submit. A resubmit
-      // after a return keeps it — re-issuing would give one request two
-      // identities over its life, and a number already quoted in an email would
-      // stop resolving.
-      const requestNo =
-        before.requestNo ??
-        (await this.docNumbers.issue(
-          before.companyId,
-          before.typeCode,
-          prisma,
-        ));
+    // A :pre ladder that cannot resolve must fail here, before the number and clock.
+    await this.approvals.assertRoutable({
+      subjectType: BEFORE_WORK.subjectOf(before.typeCode),
+      requesterId: before.requesterId,
+      chartOwnerId: BEFORE_WORK.chartOwnerOf(before),
+      companyId: before.companyId,
+      authorization,
+    });
 
-      const now = new Date();
+    const requestNo = await this.requestNoFor(before);
+    const typeSnapshot = await this.typeSnapshotFor(before);
+
+    // Running work keeps the flow it was submitted under; a resubmit keeps its pin.
+    // A draft raised before a v2 flow was published stays on the fixed lifecycle.
+    const latest = before.flowVersionId
+      ? null
+      : await this.flows.latestFor(before.companyId, before.requestTypeId);
+    const flow = latest?.schemaVersion === 1 ? latest : null;
+
+    const submitted = await this.transactions.execute(async (prisma) => {
+      const now = receivedAt ?? new Date();
 
       const updated = await prisma.request.update({
         where: { id },
@@ -1349,25 +2471,9 @@ export class RequestsService {
           requestNo,
           status: 'submitted',
           submittedAt: now,
+          ...(flow ? { flowVersionId: flow.id } : {}),
           // §7: running work keeps the rules it started under.
-          typeSnapshot: {
-            code: before.requestType.code,
-            name: before.requestType.name,
-            formSchema: before.requestType.formSchema,
-            // The receiver's form is snapshotted for the same reason as the
-            // requester's: a type edited mid-flight must not change what
-            // finishing this request requires (REQ-01).
-            receiverFormSchema: before.requestType.receiverFormSchema,
-            requiredDocs: before.requestType.requiredDocs,
-            returnReasonCodes: before.requestType.returnReasonCodes,
-            approvalPolicy: before.requestType.approvalPolicy,
-            slaHours: before.requestType.slaHours,
-            // What the type suggested as ทีมผู้รับ at this moment. The request
-            // carries its own `receiverOrgUnitId`; keeping the default beside
-            // it is what makes "did the requester send this somewhere else?"
-            // answerable later, after the type has been edited.
-            receiverOrgUnitId: before.requestType.receiverOrgUnitId,
-          },
+          typeSnapshot,
           updatedBy: actor.userId,
         },
         include: { requestType: true, attachments: true },
@@ -1382,13 +2488,9 @@ export class RequestsService {
         data: { requestNo },
       });
 
-      // SUP-01: a first submit starts the clock; a resubmit resumes the one
-      // paused on return, pushing the deadline out by however long it sat with
-      // the requester. Restarting would hand back the full SLA every bounce,
-      // making a request that was returned three times look punctual.
-      if (before.requestNo) {
-        await this.sla.resume(prisma, id, now);
-      } else {
+      // SUP-01: the clock is created paused and runs from the first assignment;
+      // a resubmit leaves it paused until the work is received again.
+      if (!before.requestNo) {
         await this.sla.start(prisma, updated, now);
       }
 
@@ -1446,6 +2548,50 @@ export class RequestsService {
     return this.requests.findDetail(id) as Promise<RequestDetail>;
   }
 
+  /** REQ-02: issued once, at the first submit; a resubmit keeps its number. */
+  private async requestNoFor(before: RequestWithType): Promise<string> {
+    // Outside the transaction and after every assert — docs/architecture/run-number.md.
+    return (
+      before.requestNo ??
+      (await this.runNumbers.issueUnused(
+        {
+          companyId: before.companyId,
+          docType: 'REQUEST',
+          scopeKey: before.typeCode,
+          master: { 'M:REQUEST_TYPE': before.typeCode },
+          idempotencyKey: `run-number:REQUEST:${before.id}:${before.typeCode}`,
+        },
+        (code) => this.requests.requestNoTaken(code),
+      ))
+    );
+  }
+
+  /** §7: the rules a request keeps once submitted, whatever later edits do to its type. */
+  private async typeSnapshotFor(before: RequestWithType) {
+    const subRequestTypes = await this.namedSubRequestTypes(
+      before.requestType.subRequestTypes,
+    );
+    return {
+      code: before.requestType.code,
+      name: before.requestType.name,
+      formSchema: before.requestType.formSchema,
+      // The receiver's form is snapshotted for the same reason as the
+      // requester's: a type edited mid-flight must not change what
+      // finishing this request requires (REQ-01).
+      receiverFormSchema: before.requestType.receiverFormSchema,
+      requiredDocs: before.requestType.requiredDocs,
+      returnReasonCodes: before.requestType.returnReasonCodes,
+      approvalPolicy: before.requestType.approvalPolicy,
+      slaHours: before.requestType.slaHours,
+      // What the type suggested as ทีมผู้รับ at this moment. The request
+      // carries its own `receiverOrgUnitId`; keeping the default beside
+      // it is what makes "did the requester send this somewhere else?"
+      // answerable later, after the type has been edited.
+      receiverOrgUnitId: before.requestType.receiverOrgUnitId,
+      subRequestTypes,
+    };
+  }
+
   // --- REQ-04/05: return and cancel --------------------------------------
 
   /** REQ-04: bounced back to the requester, with a countable reason. */
@@ -1464,6 +2610,7 @@ export class RequestsService {
       permission holder would have spread the hole to the chatbot.
     */
     this.assertMayAct(before, actor, 'return', 'ตีกลับคำขอ');
+    assertNotFlowV2(before);
 
     assertKnownReturnReason(
       snapshotOf(before).returnReasonCodes ??
@@ -1486,6 +2633,10 @@ export class RequestsService {
         toStatus: 'returned',
         data: { reasonCode: dto.reason_code, note: dto.note ?? null },
       });
+
+      if (before.status === 'pending_approval') {
+        await this.approvals.closeOpenCases(prisma, id, 'voided', actor);
+      }
 
       await prisma.requestReturnReason.create({
         data: {
@@ -1529,6 +2680,7 @@ export class RequestsService {
       call to make.
     */
     this.assertMayAct(before, actor, 'cancel', 'ยกเลิกคำขอ');
+    await this.runGuards('cancel', before);
 
     // The requester, or anyone senior enough to see it — scope already
     // answered that by letting them load it.
@@ -1554,6 +2706,20 @@ export class RequestsService {
         data: { reason: dto.reason },
       });
 
+      if (before.status === 'pending_approval') {
+        await this.approvals.closeOpenCases(prisma, id, 'cancelled', actor);
+      }
+
+      if (before.currentStepCode) {
+        await this.flows.leave(
+          prisma,
+          id,
+          before.currentStepCode,
+          'cancelled',
+          actor,
+        );
+      }
+
       await this.sla.stop(prisma, id, 'cancelled');
 
       await this.audit.record(
@@ -1572,6 +2738,10 @@ export class RequestsService {
       return updated;
     });
 
+    if (before.status === 'pending_approval') {
+      await this.notifications.approvalWithdrawn(id, before.companyId);
+    }
+
     // §11.8 — after the commit, so a subscriber reads the state it was told of.
     await this.domainEvents.emit({
       name: DOMAIN_EVENTS.requestCancelled,
@@ -1585,6 +2755,599 @@ export class RequestsService {
     });
 
     return updatedRequest;
+  }
+
+  // --- Configurable flow: steps inside in_progress ------------------------
+
+  /**
+   * Moves the work to `to_step`: forward along the exit its answers select
+   * (through the step's exit ladder when it has one), or back along a backward exit.
+   */
+  async advance(
+    id: string,
+    dto: AdvanceRequestDto,
+    actor: Principal,
+    authorization: string,
+  ) {
+    const before = await this.require(id, actor);
+
+    const flowV2 = await this.flowV2Of(before);
+    if (flowV2) return this.advanceV2(before, flowV2, dto.to_step, actor);
+
+    this.assertMayAct(before, actor, 'advance', 'ไปขั้นถัดไป');
+
+    if (before.status !== 'in_progress' || !before.flowVersionId) {
+      throw new AppError(
+        'REQ_STEP_INVALID',
+        'คำขอนี้ไม่ได้อยู่ในขั้นตอนที่เดินต่อได้',
+      );
+    }
+
+    const flow = await this.flows.load(before.flowVersionId);
+    const current = stepOf(flow, before.currentStepCode);
+
+    if (backwardOptions(flow, current.code).includes(dto.to_step)) {
+      await this.transactions.execute((prisma) =>
+        this.flows.move(
+          prisma,
+          before,
+          flow,
+          current.code,
+          dto.to_step,
+          'backward',
+          actor,
+        ),
+      );
+      return this.findOne(id, actor);
+    }
+
+    const next = nextForward(
+      flow,
+      current.code,
+      answersOf(before.formData, before.stepFormData),
+    );
+    if (!next || next !== dto.to_step) {
+      throw new AppError(
+        'REQ_STEP_INVALID',
+        isLastStep(flow, current.code)
+          ? 'ขั้นสุดท้าย — ใช้ "ทำเสร็จแล้ว"'
+          : 'ไปขั้นนี้จากขั้นปัจจุบันไม่ได้',
+        [{ field: 'to_step', reason: next ?? '' }],
+      );
+    }
+
+    await this.assertStepLeavable(before, flow);
+
+    const stage = stepExit(current.code);
+    const needsApproval =
+      current.requiresApproval &&
+      (await this.approvals.hasPublishedMatrix(
+        stage.subjectOf(before.typeCode),
+        before.companyId,
+        authorization,
+      ));
+
+    // A ladder whose every level was skipped leaves the request in progress: move on.
+    const routed = needsApproval
+      ? await this.routeForApproval(before, actor, authorization, before, stage)
+      : null;
+    if (routed && 'status' in routed && routed.status === 'pending_approval') {
+      return this.findOne(id, actor);
+    }
+
+    await this.transactions.execute((prisma) =>
+      this.flows.move(
+        prisma,
+        before,
+        flow,
+        current.code,
+        next,
+        'forward',
+        actor,
+      ),
+    );
+
+    return this.findOne(id, actor);
+  }
+
+  /** Saves draft answers to the current step's form; nothing is checked until the step is left. */
+  async saveStepForm(id: string, dto: StepFormDto, actor: Principal) {
+    const before = await this.require(id, actor);
+    this.assertMayAct(before, actor, 'advance', 'บันทึกฟอร์มขั้นนี้');
+
+    const flowV2 = await this.flowV2Of(before);
+    if (flowV2) return this.saveStepFormV2(before, flowV2, dto, actor);
+
+    if (before.status !== 'in_progress' || !before.currentStepCode) {
+      throw new AppError(
+        'REQ_STEP_INVALID',
+        'คำขอนี้ไม่ได้อยู่ในขั้นตอนที่แก้ฟอร์มได้',
+      );
+    }
+
+    const stepFormData = asRecord(before.stepFormData);
+    const merged = {
+      ...stepFormData,
+      [before.currentStepCode]: {
+        ...asRecord(stepFormData[before.currentStepCode]),
+        ...dto.data,
+      },
+    };
+
+    await this.transactions.execute(async (prisma) => {
+      await prisma.request.update({
+        where: { id },
+        data: {
+          stepFormData: merged as Prisma.InputJsonValue,
+          updatedBy: actor.userId,
+        },
+      });
+      await this.audit.record(
+        {
+          eventType: 'request.step_form.saved',
+          companyId: before.companyId,
+          ...auditActor(actor),
+          resourceType: 'request',
+          resourceId: id,
+          after: { step: before.currentStepCode },
+        },
+        { prisma },
+      );
+    });
+
+    return this.findOne(id, actor);
+  }
+
+  /** The current step's exit rules, against its answers and the children raised in it. */
+  private async assertStepLeavable(request: RequestWithType, flow: Flow) {
+    const step = stepOf(flow, request.currentStepCode);
+    const children = await this.requests.findChildTypes(request.id);
+    assertStepExitable(
+      step,
+      asRecord(asRecord(request.stepFormData)[step.code]),
+      children,
+    );
+  }
+
+  /** `complete` on a flow request finishes only from a last step whose exit rules hold. */
+  private async assertCurrentStepFinishes(
+    request: RequestWithType,
+    flow: Flow,
+  ) {
+    if (
+      !request.currentStepCode ||
+      !isLastStep(flow, request.currentStepCode)
+    ) {
+      throw new AppError(
+        'REQ_STEP_INVALID',
+        'ยังไม่ถึงขั้นสุดท้าย — ไปขั้นถัดไปก่อน',
+        [{ field: 'step', reason: request.currentStepCode ?? '' }],
+      );
+    }
+    await this.assertStepLeavable(request, flow);
+  }
+
+  // --- Flow v2: steps own the whole path ----------------------------------
+
+  /** The pinned flow when it is v2; null for v1 and the fixed lifecycle. */
+  private async flowV2Of(request: RequestWithType): Promise<Flow | null> {
+    if (!request.flowVersionId || request.flowVersion?.schemaVersion !== 2) {
+      return null;
+    }
+    return this.flows.load(request.flowVersionId);
+  }
+
+  /**
+   * v2 `advance`, and `submit` (advancing off a requester step). Forward goes
+   * along the exit the answers select once the step's rules hold; the last step
+   * closes the request. Backward exits skip the checks.
+   */
+  private async advanceV2(
+    before: RequestWithType,
+    flow: Flow,
+    toStep: string | null,
+    actor: Principal,
+    /** Submitting a machine-created draft for its requester (see `submit`). */
+    forRequester = false,
+    /** CD-282 — when the matter reached us (see `submit`). */
+    receivedAt?: Date,
+  ): Promise<RequestDetail> {
+    if (!ADVANCEABLE_V2.includes(before.status)) {
+      throw new AppError('REQ_STEP_INVALID', stuckReasonV2(before.status), [
+        { field: 'status', reason: before.status },
+      ]);
+    }
+    if (!(forRequester && before.status === 'draft')) {
+      this.assertMayAct(before, actor, 'advance', 'ไปขั้นถัดไป');
+    }
+
+    const current = stepOf(flow, before.currentStepCode);
+    const backward =
+      toStep !== null && backwardOptions(flow, current.code).includes(toStep);
+    const next = backward
+      ? toStep
+      : nextForward(
+          flow,
+          current.code,
+          answersOf(before.formData, before.stepFormData),
+        );
+
+    // A `submitted` step goes forward only by `receive`; `advance` may only send it back.
+    if (!backward && before.status === 'submitted') {
+      throw new AppError('REQ_STEP_INVALID', stuckReasonV2(before.status), [
+        { field: 'to_step', reason: toStep ?? '' },
+      ]);
+    }
+    if (!backward && toStep !== null && toStep !== (next ?? END_STEP)) {
+      throw new AppError('REQ_STEP_INVALID', 'ไปขั้นนี้จากขั้นปัจจุบันไม่ได้', [
+        { field: 'to_step', reason: next ?? END_STEP },
+      ]);
+    }
+    if (!backward) await this.assertStepDoneV2(before, flow, current);
+    await this.runGuards('advance', before, {
+      from: current.code,
+      to: next ?? END_STEP,
+      backward,
+    });
+
+    const target = next ? stepOf(flow, next) : null;
+    const submitting =
+      target !== null && isSubmitMove(before.status, scopeOf(target));
+    if (submitting && scopeOf(target) === 'submitted') {
+      before = await this.withTeamReceiver(before, actor);
+      await this.assertReceivable(before);
+    }
+    // CD-67 — a case type must carry a severity before its clocks start.
+    if (submitting && !before.severity) {
+      assertSeverityGiven(
+        await this.sla.isCaseType(before.companyId, before.typeCode),
+        before.severity,
+      );
+    }
+    const requestNo = submitting ? await this.requestNoFor(before) : null;
+    const typeSnapshot =
+      submitting && !before.requestNo
+        ? await this.typeSnapshotFor(before)
+        : null;
+
+    const opened = await this.transactions.execute(async (prisma) => {
+      let request: V2Request = before;
+
+      if (requestNo) {
+        request = await this.recordSubmitV2(
+          prisma,
+          before,
+          requestNo,
+          typeSnapshot,
+          actor,
+          receivedAt,
+        );
+      }
+
+      if (!target) {
+        await this.flows.finishV2(prisma, request, current, actor);
+        await this.sla.stop(prisma, before.id, 'met');
+        // The fixed lifecycle's close writes both; a v2 close wrote neither, so
+        // the timeline ended on "จบขั้น" and the audit log never saw it close.
+        await this.recordEvent(prisma, {
+          requestId: before.id,
+          type: 'request.closed',
+          actor,
+          fromStatus: before.status,
+          toStatus: 'closed',
+        });
+        await this.audit.record(
+          {
+            eventType: 'request.closed',
+            companyId: before.companyId,
+            ...auditActor(actor),
+            resourceType: 'request',
+            resourceId: before.id,
+            before: { status: before.status },
+            after: { status: 'closed' },
+          },
+          { prisma },
+        );
+        return null;
+      }
+
+      const approval = await this.flows.moveV2(
+        prisma,
+        request,
+        flow,
+        current.code,
+        target.code,
+        backward ? 'backward' : 'forward',
+        actor,
+      );
+      // D7: a v2 clock runs through every step once work has reached a worker.
+      if (scopeOf(target) === 'in_progress') {
+        await this.sla.resume(prisma, before.id);
+      }
+      return approval;
+    });
+
+    if (requestNo) await this.emitSubmitted(before, requestNo);
+    await this.flows.announceV2(before.id, before);
+    if (opened) await this.approvals.openStepCaseV2(before.id, actor);
+
+    return this.findOne(before.id, actor);
+  }
+
+  /** What leaving `step` requires: its form and documents, or a worker step's checklist. */
+  private async assertStepDoneV2(
+    request: RequestWithType,
+    flow: Flow,
+    step: FlowStep,
+  ): Promise<void> {
+    const role = roleOf(scopeOf(step));
+
+    if (role === 'worker') {
+      await this.assertStepLeavable(request, flow);
+      return;
+    }
+    if (role !== 'requester') return;
+
+    const isFirst = firstStep(flow).code === step.code;
+    assertSubmittable({
+      formSchema: step.formSchema,
+      requiredDocs: step.requiredDocs ?? [],
+      // The first step's answers are the request's own `formData`.
+      formData: isFirst
+        ? (request.formData as Record<string, unknown>)
+        : asRecord(asRecord(request.stepFormData)[step.code]),
+      refRequired: isFirst && request.requestType.refRequired,
+      refId: request.refId,
+      attachmentCodes: request.attachments
+        .filter((attachment) => !attachment.deletedAt)
+        .map((attachment) => attachment.docCode ?? ''),
+    });
+    await this.optionSources?.assertValid(
+      request.companyId,
+      step.formSchema,
+      isFirst ? request.formData : asRecord(request.stepFormData)[step.code],
+    );
+  }
+
+  /** The number, snapshot and clock a submit writes, inside the move's transaction. */
+  private async recordSubmitV2(
+    prisma: Prisma.TransactionClient,
+    before: RequestWithType,
+    requestNo: string,
+    typeSnapshot: Prisma.InputJsonValue | null,
+    actor: Principal,
+    receivedAt?: Date,
+  ): Promise<V2Request> {
+    const now = receivedAt ?? new Date();
+    const updated = await prisma.request.update({
+      where: { id: before.id },
+      data: {
+        requestNo,
+        submittedAt: now,
+        ...(typeSnapshot ? { typeSnapshot } : {}),
+        updatedBy: actor.userId,
+      },
+      include: { requestType: true },
+    });
+
+    await this.recordEvent(prisma, {
+      requestId: before.id,
+      type: 'request.submitted',
+      actor,
+      fromStatus: before.status,
+      data: { requestNo },
+    });
+    // SUP-01: created paused; the first worker step starts it.
+    if (!before.requestNo) await this.sla.start(prisma, updated, now);
+
+    await this.audit.record(
+      {
+        eventType: 'request.submitted',
+        companyId: before.companyId,
+        ...auditActor(actor),
+        resourceType: 'request',
+        resourceId: before.id,
+        before: { status: before.status },
+        after: { requestNo },
+      },
+      { prisma },
+    );
+    return updated;
+  }
+
+  private async emitSubmitted(before: RequestWithType, requestNo: string) {
+    await this.domainEvents.emit({
+      name: before.requestNo
+        ? DOMAIN_EVENTS.requestResubmitted
+        : DOMAIN_EVENTS.requestSubmitted,
+      payload: {
+        company_id: before.companyId,
+        request_id: before.id,
+        request_no: requestNo,
+        type_code: before.typeCode,
+        requester_id: before.requesterId,
+      },
+    });
+  }
+
+  /** v2 `receive`: the receiver takes a `submitted` step and the work moves on. */
+  private async receiveV2(
+    before: RequestWithType,
+    flow: Flow,
+    actor: Principal,
+  ) {
+    if (before.status !== 'submitted') {
+      throw new AppError('REQ_STATE_INVALID', 'คำขอนี้ไม่ได้รอรับเรื่อง', [
+        { field: 'status', reason: before.status },
+      ]);
+    }
+    const current = stepOf(flow, before.currentStepCode);
+    const next = nextForward(
+      flow,
+      current.code,
+      answersOf(before.formData, before.stepFormData),
+    );
+    if (!next) {
+      throw new AppError('REQ_STEP_INVALID', 'ขั้นนี้ไม่มีขั้นถัดไป');
+    }
+
+    const opened = await this.transactions.execute(async (prisma) => {
+      // Whoever accepts is doing the work until they hand it on.
+      const request = {
+        ...before,
+        assigneeUserId: before.assigneeUserId ?? actor.userId,
+      };
+      await this.recordEvent(prisma, {
+        requestId: before.id,
+        type: 'RECEIVED',
+        actor,
+        fromStatus: before.status,
+      });
+      const approval = await this.flows.moveV2(
+        prisma,
+        request,
+        flow,
+        current.code,
+        next,
+        'forward',
+        actor,
+      );
+      await this.sla.resume(prisma, before.id);
+      // CD-67 — accepting is the receiving side's first response.
+      await this.sla.markResponded(before.id, new Date(), prisma);
+      await this.audit.record(
+        {
+          eventType: 'request.received',
+          companyId: before.companyId,
+          ...auditActor(actor),
+          resourceType: 'request',
+          resourceId: before.id,
+          before: { status: before.status, step: current.code },
+          after: { step: next, assigneeUserId: request.assigneeUserId },
+        },
+        { prisma },
+      );
+      return approval;
+    });
+
+    await this.flows.announceV2(before.id, before);
+    if (opened) await this.approvals.openStepCaseV2(before.id, actor);
+    return this.require(before.id, actor);
+  }
+
+  /** v2 hand-on: the holder of any step but an approval passes it to someone else. */
+  private async handOnV2(
+    before: RequestWithType,
+    dto: AssignRequestDto,
+    actor: Principal,
+  ) {
+    if (before.status === 'pending_approval') {
+      throw new AppError(
+        'REQ_STEP_INVALID',
+        'ขั้นอนุมัติมอบต่อด้วยการมอบอำนาจอนุมัติ',
+      );
+    }
+    const column = HOLDER_COLUMN[before.status] ?? 'assigneeUserId';
+    const from = before[column];
+
+    return this.transactions.execute(async (prisma) => {
+      const updated = await prisma.request.update({
+        where: { id: before.id },
+        data: { [column]: dto.assignee_user_id, updatedBy: actor.userId },
+      });
+      if (before.status === 'in_progress') {
+        await this.sla.resume(prisma, before.id);
+      }
+      // CD-67 — handing on the receiving side's step counts as responding.
+      if (before.status === 'submitted' || before.status === 'in_progress') {
+        await this.sla.markResponded(before.id, new Date(), prisma);
+      }
+      await this.recordEvent(prisma, {
+        requestId: before.id,
+        type: from ? 'HANDOVER' : 'ASSIGNED',
+        actor,
+        data: {
+          from,
+          to: dto.assignee_user_id,
+          step: before.currentStepCode,
+          note: dto.note ?? null,
+        },
+      });
+      await this.audit.record(
+        {
+          eventType: 'request.assigned',
+          companyId: before.companyId,
+          ...auditActor(actor),
+          resourceType: 'request',
+          resourceId: before.id,
+          before: { [column]: from },
+          after: { [column]: dto.assignee_user_id },
+        },
+        { prisma },
+      );
+      return updated;
+    });
+  }
+
+  /** v2: the first step's answers are `formData`; later steps keep theirs per step. */
+  private async saveStepFormV2(
+    before: RequestWithType,
+    flow: Flow,
+    dto: StepFormDto,
+    actor: Principal,
+  ) {
+    // A `submitted` step has no form; it is advanceable only to be sent back.
+    if (
+      !ADVANCEABLE_V2.includes(before.status) ||
+      before.status === 'submitted' ||
+      !before.currentStepCode
+    ) {
+      throw new AppError(
+        'REQ_STEP_INVALID',
+        'คำขอนี้ไม่ได้อยู่ในขั้นตอนที่แก้ฟอร์มได้',
+      );
+    }
+    const code = before.currentStepCode;
+    const schema = stepOf(flow, code).formSchema;
+    const stepFormData = asRecord(before.stepFormData);
+    // CD-80 — computed fields are the system's, never the caller's.
+    const data: Prisma.RequestUpdateInput =
+      firstStep(flow).code === code
+        ? {
+            formData: applyComputedFields(schema, {
+              ...asRecord(before.formData),
+              ...dto.data,
+            }) as Prisma.InputJsonValue,
+          }
+        : {
+            stepFormData: {
+              ...stepFormData,
+              [code]: applyComputedFields(schema, {
+                ...asRecord(stepFormData[code]),
+                ...dto.data,
+              }),
+            } as Prisma.InputJsonValue,
+          };
+
+    await this.transactions.execute(async (prisma) => {
+      await prisma.request.update({
+        where: { id: before.id },
+        data: { ...data, updatedBy: actor.userId },
+      });
+      await this.audit.record(
+        {
+          eventType: 'request.step_form.saved',
+          companyId: before.companyId,
+          ...auditActor(actor),
+          resourceType: 'request',
+          resourceId: before.id,
+          after: { step: code },
+        },
+        { prisma },
+      );
+    });
+
+    return this.findOne(before.id, actor);
   }
 
   // --- §7.1 amendment: hold and resume ------------------------------------
@@ -1709,11 +3472,26 @@ export class RequestsService {
       this.requests.countWhere(where),
     ]);
 
+    const judged = await Promise.all(rows.map((row) => this.withSlaOverrun(row)));
     return paginated(
-      rows.map((row) => this.withAvailableActions(row, actor, covering)),
+      judged.map((row) => this.withAvailableActions(row, actor, covering)),
       query,
       total,
     );
+  }
+
+  /**
+   * Adds `overrunMs` to a late clock that has stopped, so the badge reads a fixed
+   * figure instead of counting against today. Only `breached` rows cost a lookup.
+   */
+  private async withSlaOverrun<
+    T extends ClockSubject & {
+      slaClock: { state: string; accumulatedMs: number } | null;
+    },
+  >(row: T): Promise<T> {
+    if (!row.slaClock) return row;
+    const overrunMs = await this.sla.overrunMs(row, row.slaClock);
+    return { ...row, slaClock: { ...row.slaClock, overrunMs } };
   }
 
   /**
@@ -1732,6 +3510,121 @@ export class RequestsService {
     actor: Principal,
     covering: readonly string[],
   ): RequestListRow & { available_actions: string[] } {
+    return {
+      ...row,
+      available_actions: this.actionNamesFor(row, actor, covering),
+    };
+  }
+
+  /** The detail screen's read: `findOne` plus the buttons, from the same table as the list. */
+  async detailFor(id: string, actor: Principal) {
+    const found = await this.withSlaOverrun(await this.findOne(id, actor));
+    const covering = await this.approvals.coveringFor(actor);
+
+    return {
+      ...found,
+      available_actions: this.actionNamesFor(found, actor, covering),
+      flow_moves: await this.flowMovesOf(found),
+      edit_rules: await this.editRulesFor(found, actor),
+    };
+  }
+
+  /** What the detail screen's edit button and modal need, from the same rules `update` runs. */
+  private async editRulesFor(found: RequestWithType, actor: Principal) {
+    const canEdit = await this.assertEditableOwn(found, actor, 'แก้ไข').then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof AppError) return false;
+        throw error;
+      },
+    );
+    let receiverCanEdit = true;
+    try {
+      this.assertWorkEditable(found, actor, 'บันทึกผลงาน');
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      receiverCanEdit = false;
+    }
+    return {
+      requester_can_edit: canEdit,
+      receiver_can_edit: receiverCanEdit,
+      locked_fields:
+        canEdit && REQUESTER_LIVE_EDIT.includes(found.status)
+          ? await this.lockedFieldsFor(found)
+          : {},
+    };
+  }
+
+  /**
+   * The other side has seen the edits made so far: clears the "edited after you
+   * received it" banner. Requester edits are acknowledged by the team, and back.
+   */
+  async acknowledgeEdits(id: string, actor: Principal) {
+    const found = await this.require(id, actor);
+    const side: EditSide | null =
+      actor.userId === found.requesterId
+        ? 'requester'
+        : [found.receiverUserId, found.assigneeUserId].includes(actor.userId)
+          ? 'receiver'
+          : null;
+    if (!side) {
+      throw new AppError('FORBIDDEN', 'รับทราบได้เฉพาะผู้ขอหรือผู้รับงาน');
+    }
+
+    await this.transactions.execute(async (prisma) => {
+      await this.recordEvent(prisma, {
+        requestId: found.id,
+        type: 'request.edit_acknowledged',
+        actor,
+        data: { side },
+      });
+      await this.audit.record(
+        {
+          eventType: 'request.edit_acknowledged',
+          companyId: found.companyId,
+          ...auditActor(actor),
+          resourceType: 'request',
+          resourceId: found.id,
+          after: { side },
+        },
+        { prisma },
+      );
+    });
+    return { acknowledged: true, side };
+  }
+
+  /** Where `advance` may go from here, so the screen and the external API can label it. */
+  async flowMovesOf(request: RequestWithType) {
+    if (!request.flowVersionId || !request.currentStepCode) return null;
+
+    const flow = await this.flows.load(request.flowVersionId);
+    const step = stepOf(flow, request.currentStepCode);
+    const scope = flow.schemaVersion === 2 ? scopeOf(step) : null;
+    return {
+      schema_version: flow.schemaVersion ?? 1,
+      // v2: the status this step sits under and who acts on it (null while awaiting approval).
+      scope,
+      holder_user_id: scope ? holderOf(scope, request) : null,
+      current: request.currentStepCode,
+      forward: nextForward(
+        flow,
+        request.currentStepCode,
+        answersOf(request.formData, request.stepFormData),
+      ),
+      backward: backwardOptions(flow, request.currentStepCode),
+      is_last: isLastStep(flow, request.currentStepCode),
+      requires_approval: stepOf(flow, request.currentStepCode).requiresApproval,
+      checklist: await this.namedSubRequestTypes(
+        stepOf(flow, request.currentStepCode).subRequestTypes,
+      ),
+    };
+  }
+
+  private actionNamesFor(
+    row: ActionableRequest & CaseCarrier,
+    actor: Principal,
+    covering: readonly string[],
+  ): string[] {
     const step = currentStepOf(row);
 
     /*
@@ -1750,12 +3643,7 @@ export class RequestsService {
         : step.approverUserId !== null &&
           deciders.includes(step.approverUserId));
 
-    return {
-      ...row,
-      available_actions: availableActions(row, actor, isDecider).map(
-        (spec) => spec.action,
-      ),
-    };
+    return availableActions(row, actor, isDecider).map((spec) => spec.action);
   }
 
   async findOne(id: string, actor: Principal): Promise<RequestDetail> {
@@ -1790,12 +3678,28 @@ export class RequestsService {
    * used to discover that one exists.
    */
   async addComment(id: string, dto: AddCommentDto, actor: Principal) {
-    await this.findOne(id, actor);
+    const found = await this.findOne(id, actor);
+    const { status } = found;
 
-    return this.comments.create({
+    // A finished request takes no more comments (user decision 14 ธ.ค. 2569); `ACTIONS` offers `comment` on live statuses only.
+    if (TERMINAL_STATUSES.includes(status)) {
+      throw new AppError(
+        'REQ_STATE_INVALID',
+        'คำขอนี้จบแล้ว แสดงความเห็นเพิ่มไม่ได้',
+        [{ field: 'status', reason: status }],
+      );
+    }
+
+    const comment = await this.comments.create({
       data: { requestId: id, authorId: actor.userId, body: dto.body },
       include: { author: { select: { displayName: true } } },
     });
+
+    // CD-67 — a reply from anyone but the requester is a response on a case.
+    if ((found as { requesterId: string }).requesterId !== actor.userId) {
+      await this.sla.markResponded(id);
+    }
+    return comment;
   }
 
   // --- H2.2: the request tree ----------------------------------------------
@@ -1930,7 +3834,21 @@ export class RequestsService {
       narrowing.push({ status: query.status as RequestStatus });
     }
 
+    /*
+      "งานค้าง" — the same set `open_total` counts, so the number on the
+      dashboard and the rows under it cannot disagree.
+
+      ANDed like every other filter rather than replacing `status`: asking for
+      both an exact status and open-only is a contradiction the caller can
+      express, and answering it with nothing is the honest result. The screens
+      send one or the other.
+    */
+    if (isOpenOnlyRequested(query.open)) {
+      narrowing.push({ status: { in: [...OPEN_STATUSES] } });
+    }
+
     if (query.type_code) narrowing.push({ typeCode: query.type_code });
+    if (query.severity) narrowing.push({ severity: query.severity });
 
     // REQ-06 / C360 — the 360° page's "คำขอ" tab: everything raised against
     // one entity, still inside the caller's scope.
@@ -2060,10 +3978,8 @@ export class RequestsService {
   }
 
   /**
-   * REQ-07: one append-only entry per status change.
-   *
-   * `seq` is assigned from the current count so the timeline has a stable
-   * order even when two events land in the same millisecond.
+   * REQ-07: one append-only entry per status change, numbered by
+   * {@link nextRequestEventSeq} so the order is stable under concurrency.
    */
   private async recordEvent(
     prisma: Prisma.TransactionClient,
@@ -2076,14 +3992,12 @@ export class RequestsService {
       data?: Prisma.InputJsonValue;
     },
   ) {
-    const seq = await prisma.requestEvent.count({
-      where: { requestId: entry.requestId },
-    });
+    const seq = await nextRequestEventSeq(prisma, entry.requestId);
 
     return prisma.requestEvent.create({
       data: {
         requestId: entry.requestId,
-        seq: seq + 1,
+        seq,
         type: entry.type,
         actorId: entry.actor.isServiceAccount ? null : entry.actor.userId,
         actorLabel: entry.actor.displayName || entry.actor.username,
@@ -2093,6 +4007,23 @@ export class RequestsService {
       },
     });
   }
+}
+
+/**
+ * The checklist a request runs under: its snapshot once submitted (a snapshot
+ * taken before the column existed means none), the live type before that.
+ */
+function subRequestTypesOf(request: RequestWithType): SubRequestTypeRule[] {
+  return asSubRequestTypes(
+    request.typeSnapshot
+      ? snapshotOf(request).subRequestTypes
+      : request.requestType.subRequestTypes,
+  );
+}
+
+function asSubRequestTypes(value: unknown): SubRequestTypeRule[] {
+  // Written only through `SubRequestTypeDto`, so an array has that shape.
+  return Array.isArray(value) ? (value as SubRequestTypeRule[]) : [];
 }
 
 /** The `typeSnapshot` a running request carries, if it has one yet. */
@@ -2120,20 +4051,17 @@ function snapshotOf(request: RequestWithType): Record<string, unknown> {
  * minute of every breach in the ones that have it.
  *
  * The second branch asks the question directly. It is not a replacement for the
- * first: a clock that has stopped keeps `breachedAt` and loses `state:
- * 'running'`, and a request that finished late is still a request that finished
- * late. `SlaClock` is indexed on `[state, dueAt]`, so the added branch is a
- * range scan rather than a table walk.
+ * first: a clock the sweep marked late keeps `breachedAt` while it is parked.
  *
- * Not extended to `paused`: a clock parked on `on_hold` is not accruing time,
- * and calling it late would blame the receiving team for a wait that is
- * somebody else's. That the sweeper never marks such a clock at all is a
- * separate defect, recorded in the gap analysis rather than papered over here.
+ * Open clocks only (`running`, `paused`), as `slaStatusOf` defines `overdue`: a
+ * request that finished late is `late`, counted by the SLA report, not in a
+ * queue of work still owed (Phase 3, 14 Dec 2026). `SlaClock` is indexed on
+ * `[state, dueAt]`, so both branches are range scans.
  */
-function overdueClockWhere(): Prisma.SlaClockWhereInput {
+export function overdueClockWhere(): Prisma.SlaClockWhereInput {
   return {
     OR: [
-      { breachedAt: { not: null } },
+      { state: { in: ['running', 'paused'] }, breachedAt: { not: null } },
       { state: 'running', dueAt: { lt: new Date() } },
     ],
   };
@@ -2151,7 +4079,25 @@ function isOverdueRequested(value: unknown): boolean {
   return value === true || value === 'true';
 }
 
-function currentStepOf(row: RequestListRow) {
+/** Same two representations as `overdue`, for the same two callers. */
+function isOpenOnlyRequested(value: unknown): boolean {
+  return value === true || value === 'true';
+}
+
+/** The slice of a loaded request `currentStepOf` reads — list rows and the detail both carry it. */
+interface CaseCarrier {
+  approvalCases: {
+    currentStep: number;
+    steps: {
+      stepNo: number;
+      status: string;
+      candidateUserIds: string[];
+      approverUserId: string | null;
+    }[];
+  }[];
+}
+
+function currentStepOf(row: CaseCarrier) {
   const activeCase = row.approvalCases[0];
 
   if (!activeCase) return null;
@@ -2160,4 +4106,122 @@ function currentStepOf(row: RequestListRow) {
     activeCase.steps.find((step) => step.stepNo === activeCase.currentStep) ??
     null
   );
+}
+
+/** v2: the exit of a last step, as the admin screen and `to_step` name it. */
+const END_STEP = 'END';
+
+/** Statuses a v2 step holder moves on with `advance`; the rest move by receive or decide. */
+const ADVANCEABLE_V2: readonly RequestStatus[] = [
+  'draft',
+  'submitted',
+  'returned',
+  'in_progress',
+  'approved',
+];
+
+function stuckReasonV2(status: RequestStatus): string {
+  if (status === 'submitted') return 'ขั้นนี้รอผู้รับเรื่องกด "รับเรื่อง"';
+  if (status === 'pending_approval') return 'ขั้นนี้รอผู้อนุมัติตัดสิน';
+  return 'คำขอนี้ไม่ได้อยู่ในขั้นตอนที่เดินต่อได้';
+}
+
+/** The column that names who holds a v2 step under each status. */
+const HOLDER_COLUMN: Partial<
+  Record<
+    RequestStatus,
+    'stepHolderUserId' | 'receiverUserId' | 'assigneeUserId'
+  >
+> = {
+  draft: 'stepHolderUserId',
+  returned: 'stepHolderUserId',
+  approved: 'stepHolderUserId',
+  submitted: 'receiverUserId',
+};
+
+/** The fixed verbs a v2 flow replaces with its own steps. */
+function assertNotFlowV2(request: RequestWithType): void {
+  if (request.flowVersion?.schemaVersion === 2) {
+    throw new AppError(
+      'REQ_STEP_INVALID',
+      'คำขอนี้เดินตามขั้นตอน — ใช้ "ไปขั้นถัดไป"',
+    );
+  }
+}
+
+/** CD-282 — a `receivedAt` worth using: past, and at most 7 days back. */
+export function receivedWithin(
+  at: Date | undefined,
+  now = new Date(),
+): Date | undefined {
+  if (!at || Number.isNaN(at.getTime())) return undefined;
+  if (at.getTime() >= now.getTime()) return undefined;
+  const floor = now.getTime() - 7 * 24 * 3600_000;
+  return at.getTime() < floor ? new Date(floor) : at;
+}
+
+/** CD-66 — the status token is stored only as this hash. */
+export function hashStatusToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+/** After submit only answers change: who receives it is `assign`'s, not an edit. */
+function assertAnswersOnly(dto: UpdateRequestDto): void {
+  const others = (
+    [
+      'severity',
+      'ref_type',
+      'ref_id',
+      'receiver_user_id',
+      'receiver_org_unit_id',
+    ] as const
+  ).filter((key) => dto[key] !== undefined);
+  if (!others.length) return;
+  throw new AppError(
+    'VALIDATION_FAILED',
+    'หลังส่งแล้วแก้ได้เฉพาะคำตอบในฟอร์ม',
+    others.map((field) => ({ field, reason: 'locked_after_submit' })),
+  );
+}
+
+/** The columns besides `formData` that a draft or returned edit may change. */
+function settingChanges(
+  before: RequestWithType,
+  after: {
+    severity: unknown;
+    refType: unknown;
+    refId: unknown;
+    receiverUserId: unknown;
+    receiverOrgUnitId: unknown;
+  },
+): FieldChange[] {
+  const columns = [
+    ['severity', 'severity'],
+    ['ref_type', 'refType'],
+    ['ref_id', 'refId'],
+    ['receiver_user_id', 'receiverUserId'],
+    ['receiver_org_unit_id', 'receiverOrgUnitId'],
+  ] as const;
+  return columns
+    .filter(([, column]) => before[column] !== after[column])
+    .map(([field, column]) => ({
+      field,
+      title: field,
+      before: before[column],
+      after: after[column],
+    }));
+}
+
+/** An update guarded by `updatedAt` that matched no row lost the race. */
+function staleOr(error: unknown): unknown {
+  if (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2025'
+  ) {
+    return new AppError(
+      'REQ_STALE',
+      'มีคนบันทึกคำขอนี้หลังจากที่คุณเปิดดู โหลดใหม่แล้วแก้อีกครั้ง',
+    );
+  }
+  return error;
 }

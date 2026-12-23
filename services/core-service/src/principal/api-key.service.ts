@@ -1,7 +1,8 @@
+import { createParamDecorator, ExecutionContext } from '@nestjs/common';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash } from 'node:crypto';
-import { AppError } from '@request-management/share';
+import { AppError, RequestWithPrincipal } from '@request-management/share';
 import { ApiKeyRepository } from './api-key.repository';
 
 /**
@@ -29,6 +30,43 @@ interface KeycloakTokenResponse {
 }
 
 /**
+ * What a key says about itself, for the guard that acts on it.
+ *
+ * Only the fields that change how the request is handled — the row also holds
+ * bookkeeping (`lastUsedAt`, `revokedBy`) that nothing downstream may branch on.
+ */
+export interface ApiKeyContext {
+  readonly id: string;
+  readonly prefix: string;
+  readonly name: string;
+  /** บริษัทที่ key นี้ผูกไว้ — null = ผู้เรียกต้องส่ง `X-Company-Id` เอง. */
+  readonly companyId: string | null;
+  /** ช่องทางที่ key นี้เป็นตัวแทน — ประทับลง Lead ทุกใบที่เข้ามาด้วย key นี้. */
+  readonly sourceCode: string | null;
+  /** สิทธิ์ทั้งหมดของ key นี้ — ว่าง = ไม่มีสิทธิ์. */
+  readonly scopes: readonly string[];
+  /** วิธีเรียกที่ระบบภายนอกเจ้าของ key ยอมรับ — ไม่มี = key ก่อนมี integrations (ทำได้ทุกแบบ). */
+  readonly integration?: IntegrationPolicy;
+}
+
+/** ส่วนของ `Integration` ที่ตัดสินว่าคำขอนี้เรียกในนามใครได้. */
+export interface IntegrationPolicy {
+  readonly id: string;
+  /** `app` = ในนามบริษัท, `delegated` = ในนามผู้ใช้ */
+  readonly modes: readonly string[];
+  readonly allowActingUser: boolean;
+  readonly keycloakClientIds: readonly string[];
+  /** integration กลางเท่านั้น: บริษัทที่ส่ง `X-Company-Id` มาได้ — ว่าง = ทุกบริษัท */
+  readonly allowedCompanyIds: readonly string[];
+}
+
+/** The exchange's answer: a usable bearer, plus what the key it came from says. */
+export interface ResolvedApiKey {
+  readonly accessToken: string;
+  readonly key: ApiKeyContext;
+}
+
+/**
  * AUTH-06 — turns a long-lived API key into a short-lived Keycloak token.
  *
  * The exchange is the whole design. A static string presented straight to
@@ -44,6 +82,17 @@ interface KeycloakTokenResponse {
  * one credential that does not expire and **can be revoked** — which the
  * alternative on the table, a Keycloak token with a very long lifespan, cannot
  * be without rotating the client secret for every integration at once.
+ *
+ * **14 ก.ย. 2569 — หนึ่ง key ต่อหนึ่งช่องทาง.** ตอนที่ช่องทางรับ Lead ต้องยิงได้
+ * ด้วย "API key อย่างเดียว" กุญแจเลยได้เก็บ `companyId`, `sourceCode` และ
+ * `scopes` ของตัวเอง. สองอันแรกคือ *บริบท* — ข้อเท็จจริงที่เคยให้ผู้เรียกกรอกมา
+ * เอง ซึ่งกรอกผิดแล้วข้อมูลไปผิดบริษัท/ผิดช่องทาง.
+ *
+ * อันที่สาม `scopes` คือสิ่งที่ย่อหน้าบนเคยบอกว่าไม่ทำ — และยังไม่ทำอยู่ดี
+ * ตราบใดที่มันเป็น **intersect**: คำตอบว่า "ทำอะไรได้" ยังมาจาก role ของบัญชี
+ * บริการที่เดียว, `scopes` ตัดออกจากชุดนั้นได้อย่างเดียว เพิ่มไม่ได้เลย. สิทธิ์
+ * สองแหล่งที่ *ขัดกัน* ได้จึงยังไม่มี — มีแต่กุญแจที่ถือได้น้อยกว่าประตูที่เปิดอยู่
+ * ซึ่งคือสิ่งที่ทำให้ key ของเว็บฟอร์มหลุดออกไปแล้วเปิดได้แค่ Lead ไม่ใช่ทั้งระบบ.
  */
 @Injectable()
 export class ApiKeyService {
@@ -68,14 +117,28 @@ export class ApiKeyService {
    * telling an unauthenticated caller that a key *exists* but is revoked is a
    * fact they have not earned, and it is the same 401 either way.
    */
-  async resolve(authorization: string): Promise<string | null> {
+  async resolve(authorization: string): Promise<ResolvedApiKey | null> {
     const presented = bearerValue(authorization);
     if (!presented.startsWith(API_KEY_PREFIX)) return null;
 
     const keyHash = createHash('sha256').update(presented).digest('hex');
-    const key = await this.keys.findByHash(keyHash);
+    const key = (await this.keys.findByHash(keyHash)) as
+      | (ApiKeyContext & {
+          active: boolean;
+          revokedAt: Date | null;
+          expiresAt: Date | null;
+          lastUsedAt: Date | null;
+          integration: (IntegrationPolicy & { active: boolean }) | null;
+        })
+      | null;
 
-    if (!key || !key.active || key.revokedAt) {
+    // ปิดการเชื่อมต่อทั้งระบบ = key ทุกใบของมันใช้ไม่ได้ ตอบเหมือน key ที่ถูกเพิกถอน
+    if (
+      !key ||
+      !key.active ||
+      key.revokedAt ||
+      key.integration?.active === false
+    ) {
       throw new AppError(
         'UNAUTHORIZED',
         'API key ไม่ถูกต้องหรือถูกเพิกถอนแล้ว',
@@ -99,7 +162,26 @@ export class ApiKeyService {
         ),
       );
 
-    return this.integrationToken();
+    return {
+      accessToken: await this.integrationToken(),
+      key: {
+        id: key.id,
+        prefix: key.prefix,
+        name: key.name,
+        companyId: key.companyId,
+        sourceCode: key.sourceCode,
+        scopes: key.scopes ?? [],
+        ...(key.integration && {
+          integration: {
+            id: key.integration.id,
+            modes: key.integration.modes,
+            allowActingUser: key.integration.allowActingUser,
+            keycloakClientIds: key.integration.keycloakClientIds,
+            allowedCompanyIds: key.integration.allowedCompanyIds ?? [],
+          },
+        }),
+      },
+    };
   }
 
   /**
@@ -113,7 +195,11 @@ export class ApiKeyService {
    * today (`libs/share/src/policy/permissions.ts` via the token's roles) and
    * adding another is how two answers to "may they?" start to differ.
    */
-  private async integrationToken(): Promise<string> {
+  /**
+   * token แบบ client_credentials ของ client นี้ พร้อม cache.
+   * public เพราะ `RunNumberClient` ใช้ตัวเดียวกัน — ไม่แลก token สองที่.
+   */
+  async integrationToken(): Promise<string> {
     if (this.minted && this.minted.expiresAt - RENEW_BEFORE_MS > Date.now()) {
       return this.minted.accessToken;
     }
@@ -166,6 +252,45 @@ export class ApiKeyService {
     return this.minted.accessToken;
   }
 }
+
+/**
+ * Where the resolved key lives on the request, beside the principal.
+ *
+ * Carried rather than re-read: the key is looked up once in
+ * `RemotePrincipalGuard`, and a handler that wants to know which channel called
+ * it must not hash the bearer a second time — by then the header has been
+ * rewritten with the exchanged token and the key is gone.
+ */
+const API_KEY_CONTEXT = 'apiKey' as const;
+
+type RequestWithApiKey = RequestWithPrincipal & {
+  [API_KEY_CONTEXT]?: ApiKeyContext;
+};
+
+export function setApiKey(
+  request: RequestWithPrincipal,
+  key: ApiKeyContext,
+): void {
+  (request as RequestWithApiKey)[API_KEY_CONTEXT] = key;
+}
+
+export function getApiKey(
+  request: RequestWithPrincipal,
+): ApiKeyContext | undefined {
+  return (request as RequestWithApiKey)[API_KEY_CONTEXT];
+}
+
+/**
+ * The API key this request came in on, or `undefined` for a person's own token.
+ *
+ * `undefined` is a real answer, not a failure: the same route can be reached by
+ * a service account holding a Keycloak token directly. A handler that needs the
+ * key must say what it does without one.
+ */
+export const CurrentApiKey = createParamDecorator(
+  (_data: unknown, context: ExecutionContext): ApiKeyContext | undefined =>
+    getApiKey(context.switchToHttp().getRequest<RequestWithPrincipal>()),
+);
 
 /** The credential out of an `Authorization` header, with or without `Bearer`. */
 function bearerValue(authorization: string): string {

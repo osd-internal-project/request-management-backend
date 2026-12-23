@@ -1,6 +1,6 @@
 /**
- * Provision the Keycloak realm roles this system expects, and map them to its
- * own roles.
+ * Provision the `request-form` client roles this system expects, and map them
+ * to its own roles. Client roles, not realm roles: the realm is shared.
  *
  *   yarn keycloak:provision
  *
@@ -11,7 +11,7 @@
  *
  * Idempotent — safe to run per environment and re-run after a realm change.
  *
- * Scope note: this touches realm **roles** only. The org tree lives in this
+ * Scope note: this touches client **roles** only. The org tree lives in this
  * database (D-08), so Keycloak groups are deliberately neither read nor
  * written — including the existing `บริษัท OSD` group, whose fate is an open
  * question.
@@ -21,7 +21,7 @@ import { PrismaClient } from '@prisma/client';
 const prisma = new PrismaClient();
 
 /** Matches the §5.2 seed roles in seed.ts, by code. */
-const REALM_ROLES: { name: string; description: string }[] = [
+const CLIENT_ROLES: { name: string; description: string }[] = [
   { name: 'employee', description: 'พนักงาน — ยื่นคำขอและดูของตัวเอง' },
   { name: 'team_lead', description: 'หัวหน้าทีม — อนุมัติชั้นแรก' },
   { name: 'department_manager', description: 'ผู้จัดการฝ่าย' },
@@ -33,25 +33,6 @@ const REALM_ROLES: { name: string; description: string }[] = [
   { name: 'receiver', description: 'ทีมผู้รับคำขอ — ตีกลับและปิดงาน' },
   { name: 'admin', description: 'ผู้ดูแลระบบ' },
   { name: 'auditor', description: 'ผู้ตรวจสอบ — อ่านอย่างเดียว' },
-];
-
-/**
- * AUTH-06 scopes a service account **per client**, and a service account has
- * no company membership to resolve roles against — so its Keycloak roles are
- * its permissions directly. These are named after the permission they grant.
- *
- * Granted to this client's own service account, which is what lets an
- * integration raise a request or an approval case and nothing else.
- */
-const INTEGRATION_ROLES = [
-  {
-    name: 'integration.request.create',
-    description: 'ระบบภายนอกยื่นคำขอ (REQ-10)',
-  },
-  {
-    name: 'integration.approval.create',
-    description: 'ระบบภายนอกเปิดเคสอนุมัติ (APV-07)',
-  },
 ];
 
 interface Env {
@@ -102,16 +83,16 @@ async function adminToken(env: Env): Promise<string> {
   return body.access_token;
 }
 
-async function createRealmRoles(env: Env, token: string): Promise<void> {
+async function clientRolesUrl(
+  env: Env,
+  headers: Record<string, string>,
+): Promise<string> {
   const base = `${env.baseUrl}/admin/realms/${env.realm}`;
-  const headers = {
-    Authorization: `Bearer ${token}`,
-    'Content-Type': 'application/json',
-  };
-
-  const existingResponse = await fetch(`${base}/roles`, { headers });
-
-  if (existingResponse.status === 403) {
+  const response = await fetch(
+    `${base}/clients?clientId=${encodeURIComponent(env.clientId)}`,
+    { headers },
+  );
+  if (response.status === 403) {
     throw new Error(
       'The service account authenticated but the Admin API refused it (403).\n' +
         'Grant it these realm-management roles: view-users, query-users,\n' +
@@ -119,23 +100,46 @@ async function createRealmRoles(env: Env, token: string): Promise<void> {
         'query-clients, view-clients.',
     );
   }
+  if (!response.ok) {
+    throw new Error(`Could not look up client "${env.clientId}" (HTTP ${response.status}).`);
+  }
+  const clients = (await response.json()) as { id: string; clientId: string }[];
+  const client = clients.find((c) => c.clientId === env.clientId);
+  if (!client) throw new Error(`Client "${env.clientId}" not found in realm "${env.realm}".`);
+  return `${base}/clients/${client.id}/roles`;
+}
+
+async function createClientRoles(env: Env, token: string): Promise<void> {
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    'Content-Type': 'application/json',
+  };
+  const rolesUrl = await clientRolesUrl(env, headers);
+
+  const existingResponse = await fetch(rolesUrl, { headers });
+
   if (!existingResponse.ok) {
-    throw new Error(`Could not list realm roles (HTTP ${existingResponse.status}).`);
+    throw new Error(`Could not list client roles (HTTP ${existingResponse.status}).`);
   }
 
   const existing = (await existingResponse.json()) as { name: string }[];
   const have = new Set(existing.map((role) => role.name));
 
-  // The §5.2 system roles and the two §8.1 approval offices, plus the
-  // integration scopes AUTH-06 grants to the service account rather than to
-  // any person.
-  const wanted = [...REALM_ROLES, ...INTEGRATION_ROLES];
+  /*
+    §5.2 system roles และตำแหน่งอนุมัติสอง office ตาม §8.1 — ของคนล้วน.
+
+    ไม่มี realm role ของ integration อีกแล้ว: สิทธิ์ของเครื่องอ่านจาก `ApiKey.scopes`
+    ใน DB (ดู `RemotePrincipalGuard.permissionsOfKey`) ไม่ใช่จากชื่อ realm role
+    การเก็บ permission เป็น role คือสิ่งที่ทำให้กุญแจที่ถือสิทธิ์อยู่แท้ ๆ โดนปฏิเสธ
+    เพราะไม่มีใครไปสร้าง role ชื่อนั้นใน realm ให้.
+  */
+  const wanted = CLIENT_ROLES;
 
   let created = 0;
   for (const role of wanted) {
     if (have.has(role.name)) continue;
 
-    const response = await fetch(`${base}/roles`, {
+    const response = await fetch(rolesUrl, {
       method: 'POST',
       headers,
       body: JSON.stringify(role),
@@ -144,92 +148,19 @@ async function createRealmRoles(env: Env, token: string): Promise<void> {
     // 409 means someone created it between the list and now — still fine.
     if (!response.ok && response.status !== 409) {
       throw new Error(
-        `Could not create realm role "${role.name}" (HTTP ${response.status}).`,
+        `Could not create client role "${role.name}" (HTTP ${response.status}).`,
       );
     }
     created += 1;
   }
 
   console.log(
-    `  realm roles: ${created} created, ${wanted.length - created} already present`,
-  );
-
-  await grantIntegrationRoles(env, token, headers, base);
-}
-
-/**
- * Gives this client's own service account the integration permissions.
- *
- * Without it the integration endpoints answer 403 for the only kind of caller
- * they accept — which looks like a broken deployment rather than a missing
- * grant.
- */
-async function grantIntegrationRoles(
-  env: Env,
-  token: string,
-  headers: Record<string, string>,
-  base: string,
-): Promise<void> {
-  const clientResponse = await fetch(
-    `${base}/clients?clientId=${encodeURIComponent(env.clientId)}`,
-    { headers },
-  );
-  if (!clientResponse.ok) {
-    throw new Error(
-      `Could not look up client "${env.clientId}" (HTTP ${clientResponse.status}).`,
-    );
-  }
-
-  const clients = (await clientResponse.json()) as { id: string }[];
-
-  if (!clients.length) {
-    // An empty list here usually means missing `query-clients`/`view-clients`
-    // rather than a missing client — the Admin API filters rather than 403s,
-    // which is why this says both.
-    throw new Error(
-      `Client "${env.clientId}" not visible to the service account.\n` +
-        'Either KEYCLOAK_CLIENT_ID is wrong, or the service account is missing\n' +
-        'the realm-management roles query-clients and view-clients.',
-    );
-  }
-
-  const saResponse = await fetch(
-    `${base}/clients/${clients[0].id}/service-account-user`,
-    { headers },
-  );
-  if (!saResponse.ok) {
-    console.log('  integration roles: no service account on this client');
-    return;
-  }
-  const serviceAccount = (await saResponse.json()) as { id: string };
-
-  const rolesResponse = await fetch(`${base}/roles`, { headers });
-  const allRoles = (await rolesResponse.json()) as {
-    id: string;
-    name: string;
-  }[];
-  const grant = allRoles.filter((role) =>
-    INTEGRATION_ROLES.some((wanted) => wanted.name === role.name),
-  );
-
-  const response = await fetch(
-    `${base}/users/${serviceAccount.id}/role-mappings/realm`,
-    { method: 'POST', headers, body: JSON.stringify(grant) },
-  );
-
-  if (!response.ok && response.status !== 409) {
-    throw new Error(
-      `Could not grant integration roles to the service account (HTTP ${response.status}).`,
-    );
-  }
-
-  console.log(
-    `  integration roles: granted to service-account-${env.clientId}`,
+    `  client roles: ${created} created, ${wanted.length - created} already present`,
   );
 }
 
 /**
- * Map each realm role to the system role of the same code, per company.
+ * Map each client role to the system role of the same code, per company.
  *
  * Per company because ROLE-04 makes role bindings company-scoped: the same
  * Keycloak role has to resolve separately in each company, or a manager in one
@@ -246,27 +177,27 @@ async function mapRolesToSystemRoles(): Promise<void> {
   let missing: string[] = [];
 
   for (const company of companies) {
-    for (const realmRole of REALM_ROLES) {
+    for (const clientRole of CLIENT_ROLES) {
       const role = await prisma.role.findUnique({
-        where: { companyId_code: { companyId: company.id, code: realmRole.name } },
+        where: { companyId_code: { companyId: company.id, code: clientRole.name } },
       });
 
       if (!role) {
-        missing.push(`${realmRole.name}@${company.code}`);
+        missing.push(`${clientRole.name}@${company.code}`);
         continue;
       }
 
       await prisma.keycloakRoleMapping.upsert({
         where: {
           keycloakRole_roleId_companyId: {
-            keycloakRole: realmRole.name,
+            keycloakRole: clientRole.name,
             roleId: role.id,
             companyId: company.id,
           },
         },
         update: {},
         create: {
-          keycloakRole: realmRole.name,
+          keycloakRole: clientRole.name,
           roleId: role.id,
           companyId: company.id,
           createdBy: 'keycloak:provision',
@@ -292,10 +223,10 @@ async function main(): Promise<void> {
   console.log(`Provisioning realm "${env.realm}"…`);
 
   const token = await adminToken(env);
-  await createRealmRoles(env, token);
+  await createClientRoles(env, token);
   await mapRolesToSystemRoles();
 
-  console.log('Done. A user holding a realm role now resolves to it on login.');
+  console.log('Done. A user holding a client role now resolves to it on login.');
 }
 
 main()

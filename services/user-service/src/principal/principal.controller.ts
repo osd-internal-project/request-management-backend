@@ -1,6 +1,10 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { Permissions, ServiceAccountOnly } from '@request-management/share';
+import {
+  ACTING_SCOPES,
+  AnyPermission,
+  ServiceAccountOnly,
+} from '@request-management/share';
 import type { Principal } from '@request-management/share';
 import { PrincipalService } from './principal.service';
 
@@ -16,9 +20,9 @@ import { PrincipalService } from './principal.service';
  *   - `internal/` — not routed to the outside world, exactly like `resolve`.
  *   - `@ServiceAccountOnly` — a person's token is refused here. Nobody can ask
  *     this on their own behalf, so it can never be used to widen a session.
- *   - `@Permissions('integration.request.create')` — AUTH-06's integration
- *     permission, which is never granted to a human role. The chatbot's client
- *     holds this and nothing else; it must not hold `admin.*`.
+ *   - `@Permissions('integration.request.create')` — read from the calling API
+ *     key's `scopes` (forwarded by core), never from Keycloak roles; another
+ *     project's service account in the shared realm holds no scopes here.
  *
  * Its own controller rather than a route beside `resolve`: `PrincipalModule`
  * already imports `PolicyModule`, so putting it there would close a cycle.
@@ -36,7 +40,8 @@ export class InternalPrincipalController {
    */
   @Get('resolve-by-email')
   @ServiceAccountOnly()
-  @Permissions('integration.request.create')
+  // key ที่ถือ scope ของ route ในนามผู้ใช้สักตัว — ไม่ใช่แค่ request (22 ต.ค. 2569)
+  @AnyPermission(...ACTING_SCOPES)
   @ApiQuery({ name: 'email', required: true })
   @ApiQuery({ name: 'company_id', required: false })
   resolveByEmail(

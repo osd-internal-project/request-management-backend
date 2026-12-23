@@ -3,16 +3,16 @@ import { join } from 'node:path';
 
 const ROOT = join(__dirname, '..');
 const WORKSPACE = join(ROOT, '..');
-const SPEC_TXT = join(ROOT, 'docs', 'source', 'spec.txt');
-const OUR_DOC = join(ROOT, 'docs', 'ctd-foundation-spec.md');
-const CHECKLIST = join(ROOT, 'docs', 'screen-checklist.json');
+const SPEC_TXT = join(ROOT, 'docs', 'spec', 'source', 'spec.txt');
+const OUR_DOC = join(ROOT, 'docs', 'spec', 'ctd-foundation-spec.md');
+const CHECKLIST = join(ROOT, 'docs', 'spec', 'screen-checklist.json');
 const SCHEMA = join(ROOT, 'libs', 'prisma', 'schema.prisma');
 const SEED = join(ROOT, 'libs', 'prisma', 'seed.ts');
 const CATALOG = join(ROOT, 'libs', 'share', 'src', 'errors', 'app-error.ts');
 const SERVICES = join(ROOT, 'services');
 const LIBS = join(ROOT, 'libs');
 const FRONTEND_SRC = join(WORKSPACE, 'request-management-frontend', 'src');
-const REPORT = join(ROOT, 'docs', 'spec-coverage.md');
+const REPORT = join(ROOT, 'docs', 'spec', 'spec-coverage.md');
 
 /**
  * Reports where the source specification and this repository disagree.
@@ -26,7 +26,7 @@ const REPORT = join(ROOT, 'docs', 'spec-coverage.md');
  * So every check that was once done by hand lives here instead. Ask for this
  * output rather than for a description of it — a description is not evidence.
  *
- * Writes `docs/spec-coverage.md` as well, so the state is visible without
+ * Writes `docs/spec/spec-coverage.md` as well, so the state is visible without
  * running anything. Exits non-zero on any gap.
  */
 interface Report {
@@ -381,15 +381,23 @@ function writeReport(reports: readonly Report[], screenRows: readonly string[]):
 }
 
 /**
- * Every top-level path core-service serves, from its own decorators.
+ * Every top-level path a service serves, from its own decorators.
  *
  * A controller's `@Controller('x')` prefix plus each method's route, reduced to
  * the first one or two segments — which is the granularity the frontend routes
  * on. `@Controller()` with no prefix means the route path stands alone.
+ *
+ * The route string is optional: `@Get()` on a prefixed controller serves the
+ * prefix itself, and dropping those hid four whole prefixes from this list.
  */
-function coreServicePaths(): string[] {
-  const files = filesUnder(join(SERVICES, 'core-service', 'src'), (name) =>
-    name.endsWith('.controller.ts'),
+function servicePaths(service: string): string[] {
+  // `.controllers.ts` too: `crm/sales.controllers.ts` holds three of them, and
+  // matching the singular alone dropped every route it declares.
+  const files = filesUnder(
+    join(SERVICES, service, 'src'),
+    (name) =>
+      (name.endsWith('.controller.ts') || name.endsWith('.controllers.ts')) &&
+      !name.endsWith('.spec.ts'),
   );
 
   const paths = new Set<string>();
@@ -404,14 +412,18 @@ function coreServicePaths(): string[] {
       const prefix = /^'([^']*)'/.exec(block)?.[1] ?? '';
 
       for (const route of block.matchAll(
-        /@(?:Get|Post|Put|Patch|Delete)\(\s*'([^']*)'/g,
+        /@(?:Get|Post|Put|Patch|Delete)\(\s*(?:'([^']*)')?/g,
       )) {
-        const full = [prefix, route[1]].filter(Boolean).join('/');
-        const segments = full.split('/').filter((part) => !part.startsWith(':'));
+        const full = [prefix, route[1] ?? ''].filter(Boolean).join('/');
+        const segments = full
+          .split('/')
+          .filter((part) => part && !part.startsWith(':'));
         if (!segments.length) continue;
 
         paths.add(
-          '/' + (segments[0] === 'admin' ? segments.slice(0, 2) : [segments[0]]).join('/'),
+          '/' +
+            // `/system/*` is split across services by domain, like `/admin/*` (P8).
+            (['admin', 'system'].includes(segments[0]) ? segments.slice(0, 2) : [segments[0]]).join('/'),
         );
       }
     }
@@ -422,36 +434,82 @@ function coreServicePaths(): string[] {
 
 /**
  * The BFF sends a path to whichever service owns it, from a list held in the
- * frontend. A path missing from that list is sent to user-service, which
- * answers 404 — a well-formed request to an endpoint that exists, just not
- * there, which is the hardest kind of 404 to read.
+ * frontend. Both directions are wrong in their own way, so both are checked.
  *
- * `/admin/holiday-calendars` was missing for a week for exactly that reason.
- * This compares the two so the next omission is reported here instead.
+ * A path missing from the list is sent to user-service, which answers 404 — a
+ * well-formed request to an endpoint that exists, just not there, which is the
+ * hardest kind of 404 to read. `/admin/holiday-calendars` was missing for a
+ * week for exactly that reason.
+ *
+ * A prefix left in the list after its routes moved is the same failure delayed:
+ * it stops matching nothing and starts shadowing whatever is added under that
+ * name next. `/external` and `/integrations` sat there after external-service
+ * took the outward-facing API, and the one-way check could not see them.
  */
 function checkServiceRouting(): Report {
-  const declared = coreServicePaths();
-
   const table = read(
     join(FRONTEND_SRC, 'lib', 'backend.ts'),
     'frontend backend.ts',
   );
+  const external = servicePaths('external-service');
 
-  const listed = [
-    ...(/CORE_SERVICE_PREFIXES = \[([^\]]*)\]/.exec(table)?.[1] ?? '').matchAll(
-      /'([^']*)'|"([^"]*)"/g,
-    ),
-  ].map((match) => match[1] ?? match[2]);
-
-  const missing = declared.filter(
-    (path) => !listed.some((prefix) => path.startsWith(prefix)),
+  const core = routingGap(
+    'core-service',
+    'CORE_SERVICE_PREFIXES',
+    table,
+    external,
+  );
+  const runNumber = routingGap(
+    'run-number-service',
+    'RUN_NUMBER_SERVICE_PREFIXES',
+    table,
+    external,
   );
 
   return {
-    heading: `เส้นทาง core-service ${declared.length} กลุ่ม — frontend ส่งถูก service`,
-    missing: missing.map((path) => `${path} → ถูกส่งไป user-service`),
-    note: 'CORE_SERVICE_PREFIXES ใน request-management-frontend/src/lib/backend.ts',
+    heading: `เส้นทาง ${core.count + runNumber.count} กลุ่ม — frontend ส่งถูก service`,
+    missing: [...core.missing, ...runNumber.missing],
+    note: '*_SERVICE_PREFIXES ใน request-management-frontend/src/lib/backend.ts',
   };
+}
+
+/**
+ * ส่วนต่างของ service หนึ่งตัวกับ prefix list ที่ frontend ถือไว้ ทั้งสองทาง.
+ * `/health` และ `/internal` ไม่ผ่าน BFF จึงไม่นับ.
+ */
+function routingGap(
+  service: string,
+  constant: string,
+  table: string,
+  external: string[],
+): { count: number; missing: string[] } {
+  const declared = servicePaths(service).filter(
+    (path) => path !== '/health' && !path.startsWith('/internal'),
+  );
+
+  const listed = [
+    // comments go first: the apostrophe in "HR's" opened a bogus string
+    ...(new RegExp(`${constant} = \\[([^\\]]*)\\]`).exec(table)?.[1] ?? '')
+      .replace(/\/\/.*$/gm, '')
+      .matchAll(/'([^']*)'|"([^"]*)"/g),
+  ].map((match) => match[1] ?? match[2]);
+
+  const unlisted = declared
+    .filter((path) => !listed.some((prefix) => path.startsWith(prefix)))
+    .map((path) => `${path} (${service}) → ถูกส่งไป user-service`);
+
+  // external-service is named in the message rather than accepted, because a
+  // prefix that moved there does not belong in this list either — outside
+  // callers reach it directly, never through the BFF.
+  const stale = listed
+    .filter((prefix) => !declared.some((path) => path.startsWith(prefix)))
+    .map((prefix) =>
+      external.some((path) => path.startsWith(prefix))
+        ? `${prefix} → ย้ายไป external-service แล้ว ลบออกจาก ${constant}`
+        : `${prefix} → ไม่มี service ไหนเสิร์ฟแล้ว ลบออกจาก ${constant}`,
+    );
+
+  return { count: declared.length, missing: [...unlisted, ...stale] };
 }
 
 function main(): void {

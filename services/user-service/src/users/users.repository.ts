@@ -84,7 +84,7 @@ export class UsersRepository extends BaseRepository<PrismaService['user']> {
   async upsertFromClaims(
     claims: KeycloakUserClaims,
     option?: TxOption,
-  ): Promise<User> {
+  ): Promise<{ user: User; relinkedFrom: string | null }> {
     const now = new Date();
 
     const profile = {
@@ -102,17 +102,30 @@ export class UsersRepository extends BaseRepository<PrismaService['user']> {
       (await this.findUnique({ where: { username: claims.username } }, option));
 
     if (existing) {
-      return this.update(
+      // A Thai name comes from the HR register; the shared id24 realm only holds the English one.
+      const keepThaiName = /[฀-๿]/.test(existing.displayName);
+
+      const user = await this.update(
         {
           where: { id: existing.id },
           // Re-key onto the current subject id when the realm has changed.
-          data: { ...profile, keycloakId: claims.keycloakId },
+          data: {
+            ...profile,
+            displayName: keepThaiName ? existing.displayName : profile.displayName,
+            // A token without the claim says nothing about the address; keep it
+            // so `X-Acting-User` and the directory still find this person.
+            email: profile.email ?? existing.email,
+            keycloakId: claims.keycloakId,
+          },
         },
         option,
       );
+      const relinkedFrom =
+        existing.keycloakId === claims.keycloakId ? null : existing.keycloakId;
+      return { user, relinkedFrom };
     }
 
-    return this.create(
+    const user = await this.create(
       {
         data: {
           ...profile,
@@ -122,6 +135,7 @@ export class UsersRepository extends BaseRepository<PrismaService['user']> {
       },
       option,
     );
+    return { user, relinkedFrom: null };
   }
 
   /** Members of one org unit, with the supervisor A3 prints beside each name. */
@@ -134,7 +148,7 @@ export class UsersRepository extends BaseRepository<PrismaService['user']> {
     const client = option?.prisma ?? this.prisma;
 
     return client.user.findMany({
-      where: { orgUnitId, status: 'ACTIVE' },
+      where: { status: 'ACTIVE', companies: { some: { orgUnitId } } },
       include: { supervisor: { select: { id: true, displayName: true } } },
       orderBy: { displayName: 'asc' },
     });
@@ -152,7 +166,10 @@ export class UsersRepository extends BaseRepository<PrismaService['user']> {
     if (!orgUnitIds.length) return Promise.resolve([]);
 
     return client.user.findMany({
-      where: { orgUnitId: { in: [...orgUnitIds] }, status: 'ACTIVE' },
+      where: {
+        status: 'ACTIVE',
+        companies: { some: { orgUnitId: { in: [...orgUnitIds] } } },
+      },
       include: { supervisor: { select: { id: true, displayName: true } } },
       orderBy: { displayName: 'asc' },
     });
@@ -215,7 +232,10 @@ export class UsersRepository extends BaseRepository<PrismaService['user']> {
       select: {
         username: true,
         position: true,
-        orgUnit: { select: { name: true } },
+        companies: {
+          where: { companyId },
+          select: { orgUnit: { select: { name: true } } },
+        },
         /*
           Which groups this person heads. Read through the relation rather than
           querying `org_units` separately so the whole page stays one round
@@ -249,7 +269,7 @@ export class UsersRepository extends BaseRepository<PrismaService['user']> {
         row.username,
         {
           position: row.position,
-          orgUnitName: row.orgUnit?.name ?? null,
+          orgUnitName: row.companies[0]?.orgUnit?.name ?? null,
           managedUnitNames: row.managedUnits.map((unit) => unit.name),
           roles: row.roles.map((held) => held.role.name),
         },
@@ -260,7 +280,11 @@ export class UsersRepository extends BaseRepository<PrismaService['user']> {
   findUnassigned(option?: TxOption): Promise<User[]> {
     return this.findMany(
       {
-        where: { orgUnitId: null, status: 'ACTIVE' },
+        // nobody has placed them in any company's chart yet
+        where: {
+          status: 'ACTIVE',
+          companies: { none: { orgUnitId: { not: null } } },
+        },
         orderBy: { firstLoginAt: 'desc' },
       },
       option,
@@ -302,4 +326,82 @@ export class UsersRepository extends BaseRepository<PrismaService['user']> {
   countWhere(where: Prisma.UserWhereInput, option?: TxOption): Promise<number> {
     return this.count({ where }, option);
   }
+
+  /**
+   * One page of the admin Users screen, profile and per-company facts together.
+   *
+   * The same four relation-backed facts `profilesByUsername` reads, but keyed
+   * on the row rather than on a username handed in from the realm — because
+   * this screen now starts from this database instead of from Keycloak.
+   *
+   * No `status` filter. `DirectoryService.searchUsers` pins its results to
+   * `ACTIVE` because it answers "who may I pick", and picking a suspended
+   * colleague is a mistake. An administrator's list answers a different
+   * question, and a suspended account that silently vanishes from it is how
+   * somebody concludes the account was deleted.
+   */
+  async adminDirectory(
+    where: Prisma.UserWhereInput,
+    companyId: string,
+    args: { skip: number; take: number },
+    option?: TxOption,
+  ): Promise<AdminDirectoryRow[]> {
+    const client = option?.prisma ?? this.prisma;
+
+    return client.user.findMany({
+      where,
+      skip: args.skip,
+      take: args.take,
+      orderBy: { displayName: 'asc' },
+      select: {
+        id: true,
+        username: true,
+        displayName: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        status: true,
+        position: true,
+        employeeId: true,
+        extension: true,
+        startWork: true,
+        phone: true,
+        companies: {
+          where: { companyId },
+          select: { orgUnit: { select: { name: true } } },
+        },
+        managedUnits: {
+          where: { active: true, companyId },
+          select: { name: true },
+          orderBy: { name: 'asc' },
+        },
+        roles: {
+          where: { companyId, role: { active: true } },
+          select: { role: { select: { name: true } } },
+          orderBy: { grantedAt: 'asc' },
+        },
+      },
+    });
+  }
 }
+
+/** One row of {@link UsersRepository.adminDirectory}. */
+export type AdminDirectoryRow = Prisma.UserGetPayload<{
+  select: {
+    id: true;
+    username: true;
+    displayName: true;
+    firstName: true;
+    lastName: true;
+    email: true;
+    status: true;
+    position: true;
+    employeeId: true;
+    extension: true;
+    startWork: true;
+    phone: true;
+    companies: { select: { orgUnit: { select: { name: true } } } };
+    managedUnits: { select: { name: true } };
+    roles: { select: { role: { select: { name: true } } } };
+  };
+}>;

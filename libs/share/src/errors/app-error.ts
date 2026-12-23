@@ -21,18 +21,27 @@ export const ErrorCatalog = {
 
   // --- §11.9 business codes ---
   COMPANY_FORBIDDEN: HttpStatus.FORBIDDEN,
+  USER_SUSPENDED: HttpStatus.FORBIDDEN,
   REQ_FIELD_MISSING: HttpStatus.UNPROCESSABLE_ENTITY,
   REQ_DOC_MISSING: HttpStatus.UNPROCESSABLE_ENTITY,
   REQ_STATE_INVALID: HttpStatus.CONFLICT,
+  /** Someone saved the request after the caller loaded it; reload, then edit. */
+  REQ_STALE: HttpStatus.CONFLICT,
   /**
    * A parent request still has children running. 409 rather than 422: the
    * request is valid, the moment is wrong, and it becomes right on its own
    * once the children close.
    */
   REQ_CHILDREN_OPEN: HttpStatus.CONFLICT,
+  /** The step named is not where the request is, or not reachable from it. */
+  REQ_STEP_INVALID: HttpStatus.CONFLICT,
+  /** A required sub request from the type's checklist was never raised. */
+  REQ_SUB_REQUEST_MISSING: HttpStatus.CONFLICT,
   REQ_TYPE_INACTIVE: HttpStatus.UNPROCESSABLE_ENTITY,
   ORG_SUPERVISOR_MISSING: HttpStatus.UNPROCESSABLE_ENTITY,
   APV_NOT_YOUR_TURN: HttpStatus.CONFLICT,
+  /** Nobody decides their own case — not as candidate, delegate or grant holder. */
+  APV_SELF_APPROVAL: HttpStatus.FORBIDDEN,
   APV_VERSION_STALE: HttpStatus.CONFLICT,
   APV_MATRIX_NOT_FOUND: HttpStatus.UNPROCESSABLE_ENTITY,
   APV_NO_SUBDELEGATION: HttpStatus.UNPROCESSABLE_ENTITY,
@@ -73,9 +82,17 @@ export const ErrorCatalog = {
   /** NFR-03: same Idempotency-Key replayed with a different body. */
   IDEMPOTENCY_KEY_REUSED: HttpStatus.CONFLICT,
 
-  /** CM-06/D-30 — the integration layer's answer when Odoo (or a later
+  /** CM-06/D-30 — the integration layer's answer when SAP (or a later
    * external system) refuses or is unreachable; the sync queue retries. */
   UPSTREAM_ERROR: HttpStatus.BAD_GATEWAY,
+  /** CD-275 — an AI task's monthly token quota is used up. */
+  LLM_QUOTA_EXCEEDED: HttpStatus.TOO_MANY_REQUESTS,
+  /** CD-275 — an AI task switched off in the LLM settings. */
+  LLM_TASK_DISABLED: HttpStatus.CONFLICT,
+  /** Object storage (MinIO/S3) is unreachable or refused the call. */
+  STORAGE_UNAVAILABLE: HttpStatus.BAD_GATEWAY,
+  /** REQ-03: the attachment row predates file storage and has no bytes behind it. */
+  ATTACHMENT_NO_FILE: HttpStatus.NOT_FOUND,
   /**
    * The Keycloak Admin API is unreachable or the service account lacks its
    * realm-management roles. A distinct code so the UI can say "not configured"
@@ -107,6 +124,53 @@ export const ErrorCatalog = {
    * never deleted — deleting it would orphan the assignments Pricing reads.
    */
   CRM_SEGMENT_IN_USE: HttpStatus.CONFLICT,
+  /**
+   * A Lead status still in use may be closed off (`active = false`) but never
+   * deleted — Lead rows store the code, and removing it would leave them
+   * pointing at a status the screens cannot name. `details` says how many.
+   */
+  CRM_LEAD_STATUS_IN_USE: HttpStatus.CONFLICT,
+  /**
+   * รูปแบบเลขรันแถวสุดท้ายของชนิดเอกสารนั้นลบไม่ได้ — ถ้าลบ การออกเลขครั้งถัดไป
+   * จะไม่มีรูปแบบให้ใช้ ปิดการใช้งาน (`active = false`) ได้ ลบไม่ได้.
+   */
+  RUN_NUMBER_SETTING_IN_USE: HttpStatus.CONFLICT,
+  /**
+   * CD-76: the action does not fit the quotation's status — editing a version
+   * that was already submitted or sent, sending one not yet approved, etc.
+   * A sent quotation is never edited; the answer is a new version.
+   */
+  CRM_QUOTATION_STATE_INVALID: HttpStatus.CONFLICT,
+  /** CD-76: `validUntil` has passed — send/accept refused; issue a new version. */
+  CRM_QUOTATION_EXPIRED: HttpStatus.CONFLICT,
+  /**
+   * CD-76: margin is below the company minimum and the approval request type
+   * configured in CRM settings is not available to this company, so there is
+   * no route to get the quotation approved. Configuration, not a code fault.
+   */
+  CRM_QUOTATION_APPROVAL_UNAVAILABLE: HttpStatus.UNPROCESSABLE_ENTITY,
+  /**
+   * งานขายอัตโนมัติ — a product asked for has no standard price in effect (or
+   * is not sold): the quotation is not drafted, and the workflow hands it to
+   * the salesperson. `details` names each product.
+   */
+  CRM_QUOTATION_UNPRICED: HttpStatus.UNPROCESSABLE_ENTITY,
+  /** The mailbox is off (MAIL_MODE), or the Lead/deal has no address to send to. */
+  CRM_EMAIL_UNAVAILABLE: HttpStatus.CONFLICT,
+  /** The mailbox refused or could not be reached — recorded as a failed email. */
+  CRM_EMAIL_SEND_FAILED: HttpStatus.BAD_GATEWAY,
+  /**
+   * CD-82: changing the target of a month that has already started needs an
+   * approval request, and CRM settings name no request type for it (or the
+   * type is not open to this company). Configuration, not a code fault.
+   */
+  CRM_TARGET_APPROVAL_UNAVAILABLE: HttpStatus.UNPROCESSABLE_ENTITY,
+  /** CD-82: this target already has an adjustment waiting for approval. */
+  CRM_TARGET_ADJUSTMENT_PENDING: HttpStatus.CONFLICT,
+  /** The company has no LINE Login channel set, so nobody there can link LINE yet. */
+  LINE_NOT_CONFIGURED: HttpStatus.CONFLICT,
+  /** The person exists in the company but has not linked their LINE there. */
+  LINE_NOT_LINKED: HttpStatus.NOT_FOUND,
 } as const;
 
 export type ErrorCode = keyof typeof ErrorCatalog;

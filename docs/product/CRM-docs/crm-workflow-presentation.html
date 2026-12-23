@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>การทำงานของ CRM</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Sarabun:wght@400;500;600&display=swap">
+<style>
+/* Tokens copied from docs/architecture/system-overview/presentation.html so both decks read as one set. */
+:root{
+  --ground:#F3F5F9; --surface:#FFFFFF; --surface-2:#EDF0F6;
+  --ink:#111621; --muted:#5C687D; --line:#DBE1EA; --line-strong:#C2CBD9;
+  --accent:#2F4B8F; --accent-soft:#E6ECF9; --accent-ink:#22376B; --on-accent:#FFFFFF;
+  --ok:#2C7A5B; --ok-soft:#E2F1EA;
+  --warn:#9C6B14; --warn-soft:#F7EEDC;
+  --sans:"IBM Plex Sans Thai","Sarabun",system-ui,sans-serif;
+  --body:"Sarabun","IBM Plex Sans Thai",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --ground:#0E1218; --surface:#161C25; --surface-2:#1D242F;
+    --ink:#E2E7EF; --muted:#8B96A9; --line:#242C38; --line-strong:#333D4D;
+    --accent:#8AA3E8; --accent-soft:#1C2537; --accent-ink:#AEC0F2; --on-accent:#0E1218;
+    --ok:#6FC49B; --ok-soft:#16261F;
+    --warn:#D6A44A; --warn-soft:#2A2214;
+  }
+}
+
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--ground);color:var(--ink);font-family:var(--body);-webkit-font-smoothing:antialiased;
+  display:grid;place-items:center;overflow:hidden}
+::selection{background:var(--accent);color:var(--on-accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+h1,h2,p,ul,ol,dl,dd{margin:0}
+ul,ol{padding:0;list-style:none}
+
+/* The stage is a 16:9 box fitted to the window; every size inside is a multiple of --u (1% of its width). */
+.stage{width:min(100vw,calc(100vh * 16 / 9));aspect-ratio:16/9;container-type:size;position:relative}
+.slide{--u:1cqw;position:absolute;inset:0;padding:calc(var(--u)*5.2) calc(var(--u)*6) calc(var(--u)*6.4);
+  display:none;flex-direction:column;font-size:calc(var(--u)*1.62);line-height:1.6}
+.slide.on{display:flex;animation:enter .42s cubic-bezier(.16,1,.3,1)}
+@keyframes enter{from{opacity:0;clip-path:inset(0 0 0 3%)}to{opacity:1;clip-path:inset(0)}}
+@media (prefers-reduced-motion:reduce){.slide.on{animation:none}}
+
+h1{font-family:var(--sans);font-weight:700;font-size:calc(var(--u)*5.4);line-height:1.18;letter-spacing:-.02em;text-wrap:balance}
+h2{font-family:var(--sans);font-weight:600;font-size:calc(var(--u)*3.1);line-height:1.25;letter-spacing:-.015em;text-wrap:balance;max-width:26em}
+.lede{color:var(--muted);font-size:calc(var(--u)*1.75);max-width:44em;margin-top:calc(var(--u)*1)}
+.body{flex:1;display:flex;flex-direction:column;justify-content:center;gap:calc(var(--u)*2.4);margin-top:calc(var(--u)*2.2);min-height:0}
+.note{color:var(--muted);font-size:calc(var(--u)*1.42);max-width:60em}
+.note b{color:var(--ink);font-weight:600}
+.tag{display:inline-block;font-size:calc(var(--u)*1.2);font-weight:600;padding:.15em .7em;border-radius:99px;background:var(--warn-soft);color:var(--warn);vertical-align:middle}
+.code{font-family:var(--mono);font-size:.86em;color:var(--muted)}
+.num{font-variant-numeric:tabular-nums}
+
+/* ---------- flow diagram ---------- */
+.flow{display:flex;align-items:stretch;gap:calc(var(--u)*1)}
+.node{flex:1 1 0;min-width:0;background:var(--surface);border:1px solid var(--line-strong);border-radius:calc(var(--u)*1);
+  padding:calc(var(--u)*1.5) calc(var(--u)*1.7);display:flex;flex-direction:column;justify-content:center;gap:.25em}
+.node strong{font-family:var(--sans);font-weight:600;font-size:calc(var(--u)*1.85);line-height:1.3}
+.node span{color:var(--muted);font-size:calc(var(--u)*1.35);line-height:1.45}
+.node.end{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.node.end span{color:inherit;opacity:.86}
+.node.soft{background:var(--accent-soft);border-color:transparent}
+.stack{flex:1 1 0;display:flex;flex-direction:column;gap:calc(var(--u)*1)}
+.arrow{flex:0 0 calc(var(--u)*9);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.3em;
+  color:var(--accent);font-size:calc(var(--u)*1.25);font-weight:600;text-align:center;line-height:1.3}
+.arrow.short{flex-basis:calc(var(--u)*4)}
+.arrow.wide{flex-basis:calc(var(--u)*15)}
+.arrow svg{width:100%;height:calc(var(--u)*1.2);overflow:visible}
+.arrow path{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.branch{display:flex;align-items:center;gap:calc(var(--u)*1);color:var(--muted);font-size:calc(var(--u)*1.4)}
+.branch i{flex:0 0 calc(var(--u)*5);height:1px;border-top:1px dashed var(--line-strong)}
+
+/* ---------- lifecycle ---------- */
+.life{display:grid;grid-template-columns:repeat(4,1fr);gap:calc(var(--u)*1) calc(var(--u)*4);position:relative}
+.life .node{position:relative}
+.life .node:not(.last)::after{content:"";position:absolute;left:100%;top:50%;width:calc(var(--u)*4);border-top:1.5px solid var(--accent)}
+.life .node:not(.last)::before{content:"";position:absolute;left:calc(100% + var(--u)*3.2);top:50%;width:calc(var(--u)*.7);height:calc(var(--u)*.7);
+  border-top:1.5px solid var(--accent);border-right:1.5px solid var(--accent);transform:translateY(-50%) rotate(45deg);transform-origin:center}
+.side{grid-column:2 / 4;display:grid;grid-template-columns:1fr 1fr;gap:calc(var(--u)*4)}
+.side .node{border-style:dashed;background:transparent}
+.side .node::after,.side .node::before{display:none}
+
+/* ---------- question → menu list ---------- */
+.ask{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);border-top:1px solid var(--line-strong)}
+.ask > *{padding:calc(var(--u)*1.25) 0;border-bottom:1px solid var(--line)}
+.ask dt{font-size:calc(var(--u)*1.75);padding-right:calc(var(--u)*3)}
+.ask dd{font-family:var(--sans);font-weight:600;font-size:calc(var(--u)*1.85);color:var(--accent-ink)}
+.ask dd small{display:block;font-family:var(--body);font-weight:400;font-size:calc(var(--u)*1.3);color:var(--muted)}
+
+/* ---------- 16 work types ---------- */
+.types{display:grid;grid-template-columns:repeat(4,1fr);gap:calc(var(--u)*2.6)}
+.types h3{margin:0 0 calc(var(--u)*.7);font-family:var(--sans);font-weight:600;font-size:calc(var(--u)*1.5);padding-bottom:calc(var(--u)*.6);border-bottom:1px solid var(--line-strong)}
+.types li{display:grid;grid-template-columns:3.3em 1fr auto;gap:.5em;align-items:baseline;padding:calc(var(--u)*.42) 0;font-size:calc(var(--u)*1.34);line-height:1.4}
+.types li b{font-weight:600}
+.types .top{color:var(--accent-ink)}
+.types .top .num{background:var(--accent-soft);padding:0 .45em;border-radius:99px}
+
+/* ---------- cover / summary ---------- */
+.cover{justify-content:center;gap:calc(var(--u)*2)}
+.cover p{font-size:calc(var(--u)*2.1);color:var(--muted);max-width:30em}
+.cover .rule{width:calc(var(--u)*9);border-top:3px solid var(--accent)}
+.points{display:grid;gap:calc(var(--u)*1.6);counter-reset:p}
+.points li{display:grid;grid-template-columns:calc(var(--u)*4) 1fr;align-items:baseline;font-size:calc(var(--u)*2);line-height:1.45}
+.points li::before{counter-increment:p;content:counter(p);font-family:var(--sans);font-weight:700;color:var(--accent);font-size:calc(var(--u)*2.4)}
+.points small{display:block;color:var(--muted);font-size:calc(var(--u)*1.45)}
+
+/* ---------- controls ---------- */
+.bar{position:absolute;left:0;right:0;bottom:0;--u:1cqw;display:flex;align-items:center;justify-content:space-between;
+  padding:0 calc(var(--u)*6) calc(var(--u)*2);font-size:calc(var(--u)*1.25);color:var(--muted)}
+.bar div{display:flex;align-items:center;gap:calc(var(--u)*.8)}
+.bar button{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line-strong);border-radius:calc(var(--u)*.6);
+  width:calc(var(--u)*3.2);height:calc(var(--u)*2.6);min-width:32px;min-height:28px;cursor:pointer;display:grid;place-items:center}
+.bar button:hover:not(:disabled){background:var(--accent-soft);border-color:var(--accent)}
+.bar button:disabled{opacity:.35;cursor:default}
+.bar svg{width:45%;height:45%}
+.bar path{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+/* Narrow screens: read as a scrolling page, flows turn vertical. */
+@media (max-width:760px){
+  body{display:block;overflow:auto}
+  .stage{width:100%;aspect-ratio:auto;container-type:normal}
+  .slide{--u:9.6px;position:static;display:flex!important;animation:none!important;padding:36px 20px;border-bottom:1px solid var(--line)}
+  h1{font-size:34px} h2{font-size:24px}
+  .flow,.life,.side,.types,.ask{display:flex;flex-direction:column}
+  .life .node::after,.life .node::before{display:none}
+  .arrow{flex:none;flex-direction:row;justify-content:flex-start;gap:8px;padding:2px 0}
+  .arrow svg{width:22px;transform:rotate(90deg)}
+  .ask dt{border-bottom:0;padding-bottom:0}
+  .bar{display:none}
+}
+
+@page{size:13.333in 7.5in;margin:0}
+@media print{
+  body{display:block;overflow:visible;background:#fff}
+  .stage{width:13.333in;height:7.5in;aspect-ratio:auto;container-type:normal}
+  .slide{--u:.13333in;position:relative;display:flex!important;animation:none!important;width:13.333in;height:7.5in;break-after:page}
+  .bar{display:none}
+}
+</style>
+</head>
+<body>
+<main class="stage" id="stage">
+
+<section class="slide cover on">
+  <div class="rule"></div>
+  <h1>การทำงานของ CRM</h1>
+  <p>ผู้ให้บริการลูกค้าหลังการขาย รับเรื่องจากลูกค้าทุกช่องทาง เปิดงาน และติดตามจนปิด</p>
+</section>
+
+<section class="slide">
+  <h2>งานของ CRM ในหนึ่งวันมี 4 ช่วง</h2>
+  <p class="lede">ทุกเรื่องที่ลูกค้าติดต่อเข้ามาเดินตามลำดับเดียวกัน ไม่ว่าจะมาทางไหน</p>
+  <div class="body">
+    <div class="flow">
+      <div class="node"><strong>รับเรื่อง</strong><span>โทรศัพท์ แชต อีเมล หรือ Customer Portal</span></div>
+      <div class="arrow short"><svg viewBox="0 0 48 12" preserveAspectRatio="none"><path d="M0 6H46M40 1l6 5-6 5"/></svg></div>
+      <div class="node"><strong>ดูข้อมูลลูกค้า</strong><span>ลูกค้าคือใคร มีอุปกรณ์อะไร ยังอยู่ในสัญญาไหม</span></div>
+      <div class="arrow short"><svg viewBox="0 0 48 12" preserveAspectRatio="none"><path d="M0 6H46M40 1l6 5-6 5"/></svg></div>
+      <div class="node"><strong>ทำงานบริการ</strong><span>ตอบเอง ส่งต่อ หรือเปิดใบสั่งงานให้ช่าง</span></div>
+      <div class="arrow short"><svg viewBox="0 0 48 12" preserveAspectRatio="none"><path d="M0 6H46M40 1l6 5-6 5"/></svg></div>
+      <div class="node"><strong>ปิดและติดตาม</strong><span>ปิดงาน ถามความพึงพอใจ ดูปัญหาที่เกิดซ้ำ</span></div>
+    </div>
+    <p class="note">สไลด์ถัดไปเล่าทีละช่วง เริ่มจากช่องทางที่ลูกค้าติดต่อเข้ามา</p>
+  </div>
+</section>
+
+<section class="slide">
+  <h2>ลูกค้าติดต่อได้ 4 ทาง ทุกทางจบที่คำขอใบเดียว</h2>
+  <p class="lede">CRM จึงติดตามงานจากที่เดียว ไม่ต้องไล่ดูหลายระบบ</p>
+  <div class="body">
+    <div class="flow">
+      <div class="stack">
+        <div class="node"><strong>โทรศัพท์</strong><span>รับสายบนหน้าโทรศัพท์ในระบบ</span></div>
+        <div class="node"><strong>AI CARE (Chat Bot)</strong><span>ตอบแชตลูกค้าก่อน แล้วส่งต่อให้เจ้าหน้าที่</span></div>
+        <div class="node"><strong>อีเมล</strong><span>ลูกค้าแจ้งปัญหาเข้ามาทางอีเมล</span></div>
+        <div class="node"><strong>Customer Portal</strong><span>ลูกค้าเปิดเรื่องเองจากหน้าเว็บ</span></div>
+      </div>
+      <div class="arrow"><svg viewBox="0 0 48 12" preserveAspectRatio="none"><path d="M0 6H46M40 1l6 5-6 5"/></svg></div>
+      <div class="node end"><strong>คำขอ</strong><span>มีเลขที่ มีผู้รับผิดชอบ มีสถานะ และประวัติทุกขั้น เปิดดูได้ที่เมนู งานค้างของฉัน</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <h2>สายโทรศัพท์: วางสายแล้วได้คำขอทันที</h2>
+  <p class="lede">เจ้าหน้าที่ไม่ต้องจดบันทึกการโทรเอง ระบบบันทึกให้เมื่อวางสาย</p>
+  <div class="body">
+    <div class="flow">
+      <div class="stack">
+        <div class="node"><strong>โทรศัพท์</strong><span>ลูกค้าโทรเข้า</span></div>
+        <div class="node"><strong>AI CARE (Chat Bot)</strong><span>แชตที่ต้องคุยต่อทางโทรศัพท์</span></div>
+      </div>
+      <div class="arrow short"><svg viewBox="0 0 48 12" preserveAspectRatio="none"><path d="M0 6H46M40 1l6 5-6 5"/></svg></div>
+      <div class="node soft"><strong>D-Call Workspace</strong><span>หน้าโทรศัพท์ เปิดจากปุ่มโทรศัพท์บนสุดของแถบซ้าย รับสายและคุยกับลูกค้าที่นี่</span></div>
+      <div class="arrow">บันทึก call log<svg viewBox="0 0 48 12" preserveAspectRatio="none"><path d="M0 6H46M40 1l6 5-6 5"/></svg></div>
+      <div class="node end"><strong>สร้างคำขอ</strong><span>เก็บเบอร์โทร เวลาเริ่มและเวลาวางสาย แล้วเปิดคำขอให้กรอกรายละเอียดต่อ</span></div>
+    </div>
+    <p class="note"><b>ถ้ากำลังทำคำขออื่นค้างอยู่</b> ระบบไม่พาออกจากหน้าเดิม แต่ขึ้นแจ้งเตือนพร้อมปุ่มเปิดบันทึกการโทร กดเมื่อพร้อม</p>
+    <p class="note"><b>ระหว่างคุย</b> ย้ายไปหน้าอื่นในระบบได้ สายไม่หลุด</p>
+  </div>
+</section>
+
+<section class="slide">
+  <h2>แจ้ง Incident ทางอีเมล: AI คัดกรองก่อนเปิด Ticket <span class="tag">ตามที่ออกแบบ</span></h2>
+  <p class="lede">ลูกค้าได้คำตอบรับทันที และ CRM ได้ Ticket โดยไม่ต้องอ่านอีเมลทีละฉบับ</p>
+  <div class="body">
+    <div class="flow">
+      <div class="node"><strong>ลูกค้าส่งอีเมล</strong><span>แจ้งปัญหาการใช้บริการ</span></div>
+      <div class="arrow short"><svg viewBox="0 0 48 12" preserveAspectRatio="none"><path d="M0 6H46M40 1l6 5-6 5"/></svg></div>
+      <div class="node soft"><strong>Aiyara workflow</strong><span>AI ตรวจเงื่อนไขของอีเมล และให้ระดับความมั่นใจ</span></div>
+      <div class="arrow wide">มั่นใจเกิน 70%<br>ตอบอีเมล แล้วไปต่อ<svg viewBox="0 0 48 12" preserveAspectRatio="none"><path d="M0 6H46M40 1l6 5-6 5"/></svg></div>
+      <div class="node end"><strong>สร้าง Ticket</strong><span>งานหลังการขาย เข้าคิวของ CRM</span></div>
+    </div>
+    <div class="branch"><i></i><span>ระดับความมั่นใจไม่ถึง 70% — ยังไม่ได้กำหนดว่าจะทำอย่างไรต่อ</span></div>
+  </div>
+</section>
+
+<section class="slide">
+  <h2>คำขอทุกใบเดินตามวงจรเดียวกัน จนถึงปิด</h2>
+  <p class="lede">สถานะบอกว่างานอยู่ที่ใคร และต้องทำอะไรต่อ</p>
+  <div class="body">
+    <div class="life">
+      <div class="node"><strong>ส่งแล้ว</strong><span>รอผู้รับเรื่องรับงาน</span></div>
+      <div class="node"><strong>กำลังดำเนินการ</strong><span>มีผู้รับผิดชอบ กำลังทำ</span></div>
+      <div class="node"><strong>เสร็จ</strong><span>ทำเสร็จ รอผู้ขอตรวจ</span></div>
+      <div class="node end last"><strong>ปิด</strong><span>ผู้ขอยืนยัน จบงาน</span></div>
+      <div class="side">
+        <div class="node"><strong>ส่งกลับ</strong><span>ข้อมูลไม่ครบ ส่งคืนผู้ขอแก้ แล้วส่งใหม่</span></div>
+        <div class="node"><strong>พักไว้</strong><span>รอลูกค้าหรือรออะไหล่ กลับมาทำต่อได้</span></div>
+      </div>
+    </div>
+    <p class="note">ยกเลิกได้ระหว่างทาง โดยคำขอยังค้นเจอพร้อมเหตุผล · งานบางประเภทมีขั้นอนุมัติหลังทำเสร็จก่อนจะปิด</p>
+  </div>
+</section>
+
+<section class="slide">
+  <h2>ก่อนตอบลูกค้า ดูข้อมูลได้จาก 4 เมนู</h2>
+  <div class="body">
+    <dl class="ask">
+      <dt>ลูกค้าคือใคร ติดต่อใครได้ อยู่ที่ไหน</dt>
+      <dd>ทะเบียนลูกค้า<small>ผู้ติดต่อ สถานที่ สัญญา</small></dd>
+      <dt>ลูกค้ามีเครื่องอะไร รุ่นไหน ติดตั้งที่ไหน</dt>
+      <dd>ทะเบียนอุปกรณ์ที่ติดตั้ง</dd>
+      <dt>ยังอยู่ในประกันหรือสัญญาบริการไหม</dt>
+      <dd>สิทธิ์บริการ<small>บอกว่างานนี้อยู่ในสัญญาหรือต้องเก็บเงิน</small></dd>
+      <dt>ปัญหานี้เคยแก้อย่างไร</dt>
+      <dd>ค้นบทความความรู้</dd>
+    </dl>
+  </div>
+</section>
+
+<section class="slide">
+  <h2>งานที่ตอบเองไม่จบ ไปต่อที่เมนูบริการหลังการขาย</h2>
+  <div class="body">
+    <dl class="ask">
+      <dt>ต้องส่งช่างหรือเปิดเคสซ่อม</dt>
+      <dd>ใบสั่งงานบริการ<small>ในใบงานมีค่าแรง อะไหล่ และใบเรียกเก็บ</small></dd>
+      <dt>ถึงรอบเข้าตรวจตามสัญญา</dt>
+      <dd>แผนบำรุงรักษา (PM)</dd>
+      <dt>เครื่องหรืออะไหล่เสีย ต้องส่งคืนคู่ค้า</dt>
+      <dd>เคลมคืนคู่ค้า</dd>
+      <dt>ลูกค้าติดต่อนอกเวลา ใครรับ</dt>
+      <dd>ตารางเวรนอกเวลา</dd>
+      <dt>ทีมส่งมอบติดตั้งเสร็จ ส่งลูกค้าให้ดูแลต่อ</dt>
+      <dd>งานส่งมอบให้ทีมบริการ</dd>
+    </dl>
+  </div>
+</section>
+
+<section class="slide">
+  <h2>ปิดงานแล้วยังมี 4 อย่างที่ต้องดูต่อ</h2>
+  <div class="body">
+    <dl class="ask">
+      <dt>ลูกค้าพอใจกับงานที่ปิดไปไหม</dt>
+      <dd>ความพึงพอใจลูกค้า<small>ลูกค้าได้ลิงก์แบบสำรวจหลังปิดงาน</small></dd>
+      <dt>ปัญหาเดิมกลับมาอีกหรือเปล่า</dt>
+      <dd>ปัญหาที่เกิดซ้ำ</dd>
+      <dt>ลูกค้าอยากติดตามงานเอง</dt>
+      <dd>Customer Portal<small>เชิญผู้ติดต่อของลูกค้าเข้าดูงานและเปิดเรื่องเอง</small></dd>
+      <dt>สรุปผลบริการตามสัญญาและงวด</dt>
+      <dd>รายงานผลบริการ</dd>
+    </dl>
+  </div>
+</section>
+
+<section class="slide">
+  <h2>สรุป 3 ข้อที่ควรจำ</h2>
+  <div class="body">
+    <ol class="points">
+      <li><div>ลูกค้าติดต่อทางไหนก็ได้ ทุกทางกลายเป็นคำขอ<small>โทรศัพท์ · AI CARE · อีเมล · Customer Portal</small></div></li>
+      <li><div>วางสายแล้วระบบบันทึกการโทรและเปิดคำขอให้เอง<small>เริ่มจากปุ่มโทรศัพท์บนสุดของแถบซ้าย</small></div></li>
+      <li><div>ติดตามงานจากสถานะของคำขอ จนถึงปิด<small>เมนูประจำวัน: งานค้างของฉัน · ทะเบียนลูกค้า · บริการหลังการขาย</small></div></li>
+    </ol>
+  </div>
+</section>
+
+<nav class="bar" aria-label="เปลี่ยนสไลด์">
+  <span>การทำงานของ CRM</span>
+  <div>
+    <button type="button" id="prev" aria-label="สไลด์ก่อนหน้า"><svg viewBox="0 0 12 12"><path d="M8 2 4 6l4 4"/></svg></button>
+    <span class="num" id="count" aria-live="polite"></span>
+    <button type="button" id="next" aria-label="สไลด์ถัดไป"><svg viewBox="0 0 12 12"><path d="m4 2 4 4-4 4"/></svg></button>
+  </div>
+</nav>
+</main>
+
+<script>
+const slides = [...document.querySelectorAll(".slide")];
+const prev = document.getElementById("prev");
+const next = document.getElementById("next");
+const count = document.getElementById("count");
+let at = 0;
+
+function show(index) {
+  at = Math.min(Math.max(index, 0), slides.length - 1);
+  slides.forEach((slide, i) => slide.classList.toggle("on", i === at));
+  count.textContent = `${at + 1} / ${slides.length}`;
+  prev.disabled = at === 0;
+  next.disabled = at === slides.length - 1;
+  history.replaceState(null, "", `#${at + 1}`);
+}
+
+prev.addEventListener("click", () => show(at - 1));
+next.addEventListener("click", () => show(at + 1));
+document.addEventListener("keydown", (event) => {
+  if (["ArrowRight", "PageDown", " "].includes(event.key)) { event.preventDefault(); show(at + 1); }
+  else if (["ArrowLeft", "PageUp"].includes(event.key)) { event.preventDefault(); show(at - 1); }
+  else if (event.key === "Home") show(0);
+  else if (event.key === "End") show(slides.length - 1);
+  else if (event.key.toLowerCase() === "f") document.documentElement.requestFullscreen?.();
+});
+// Opening file.html#5 starts on slide 5; anything else starts on the cover.
+show((parseInt(location.hash.slice(1), 10) || 1) - 1);
+</script>
+</body>
+</html>

@@ -1,0 +1,540 @@
+{
+  "info": {
+    "name": "Request Form — External Support",
+    "description": "งานบริการหลังการขาย — ทะเบียนอุปกรณ์ สิทธิ์บริการ และเปิดใบสั่งงานบริการ\n\n**ทุก route มีสองประตู** และ Swagger ของแต่ละ route บอกไว้ทั้งคู่: bearer ต้องถือสิทธิ์ `integration.*` ของ route นั้น (ประตูของเครื่อง) และคนที่ระบุใน header `X-Acting-User` ต้องถือสิทธิ์ของงานนั้นเอง (ประตูของคน) — ระบบทำงานในนามคนนั้น timeline จึงบันทึกชื่อคนจริง ไม่ใช่ชื่อบัญชีบริการ\n\n**bearer รับได้สองแบบ**\n\n1. access token ของ service account จาก Keycloak (client_credentials) อายุสั้น ต้องขอใหม่เมื่อหมดอายุ\n2. **API key** ที่ขึ้นต้นด้วย `rfk_` — ไม่มีวันหมดอายุ ไม่ต้องต่ออายุ ระบบแลกเป็น token ให้เองตอนใช้ ออกด้วย `yarn apikey:issue` และเพิกถอนด้วย `yarn apikey:revoke` (มีผลทันที)\n\nทั้งสองแบบส่งเหมือนกัน: `Authorization: Bearer <ค่า>` และได้สิทธิ์ชุดเดียวกัน — key ตัดสินว่า *เข้าได้ไหม* token บอกว่า *ทำอะไรได้*\n\n`POST /support/work-orders` สร้างเคสตามประเภทที่ตั้งในหน้าตั้งค่า CRM แล้วยื่นทันที (นาฬิกา SLA เริ่ม) ติดตามต่อด้วย `GET /request/requests/{requestNo}` · ลูกค้าแจ้งเองใช้ช่องทาง `request/intake/*` หรือ Customer Portal ไม่ใช่ที่นี่\n\n---\n\n## ไฟล์นี้ generate มา\n\nสร้างจาก `docs/openapi/external-support.json` ด้วย `yarn postman` — **แก้ในนี้แล้วจะหายตอน generate รอบหน้า** ถ้าต้องแก้ ให้แก้ที่ decorator ใน controller แล้วรัน `yarn openapi && yarn postman`\n\n## ก่อนเริ่ม\n\n1. import ไฟล์ environment ที่อยู่ข้างกันแล้วเลือกใช้\n2. ขอ token ของบัญชีบริการ แล้วใส่ใน collection variable `access_token` (ทุก request ใช้เป็น bearer)\n3. กรอกอีเมลใน `x-acting-user` — ต้องเป็นคนที่เคย login เว็บแล้วและถูกจัดเข้าผังองค์กร ไม่งั้นได้ 404 ที่ไม่บอกเหตุผล\n4. กรอกตัวแปร id ของ folder ที่จะยิง\n\nแต่ละ request รันเดี่ยว ไม่ได้ส่งค่าต่อกันเป็นฉาก — ฉากที่เขียนมือไว้อยู่ที่ `docs/api/postman/backup/2026-09-16/`\n\ntest ของทุก request ยืนยันแค่ 2xx เท่านั้น",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "1. assets",
+      "description": "`/api/v1/support/assets` — 2 operations. Fill in this folder’s id variables before running its requests.",
+      "item": [
+        {
+          "name": "ค้นทะเบียนอุปกรณ์ที่ติดตั้ง — GET /assets",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/support/assets?q=&customer_id=&status=&kind=",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "support",
+                "assets"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true,
+                  "description": "serial / ชื่อ / รุ่น / สถานที่ / รหัสสินค้า"
+                },
+                {
+                  "key": "customer_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "kind",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "`q` = serial / ชื่อ / รุ่น / สถานที่ · กรองตามลูกค้าได้"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "รายละเอียดและประวัติของอุปกรณ์ — GET /assets/{id}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/support/assets/{{assets_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "support",
+                "assets",
+                "{{assets_id}}"
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. entitlements",
+      "description": "`/api/v1/support/entitlements` — 2 operations. Fill in this folder’s id variables before running its requests.",
+      "item": [
+        {
+          "name": "สิทธิ์บริการ (ประกัน / สัญญาบริการ MA) — GET /entitlements",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/support/entitlements?customer_id=&state=&expiring_days=",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "support",
+                "entitlements"
+              ],
+              "query": [
+                {
+                  "key": "customer_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "state",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "expiring_days",
+                  "value": "",
+                  "disabled": true,
+                  "description": "ภายในกี่วันจะหมด (เตือนต่ออายุ)"
+                }
+              ]
+            },
+            "description": "กรองลูกค้า สถานะ และที่ใกล้หมดอายุ"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "รายละเอียดสิทธิ์ และอุปกรณ์ที่ครอบคลุม — GET /entitlements/{id}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/support/entitlements/{{entitlements_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "support",
+                "entitlements",
+                "{{entitlements_id}}"
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. work-orders",
+      "description": "`/api/v1/support/work-orders` — 4 operations. Fill in this folder’s id variables before running its requests.",
+      "item": [
+        {
+          "name": "ใบสั่งงานบริการ — ที่ยังเปิด หรือทั้งหมด — GET /work-orders",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/support/work-orders?customer_id=&asset_id=&state=",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "support",
+                "work-orders"
+              ],
+              "query": [
+                {
+                  "key": "customer_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "asset_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "state",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "เปิดใบสั่งงานบริการ (CD-239) — POST /work-orders",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "description": "หนึ่งค่าต่อหนึ่งเจตนา · {{$guid}} สร้างค่าใหม่ทุกครั้งที่กด Send ถ้าจะ retry รายการเดิมจริง ๆ ให้แทนที่ด้วยค่าคงที่ก่อนยิงซ้ำ"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customer_id\": \"\",\n  \"severity\": \"critical\",\n  \"subject\": \"กล้องชั้น 2 ภาพไม่ขึ้น\",\n  \"work_kind\": \"corrective\",\n  \"asset_id\": \"\",\n  \"detail\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/support/work-orders",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "support",
+                "work-orders"
+              ]
+            },
+            "description": "สร้างเคสตามประเภทใบสั่งงานบริการที่ตั้งในหน้าตั้งค่า CRM แล้วยื่นทันที — นาฬิกา SLA เริ่ม และคำตอบบอกว่าอยู่ในสิทธิ์บริการหรือต้องเก็บเงิน · ติดตามต่อด้วย `GET request/requests/{requestNo}` · ยังไม่ได้ตั้งประเภท = `409 CONFLICT`"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ข้อมูลบริการของคำขอ — GET /work-orders/by-request/{requestId}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/support/work-orders/by-request/{{work_orders_requestId}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "support",
+                "work-orders",
+                "by-request",
+                "{{work_orders_requestId}}"
+              ]
+            },
+            "description": "`null` ถ้าคำขอนี้ไม่ใช่ใบสั่งงานบริการ"
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "รายละเอียด + สิทธิ์ที่ครอบคลุมอุปกรณ์วันนี้ — GET /work-orders/{id}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Token",
+                "value": "{{x_user_token}}",
+                "description": "Keycloak access token ของผู้ใช้ (ออกให้ client ที่ผูกกับระบบภายนอกนี้) — วิธีหลัก"
+              },
+              {
+                "key": "X-Acting-User",
+                "value": "{{x_acting_user}}",
+                "description": "อีเมลของผู้ใช้ — เฉพาะระบบภายนอกที่เปิดโหมดเดิมไว้ ส่งพร้อม X-User-Token ไม่ได้"
+              },
+              {
+                "key": "X-Company-Id",
+                "value": "{{x_company_id}}",
+                "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/support/work-orders/{{work_orders_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "support",
+                "work-orders",
+                "{{work_orders_id}}"
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"answers 2xx\", function () {",
+                  "    pm.expect(pm.response.code).to.be.within(200, 299);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "access_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "assets_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "entitlements_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "work_orders_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "work_orders_requestId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "x_acting_user",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "x_company_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "x_user_token",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}

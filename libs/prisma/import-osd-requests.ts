@@ -12,7 +12,7 @@
  * run rewrites `source/extracted/import-report.md` with one line per rejected
  * row, quoting the row number in the original spreadsheet so the person who
  * filled it in can find it. The source has real defects — see
- * `docs/REQUEST_RAW_STRUCTURE.md` §8 — and a silent import would turn them
+ * `docs/architecture/request-raw/REQUEST_RAW_STRUCTURE.md` §8 — and a silent import would turn them
  * into missing data nobody goes looking for.
  *
  * Idempotent: a request is matched on `formData.source_request_id` within the
@@ -446,9 +446,9 @@ function writeReport(rejected: Rejection[], counts: Record<string, number>): voi
     '---',
     '',
     'รายละเอียดของข้อบกพร่องแต่ละแบบอยู่ใน',
-    '[`docs/REQUEST_RAW_STRUCTURE.md`](../../docs/REQUEST_RAW_STRUCTURE.md) §8',
+    '[`docs/architecture/request-raw/REQUEST_RAW_STRUCTURE.md`](../../request-management-backend/docs/architecture/request-raw/REQUEST_RAW_STRUCTURE.md) §8',
     'และสิ่งที่ระบบยังรองรับไม่ได้อยู่ใน',
-    '[`docs/REQUEST_RAW_NOT_MEARGE.md`](../../docs/REQUEST_RAW_NOT_MEARGE.md)',
+    '[`docs/architecture/request-raw/REQUEST_RAW_NOT_MEARGE.md`](../../request-management-backend/docs/architecture/request-raw/REQUEST_RAW_NOT_MEARGE.md)',
     '',
   );
 

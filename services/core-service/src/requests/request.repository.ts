@@ -13,9 +13,19 @@ import type {
   RequestType,
 } from '@prisma/client';
 
+/** Statuses that still sit in somebody's queue — what auto-receive balances on. */
+const OPEN_FOR_LOAD: readonly RequestStatus[] = [
+  'submitted',
+  'returned',
+  'in_progress',
+  'on_hold',
+  'pending_approval',
+];
+
 export type RequestWithType = Request & {
   requestType: RequestType;
   attachments: RequestAttachment[];
+  flowVersion?: { schemaVersion: number } | null;
 };
 
 /**
@@ -34,12 +44,23 @@ export type RequestListRow = RequestWithType & {
   */
   receiver: { id: string; displayName: string } | null;
   assignee: { id: string; displayName: string } | null;
+  flowVersion: { schemaVersion: number } | null;
   /*
     `breachedAt` travels with the row because it is the fact the `overdue`
     filter tests. Without it a client renders its badge from `state`/`dueAt` and
     disagrees with the list it is rendering.
   */
-  slaClock: { state: string; dueAt: Date; breachedAt: Date | null } | null;
+  slaClock: {
+    state: string;
+    dueAt: Date;
+    breachedAt: Date | null;
+    /** Working time used; a late clock's overrun is worked out from it. */
+    accumulatedMs: number;
+    /** CD-67 — the response clock; null for a type that is not a case. */
+    responseDueAt: Date | null;
+    respondedAt: Date | null;
+    responseBreachedAt: Date | null;
+  } | null;
   approvalCases: {
     /** The decision endpoint addresses the case, so the row has to carry it. */
     id: string;
@@ -64,6 +85,49 @@ export type RequestListRow = RequestWithType & {
 };
 
 /**
+ * A person, as the detail screen introduces them.
+ *
+ * More than a name because the question the screen is asked is "who is holding
+ * this, and how do I reach them" — a display name alone sends the reader to the
+ * directory in another tab.
+ *
+ * `orgUnit.name` is the person's **current** team, deliberately not the
+ * request's own `receiverOrgUnitId` / `requesterOrgUnitId`. Those two columns
+ * carry no relation on purpose (see their doc comments in schema.prisma): they
+ * are a snapshot of where the work sat when it was raised, which is the right
+ * answer for reporting and the wrong one for "who do I call".
+ *
+ * Every field here reaches anyone who can open the request. There is no
+ * masking on user columns — `SensitiveFieldInterceptor` only knows about
+ * `request:DSC` fields — so adding to this list publishes to that whole
+ * audience.
+ */
+/**
+ * The SLA clock as the list and the detail screen both read it — one literal
+ * so the two cannot disagree. CD-67 added the response clock.
+ */
+const SLA_CLOCK_SELECT = {
+  state: true,
+  dueAt: true,
+  breachedAt: true,
+  // Phase 3: a late clock's overrun is worked out from it on read.
+  accumulatedMs: true,
+  responseDueAt: true,
+  respondedAt: true,
+  responseBreachedAt: true,
+} as const;
+
+const REQUEST_PERSON_SELECT = {
+  id: true,
+  displayName: true,
+  position: true,
+  email: true,
+  extension: true,
+  phone: true,
+  orgUnit: { select: { name: true } },
+} as const;
+
+/**
  * What §16 หน้าที่ 4 needs, derived from the query rather than restated.
  *
  * Writing this shape by hand meant keeping two declarations in step, and they
@@ -73,20 +137,58 @@ export type RequestListRow = RequestWithType & {
 export const REQUEST_DETAIL_INCLUDE = {
   requestType: true,
   attachments: true,
+  // The pinned flow and the stays in it — what the stepper draws.
+  flowVersion: {
+    select: {
+      id: true,
+      version: true,
+      schemaVersion: true,
+      steps: {
+        orderBy: { sortOrder: 'asc' },
+        select: {
+          code: true,
+          name: true,
+          sortOrder: true,
+          formSchema: true,
+          subRequestTypes: true,
+          requiresApproval: true,
+          // v2: the request page shows a requester step's form and documents.
+          scopeStatus: true,
+          requiredDocs: true,
+        },
+      },
+    },
+  },
+  stepRuns: { orderBy: { enteredAt: 'asc' } },
   /*
     The three people a request is about. Absent until 9 ก.ย. 2569, which left
     the detail endpoint answering with uuids while the timeline beneath it
     printed names — the same person, twice, unrecognisably.
+
+    One shared select rather than three copies: they answer the same question
+    and had no reason to differ, which is exactly the condition under which
+    three literals drift apart.
   */
-  requester: { select: { id: true, displayName: true } },
-  receiver: { select: { id: true, displayName: true } },
-  assignee: { select: { id: true, displayName: true } },
+  requester: { select: REQUEST_PERSON_SELECT },
+  receiver: { select: REQUEST_PERSON_SELECT },
+  assignee: { select: REQUEST_PERSON_SELECT },
+  /*
+    The SLA clock, which the list has carried since the badge was written and
+    the detail screen never had — so §16 หน้าที่ 4's `เกินกำหนด 3 ชม.` had
+    nothing to render from, while the row that linked to it showed the badge.
+    Same three columns as `search()` below, so the two screens cannot disagree.
+  */
+  slaClock: { select: SLA_CLOCK_SELECT },
   approvalCases: {
     orderBy: { createdAt: 'desc' },
     take: 1,
     select: {
       // The screen decides on this case, so it needs its id.
       id: true,
+      // A cancelled or voided case leaves its current step `pending`.
+      status: true,
+      // Which stage routed it (`:pre`, `:step:<CODE>`), so the screen can say where a send-back goes.
+      subjectType: true,
       currentStep: true,
       matrixVersion: true,
       amount: true,
@@ -99,6 +201,18 @@ export const REQUEST_DETAIL_INCLUDE = {
           status: true,
           decision: true,
           decidedAt: true,
+          /*
+            The decider's own words. Required on approve, reject and send_back,
+            and until now selected nowhere — so the one place a reader could
+            find "why was this rejected" was a timeline entry in the other
+            column, next to a stepper that showed the decision without it.
+          */
+          note: true,
+          // The level's rules and why a step was never asked (B4).
+          mode: true,
+          noteRequired: true,
+          skipReason: true,
+          votes: { select: { userId: true, decision: true } },
           approver: { select: { displayName: true } },
           // A level can name several people, any one of whom may decide. The
           // screen prints them so "waiting on" is not one name out of three.
@@ -144,7 +258,11 @@ export class RequestRepository extends BaseRepository<
 
     return client.request.findUnique({
       where: { id },
-      include: { requestType: true, attachments: true },
+      include: {
+        requestType: true,
+        attachments: true,
+        flowVersion: { select: { schemaVersion: true } },
+      },
     });
   }
 
@@ -158,6 +276,19 @@ export class RequestRepository extends BaseRepository<
    * and a number from another company must read as "not found", not as a
    * request the caller then fails to open (SCOPE-03).
    */
+  /**
+   * เลขที่นี้ถูกใช้ไปแล้วหรือยัง — ไม่ปักบริษัท ต่างจาก `findIdByNumber`.
+   * ตอบว่าดัชนี unique จะยอมรับเลขนี้ไหม ไม่ใช่ว่าผู้เรียกเห็นคำขอไหม.
+   */
+  async requestNoTaken(requestNo: string, option?: TxOption): Promise<boolean> {
+    const row = (await this.findFirst(
+      { where: { requestNo }, select: { id: true } },
+      option,
+    )) as { id: string } | null;
+
+    return row !== null;
+  }
+
   async findIdByNumber(
     requestNo: string,
     companyId: string,
@@ -200,6 +331,72 @@ export class RequestRepository extends BaseRepository<
     });
   }
 
+  /** Active people of the company whose own unit is exactly this one (no sub-units). */
+  async teamMemberIds(companyId: string, orgUnitId: string): Promise<string[]> {
+    const rows = await this.prisma.user.findMany({
+      where: {
+        status: 'ACTIVE',
+        companies: { some: { companyId, orgUnitId } },
+      },
+      select: { id: true },
+    });
+    return rows.map((row) => row.id);
+  }
+
+  /** The unit's manager, when still active in the company — who takes an empty team's work. */
+  async activeManagerOf(
+    companyId: string,
+    orgUnitId: string,
+  ): Promise<string | null> {
+    const unit = await this.prisma.orgUnit.findFirst({
+      where: { id: orgUnitId, companyId },
+      select: {
+        manager: {
+          select: {
+            id: true,
+            status: true,
+            companies: { where: { companyId }, select: { id: true } },
+          },
+        },
+      },
+    });
+    const manager = unit?.manager;
+    return manager?.status === 'ACTIVE' && manager.companies.length
+      ? manager.id
+      : null;
+  }
+
+  /**
+   * Requests still open per person, counting each once whether they receive
+   * it, hold it, or both — every type in the company.
+   */
+  async openLoad(
+    companyId: string,
+    userIds: string[],
+  ): Promise<Map<string, number>> {
+    if (!userIds.length) return new Map();
+    const rows = await this.prisma.request.findMany({
+      where: {
+        companyId,
+        status: { in: [...OPEN_FOR_LOAD] },
+        OR: [
+          { receiverUserId: { in: userIds } },
+          { assigneeUserId: { in: userIds } },
+        ],
+      },
+      select: { receiverUserId: true, assigneeUserId: true },
+    });
+    const load = new Map<string, number>();
+    for (const row of rows) {
+      for (const userId of new Set([row.receiverUserId, row.assigneeUserId])) {
+        if (userId && userIds.includes(userId)) {
+          load.set(userId, (load.get(userId) ?? 0) + 1);
+        }
+      }
+    }
+    return load;
+  }
+
   /** Direct children still running — what blocks a parent's completion. */
   findOpenChildren(
     parentRequestId: string,
@@ -212,6 +409,30 @@ export class RequestRepository extends BaseRepository<
       where: { parentRequestId, status: { in: [...openStatuses] } },
       select: { id: true, requestNo: true },
       orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  findChildTypes(
+    parentRequestId: string,
+    option?: TxOption,
+  ): Promise<
+    {
+      typeCode: string;
+      status: RequestStatus;
+      parentStepCode: string | null;
+      requestNo: string | null;
+    }[]
+  > {
+    const client = option?.prisma ?? this.prisma;
+
+    return client.request.findMany({
+      where: { parentRequestId },
+      select: {
+        typeCode: true,
+        status: true,
+        parentStepCode: true,
+        requestNo: true,
+      },
     });
   }
 
@@ -230,9 +451,9 @@ export class RequestRepository extends BaseRepository<
         requester: { select: { id: true, displayName: true } },
         receiver: { select: { id: true, displayName: true } },
         assignee: { select: { id: true, displayName: true } },
-        slaClock: {
-          select: { state: true, dueAt: true, breachedAt: true },
-        },
+        // Which verbs a row offers depends on the flow's schema (`availableActions`).
+        flowVersion: { select: { schemaVersion: true } },
+        slaClock: { select: SLA_CLOCK_SELECT },
         approvalCases: {
           orderBy: { createdAt: 'desc' },
           take: 1,

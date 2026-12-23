@@ -1,10 +1,14 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { PageQueryDto } from '@request-management/share';
-import { SlaCoverage } from '@prisma/client';
+import { RequestSeverity, SlaCoverage } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
+import { MatrixLevelDto } from '../../approvals/dto/approval.dto';
+import { SCOPE_STATUSES, type ScopeStatus } from '../request-flow-v2';
 import {
   IsArray,
   IsBoolean,
+  IsDateString,
+  IsDefined,
   IsEnum,
   IsIn,
   IsInt,
@@ -31,8 +35,14 @@ export class CreateRequestDto {
   @IsObject()
   form_data?: Record<string, unknown>;
 
-  /** REQ-06: the entity this request came from, e.g. a deal. */
-  @ApiPropertyOptional({ example: 'deal' })
+  /** CD-67 — ระดับความรุนแรง; บังคับตอนยื่นเมื่อประเภทนี้ตั้งเป้าเวลาตามระดับไว้ (ประเภทเคส). */
+  @ApiPropertyOptional({ enum: RequestSeverity })
+  @IsOptional()
+  @IsEnum(RequestSeverity)
+  severity?: RequestSeverity | null;
+
+  /** REQ-06: the entity this request came from, e.g. an opportunity. */
+  @ApiPropertyOptional({ example: 'opportunity' })
   @IsOptional()
   @IsString()
   ref_type?: string;
@@ -86,6 +96,12 @@ export class UpdateRequestDto {
   @IsObject()
   form_data?: Record<string, unknown>;
 
+  /** CD-67 — ระดับความรุนแรง; บังคับตอนยื่นเมื่อประเภทนี้ตั้งเป้าเวลาตามระดับไว้ (ประเภทเคส). */
+  @ApiPropertyOptional({ enum: RequestSeverity })
+  @IsOptional()
+  @IsEnum(RequestSeverity)
+  severity?: RequestSeverity | null;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
@@ -106,6 +122,15 @@ export class UpdateRequestDto {
   @IsOptional()
   @IsString()
   receiver_org_unit_id?: string;
+
+  /**
+   * The `updated_at` the caller loaded. When it no longer matches, nothing is
+   * saved and the answer is `409 REQ_STALE`.
+   */
+  @ApiPropertyOptional({ format: 'date-time' })
+  @IsOptional()
+  @IsDateString()
+  expected_updated_at?: string;
 }
 
 /**
@@ -120,6 +145,35 @@ export class CompleteRequestDto {
   @IsOptional()
   @IsObject()
   receiver_form_data?: Record<string, unknown>;
+}
+
+/** Moves a request to another step of its flow. */
+export class AdvanceRequestDto {
+  @ApiProperty({ example: 'INSTALL' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(32)
+  to_step!: string;
+}
+
+/** Draft answers to the current step's form; merged, checked only on leaving. */
+export class StepFormDto {
+  @ApiProperty({ type: Object })
+  @IsObject()
+  data!: Record<string, unknown>;
+}
+
+/** The receiver form saved without finishing the work; merged into what is there. */
+export class ReceiverFormDto {
+  @ApiProperty({ type: Object })
+  @IsObject()
+  data!: Record<string, unknown>;
+
+  /** As on `PATCH requests/:id`: stale → `409 REQ_STALE`, nothing saved. */
+  @ApiPropertyOptional({ format: 'date-time' })
+  @IsOptional()
+  @IsDateString()
+  expected_updated_at?: string;
 }
 
 /** H2.2 — a note somebody leaves on a request, without moving it. */
@@ -240,6 +294,12 @@ export class ListRequestsQueryDto extends PageQueryDto {
   @IsString()
   type_code?: string;
 
+  /** CD-67 — เฉพาะเคสระดับนี้. */
+  @ApiPropertyOptional({ enum: RequestSeverity })
+  @IsOptional()
+  @IsEnum(RequestSeverity)
+  severity?: RequestSeverity;
+
   /** REQ-06 / C360 — คำขอที่อ้างเอนทิตีต้นทาง เช่น ref_type=customer. */
   @IsOptional()
   @IsString()
@@ -267,19 +327,33 @@ export class ListRequestsQueryDto extends PageQueryDto {
   @Transform(({ value }) => value === true || value === 'true')
   @IsBoolean()
   overdue?: boolean;
+
+  /**
+   * Only work somebody still has to finish — `OPEN_STATUSES`.
+   *
+   * A second state filter beside `status`, not a replacement: `status` answers
+   * "show me exactly this one", this answers "show me the ones that are not
+   * over". Expressing the second with the first would mean eight requests.
+   *
+   * **This must never move into a `view`.** A tab narrowing by status as well
+   * as by access is the defect of 4 ก.ย. 2569 — a receiver whose tickets had
+   * all been closed read `รับเรื่อง · 0` as data loss, with nothing on screen
+   * to say a filter was in play. Kept as a filter the caller sets and can see,
+   * so the screen can always say what it is hiding.
+   */
+  @ApiPropertyOptional({ type: Boolean, description: 'เฉพาะงานที่ยังไม่จบ' })
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  @IsBoolean()
+  open?: boolean;
 }
 
 /**
- * REQ-03 — an attached document, recorded as **metadata only**.
- *
- * Open question G has not named an object store, so no bytes are accepted or
- * kept. The row still matters: `assertSubmittable` counts required documents
- * from it, and without one a type with `requiredDocs` (DSC needs a draft
- * quotation) could never be submitted at all. `storageKey` is written as
- * `pending://<uuid>` so a later migration can tell at a glance which rows have
- * no file behind them.
+ * REQ-03 — the text part of the multipart upload. The file itself arrives as
+ * the `file` part; its name, type and size are read from it, never trusted
+ * from the client.
  */
-export class AddAttachmentDto {
+export class UploadAttachmentDto {
   @ApiPropertyOptional({
     example: 'quotation',
     description: "A code from the type's requiredDocs; omit for an extra file.",
@@ -288,27 +362,6 @@ export class AddAttachmentDto {
   @IsString()
   @MaxLength(64)
   doc_code?: string;
-
-  @ApiProperty({ example: 'quote-D501-v2.pdf' })
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(255)
-  file_name!: string;
-
-  @ApiProperty({ example: 'application/pdf' })
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(128)
-  mime_type!: string;
-
-  @ApiProperty({
-    example: 1258291,
-    description: 'Bytes, as reported by the browser.',
-  })
-  @IsInt()
-  @Min(0)
-  @Max(104_857_600)
-  size_bytes!: number;
 }
 
 /** One entry of `requiredDocs` / `returnReasonCodes` (REQ-03, REQ-04). */
@@ -326,6 +379,27 @@ export class CodedLabelDto {
   name!: string;
 }
 
+/** One entry of `requiredDocs`; `required` omitted means required (REQ-03). */
+export class RequiredDocDto extends CodedLabelDto {
+  @ApiPropertyOptional({ example: true, default: true })
+  @IsOptional()
+  @IsBoolean()
+  required?: boolean;
+}
+
+/** One entry of `subRequestTypes`: a child type raised under the request. */
+export class SubRequestTypeDto {
+  @ApiProperty({ example: 'IT_ACCOUNT' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(32)
+  code!: string;
+
+  @ApiProperty({ example: true })
+  @IsBoolean()
+  required!: boolean;
+}
+
 /**
  * REQ-01 — a request type, authored from screen A2.
  *
@@ -338,8 +412,9 @@ export class CreateRequestTypeDto {
   @IsString()
   @IsNotEmpty()
   @MaxLength(32)
-  @Matches(/^[A-Z0-9_]+$/, {
-    message: 'code ต้องเป็นตัวพิมพ์ใหญ่ ตัวเลข หรือขีดล่างเท่านั้น',
+  // `-` because the catalog's codes carry it (BS-01, HR-01); only this DTO refused it.
+  @Matches(/^[A-Z0-9_-]+$/, {
+    message: 'code ต้องเป็นตัวพิมพ์ใหญ่ ตัวเลข ขีดล่าง หรือขีด (-) เท่านั้น',
   })
   code!: string;
 
@@ -353,6 +428,14 @@ export class CreateRequestTypeDto {
   @IsOptional()
   @IsString()
   receiver_org_unit_id?: string;
+
+  /** When set, every request of this type goes to this person; the requester cannot pick. */
+  @ApiPropertyOptional({
+    description: 'Fixed receiver (user id) for this type.',
+  })
+  @IsOptional()
+  @IsString()
+  receiver_user_id?: string;
 
   @ApiProperty({ description: "JSON Schema for the requester's form." })
   @IsObject()
@@ -377,12 +460,12 @@ export class CreateRequestTypeDto {
   @IsString({ each: true })
   eligible_org_unit_ids?: string[];
 
-  @ApiPropertyOptional({ type: [CodedLabelDto] })
+  @ApiPropertyOptional({ type: [RequiredDocDto] })
   @IsOptional()
   @IsArray()
   @ValidateNested({ each: true })
-  @Type(() => CodedLabelDto)
-  required_docs?: CodedLabelDto[];
+  @Type(() => RequiredDocDto)
+  required_docs?: RequiredDocDto[];
 
   @ApiPropertyOptional({ type: [CodedLabelDto] })
   @IsOptional()
@@ -390,6 +473,13 @@ export class CreateRequestTypeDto {
   @ValidateNested({ each: true })
   @Type(() => CodedLabelDto)
   return_reason_codes?: CodedLabelDto[];
+
+  @ApiPropertyOptional({ type: [SubRequestTypeDto] })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => SubRequestTypeDto)
+  sub_request_types?: SubRequestTypeDto[];
 
   @ApiPropertyOptional({ description: 'How APV-02 derives the chain.' })
   @IsOptional()
@@ -464,6 +554,12 @@ export class UpdateRequestTypeDto {
   @IsString()
   receiver_org_unit_id?: string | null;
 
+  /** `null` clears the fixed receiver so the requester picks again; absent leaves it alone. */
+  @ApiPropertyOptional({ type: String, nullable: true })
+  @IsOptional()
+  @IsString()
+  receiver_user_id?: string | null;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsObject()
@@ -482,12 +578,12 @@ export class UpdateRequestTypeDto {
   @IsString({ each: true })
   eligible_org_unit_ids?: string[];
 
-  @ApiPropertyOptional({ type: [CodedLabelDto] })
+  @ApiPropertyOptional({ type: [RequiredDocDto] })
   @IsOptional()
   @IsArray()
   @ValidateNested({ each: true })
-  @Type(() => CodedLabelDto)
-  required_docs?: CodedLabelDto[];
+  @Type(() => RequiredDocDto)
+  required_docs?: RequiredDocDto[];
 
   @ApiPropertyOptional({ type: [CodedLabelDto] })
   @IsOptional()
@@ -495,6 +591,13 @@ export class UpdateRequestTypeDto {
   @ValidateNested({ each: true })
   @Type(() => CodedLabelDto)
   return_reason_codes?: CodedLabelDto[];
+
+  @ApiPropertyOptional({ type: [SubRequestTypeDto] })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => SubRequestTypeDto)
+  sub_request_types?: SubRequestTypeDto[];
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -529,6 +632,17 @@ export class UpdateRequestTypeDto {
   @IsOptional()
   @IsBoolean()
   ref_required?: boolean;
+
+  /**
+   * CD-67 — in the active company: targets make the type a case (severity
+   * required at submit, both clocks from the level); `null` stops it being
+   * one; absent leaves it alone.
+   * `{ critical: { responseHours, resolutionHours }, high, medium, low }`
+   */
+  @ApiPropertyOptional({ type: Object, nullable: true })
+  @IsOptional()
+  @IsObject()
+  severity_targets?: Record<string, unknown> | null;
 }
 
 /**
@@ -537,9 +651,10 @@ export class UpdateRequestTypeDto {
  * Create **and submit** in one call: an integration has no screen to come back
  * to, so a draft left behind by a partial call would sit unrouted forever.
  *
- * `requester_user_id` is required and is a *person*: a service account has no
- * supervisor, so a chain could not be resolved for it, and the work would have
- * no first approver. The integration names whom it is acting for.
+ * `requester_user_id` names the *person* the request belongs to. Left out, the
+ * requester is the calling key's "system (<key name>)" account — it has no
+ * place in the chart, so a type whose ladder needs a supervisor answers
+ * `ORG_SUPERVISOR_MISSING`, the same as for a person without one.
  */
 export class CreateIntegrationRequestDto {
   @ApiProperty({ example: 'DSC' })
@@ -547,10 +662,14 @@ export class CreateIntegrationRequestDto {
   @IsNotEmpty()
   type_code!: string;
 
-  @ApiProperty({ description: 'The person this request belongs to.' })
+  @ApiPropertyOptional({
+    description:
+      'The person this request belongs to. Omit to file it as "system (<API key name>)".',
+  })
+  @IsOptional()
   @IsString()
   @IsNotEmpty()
-  requester_user_id!: string;
+  requester_user_id?: string;
 
   @ApiProperty({ description: 'Company the request is raised in.' })
   @IsString()
@@ -562,7 +681,13 @@ export class CreateIntegrationRequestDto {
   @IsObject()
   form_data?: Record<string, unknown>;
 
-  @ApiPropertyOptional({ example: 'deal' })
+  /** CD-67 — ระดับความรุนแรง เมื่อประเภทนี้เป็นเคส (เช่นข้อร้องเรียนจากเว็บฟอร์ม). */
+  @ApiPropertyOptional({ enum: RequestSeverity })
+  @IsOptional()
+  @IsEnum(RequestSeverity)
+  severity?: RequestSeverity;
+
+  @ApiPropertyOptional({ example: 'opportunity' })
   @IsOptional()
   @IsString()
   ref_type?: string;
@@ -571,4 +696,178 @@ export class CreateIntegrationRequestDto {
   @IsOptional()
   @IsString()
   ref_id?: string;
+}
+
+export class FlowConditionDto {
+  @ApiProperty({ example: 'amount' })
+  @IsString()
+  @IsNotEmpty()
+  field!: string;
+
+  @ApiProperty({ enum: ['gt', 'gte', 'lt', 'lte', 'eq', 'neq', 'in'] })
+  @IsIn(['gt', 'gte', 'lt', 'lte', 'eq', 'neq', 'in'])
+  op!: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'neq' | 'in';
+
+  @ApiProperty({ example: 1000000 })
+  @IsDefined()
+  value!: unknown;
+}
+
+export class FlowAssigneeRuleDto {
+  @ApiProperty({ enum: ['keep', 'requester', 'user'] })
+  @IsIn(['keep', 'requester', 'user'])
+  type!: 'keep' | 'requester' | 'user';
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  user_id?: string;
+}
+
+/** One step of a flow, in the order the admin arranged them. */
+/** v2: who a `submitted` or `in_progress` step lands with. */
+export class FlowReceiverRuleDto {
+  @ApiProperty({ enum: ['keep', 'receiver', 'user', 'step'] })
+  @IsIn(['keep', 'receiver', 'user', 'step'])
+  type!: 'keep' | 'receiver' | 'user' | 'step';
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  user_id?: string;
+
+  /** `step`: whoever last held that step. */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  step_code?: string;
+}
+
+export class FlowStepDto {
+  @ApiProperty({ example: 'INSTALL' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(32)
+  code!: string;
+
+  @ApiProperty({ example: 'ติดตั้ง' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(255)
+  name!: string;
+
+  @ApiPropertyOptional({ type: Object })
+  @IsOptional()
+  @IsObject()
+  form_schema?: Record<string, unknown>;
+
+  @ApiPropertyOptional({ type: [SubRequestTypeDto] })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => SubRequestTypeDto)
+  sub_request_types?: SubRequestTypeDto[];
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  requires_approval?: boolean;
+
+  @ApiPropertyOptional({ type: FlowAssigneeRuleDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => FlowAssigneeRuleDto)
+  assignee_rule?: FlowAssigneeRuleDto;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  sla_hours?: number;
+
+  /** v2: the status this step sits under; its holder follows from it. */
+  @ApiPropertyOptional({ enum: SCOPE_STATUSES })
+  @IsOptional()
+  @IsIn(SCOPE_STATUSES)
+  scope_status?: ScopeStatus;
+
+  @ApiPropertyOptional({ type: FlowReceiverRuleDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => FlowReceiverRuleDto)
+  receiver_rule?: FlowReceiverRuleDto;
+
+  /** v2 approval step: where "send back" goes. */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  return_to_step?: string;
+
+  /** v2 approval step: its approvers, level by level. */
+  @ApiPropertyOptional({ type: [MatrixLevelDto] })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => MatrixLevelDto)
+  approval_levels?: MatrixLevelDto[];
+
+  /** v2 requester step: documents that must be attached before leaving it. */
+  @ApiPropertyOptional({ type: [RequiredDocDto] })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => RequiredDocDto)
+  required_docs?: RequiredDocDto[];
+}
+
+/** A way out of a step; forward exits are tried in array order. */
+export class FlowTransitionDto {
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  from_step!: string;
+
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  to_step!: string;
+
+  @ApiPropertyOptional({ type: FlowConditionDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => FlowConditionDto)
+  condition?: FlowConditionDto;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  backward?: boolean;
+}
+
+/** Publishes the next version of a type's flow; the last one is never edited. */
+export class PublishFlowDto {
+  @ApiPropertyOptional({
+    description: 'A1 passes it; A2 uses the active company.',
+  })
+  @IsOptional()
+  @IsString()
+  company_id?: string;
+
+  /** 2 = steps cover the whole path under status scopes; 1 = steps inside in_progress. */
+  @ApiPropertyOptional({ enum: [1, 2], default: 1 })
+  @IsOptional()
+  @IsIn([1, 2])
+  schema_version?: 1 | 2;
+
+  @ApiProperty({ type: [FlowStepDto] })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => FlowStepDto)
+  steps!: FlowStepDto[];
+
+  @ApiProperty({ type: [FlowTransitionDto] })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => FlowTransitionDto)
+  transitions!: FlowTransitionDto[];
 }

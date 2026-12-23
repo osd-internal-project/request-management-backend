@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  ArrayMaxSize,
   ArrayNotEmpty,
   IsArray,
   IsBoolean,
@@ -7,8 +8,10 @@ import {
   IsIn,
   IsNotEmpty,
   IsNumberString,
+  IsObject,
   IsOptional,
   IsString,
+  IsUUID,
   MaxLength,
   ValidateNested,
 } from 'class-validator';
@@ -46,6 +49,34 @@ export class MatrixLevelDto {
   @IsArray()
   @IsString({ each: true })
   userIds?: string[];
+
+  // B4 options: declared so the whitelist keeps them; `assertLevelOptions` checks their values.
+  @ApiPropertyOptional({ enum: ['any', 'all'], default: 'any' })
+  @IsOptional()
+  @IsIn(['any', 'all'])
+  mode?: 'any' | 'all';
+
+  @ApiPropertyOptional({ enum: ['always', 'reject_or_return'] })
+  @IsOptional()
+  @IsString()
+  noteRequired?: string;
+
+  @ApiPropertyOptional({
+    description: '{ field, op, value } over the request answers.',
+  })
+  @IsOptional()
+  @IsObject()
+  condition?: Record<string, unknown>;
+
+  @ApiPropertyOptional({ example: 8 })
+  @IsOptional()
+  slaHours?: number;
+
+  /** Flow v2 `supervisor` levels: whose chart to climb. */
+  @ApiPropertyOptional({ enum: ['requester', 'worker'] })
+  @IsOptional()
+  @IsIn(['requester', 'worker'])
+  chartOf?: 'requester' | 'worker';
 }
 
 export class PublishMatrixDto {
@@ -153,22 +184,22 @@ export class DecideDto {
   decision!: 'approve' | 'reject' | 'return';
 
   /**
-   * Required for every decision, not only a rejection (H2.2).
-   *
-   * Enforced in the service rather than here so that one message answers both
-   * the single and the batch path.
+   * Required unless the step's level says `noteRequired: reject_or_return` and
+   * this is an approval — checked in the service, which knows the step.
    */
-  @ApiProperty({ maxLength: 2000 })
+  @ApiPropertyOptional({ maxLength: 2000 })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
   @MaxLength(2000)
-  note!: string;
+  note?: string;
 }
 
 export class BatchDecideDto {
-  @ApiProperty({ isArray: true, type: String })
+  @ApiProperty({ isArray: true, type: String, maxItems: 50 })
   @IsArray()
   @ArrayNotEmpty()
+  // Decided one transaction at a time; a cap keeps one request from running for minutes.
+  @ArrayMaxSize(50)
   @IsString({ each: true })
   case_ids!: string[];
 
@@ -209,8 +240,22 @@ export class CreateDelegationDto {
  * APV-02 preview input (§16 หน้าที่ 3).
  *
  * Deliberately not a subset of `OpenCaseDto`: a preview names no subject and
- * carries no payload, because nothing is being opened. The requester is always
- * the caller — previewing somebody else's route would leak the org chart.
+ * carries no payload, because nothing is being opened. The *requester* is
+ * always the caller — APV-02 removes them from every level, and letting that
+ * be chosen would let anyone ask who approves for somebody else.
+ *
+ * The **chart owner** is a separate question, and it is the one this DTO used
+ * to refuse. A ladder for `request:<CODE>` climbs the chart of whoever carries
+ * the work (`AFTER_WORK.chartOwnerOf` in `requests/approval-stage.ts`), not the
+ * requester's. Without a way to say who that is, the preview on หน้าที่ 3
+ * answered with the requester's own supervisors and called them the reviewers
+ * — wrong by construction, on the screen whose whole purpose is to show the
+ * route before anyone commits to it.
+ *
+ * **The trade-off, taken deliberately:** a requester can now see who heads the
+ * chart of the person they picked as receiver. `GET /org-units` returns no
+ * `managerUserId`, so that is new information, bounded by
+ * `AccessService.assertChartOwnerInCompany` to the caller's own company.
  */
 export class PreviewChainDto {
   @ApiProperty({ example: 'request:DSC' })
@@ -231,4 +276,27 @@ export class PreviewChainDto {
   @IsOptional()
   @IsString()
   currency?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Whose chart a supervisor level climbs. Omitted means the caller — ' +
+      'which is right for the before-work ladder and wrong for the one that ' +
+      'reviews finished work.',
+  })
+  @IsOptional()
+  @IsUUID()
+  chart_owner_user_id?: string;
+}
+
+/** CD-80 — which ladder to end. */
+export class RetireMatrixDto {
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  company_id!: string;
+
+  @ApiProperty({ example: 'request:DSC' })
+  @IsString()
+  @IsNotEmpty()
+  subject_type!: string;
 }

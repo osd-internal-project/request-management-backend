@@ -178,6 +178,28 @@ describe('SUP-01 · pausing counts working time, not wall time', () => {
     expect(spent).toBe(3 * HOUR);
   });
 
+  it('counts every working day of a span that crosses several closings', () => {
+    // Mon 08:30 → Fri 17:30 is five whole 9h windows.
+    const spent = workingMsBetween(
+      bangkok('2026-10-05T08:30'),
+      bangkok('2026-10-09T17:30'),
+      calendar,
+      'H8X5',
+    );
+
+    expect(spent).toBe(45 * HOUR);
+  });
+
+  it('measures back exactly what addWorkingMs spent, across days and coverages', () => {
+    for (const coverage of ['H8X5', 'H8X7'] as const) {
+      for (const [start, hours] of [['2026-10-05T08:30', 18], ['2026-09-30T13:19', 36], ['2026-10-08T17:45', 50]] as const) {
+        const from = bangkok(start);
+        const due = addWorkingMs(from, hours * HOUR, calendar, coverage);
+        expect([coverage, start, workingMsBetween(from, due, calendar, coverage) / HOUR]).toEqual([coverage, start, hours]);
+      }
+    }
+  });
+
   it('counts every hour under H24X7', () => {
     const spent = workingMsBetween(
       bangkok('2026-08-28T18:00'),
