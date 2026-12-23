@@ -35,8 +35,8 @@ type CaseWithSteps = ApprovalCase & { steps: ApprovalStep[] };
 const HAND_OVER_ACTION_LABELS: Record<HandOverAction, string> = {
   submit: 'ส่งคำขอ',
   receive: 'รับเรื่อง',
-  assign: 'มอบหมายงาน',
-  transfer: 'โอนงาน',
+  assign: 'โอนงาน',
+  transfer: 'มอบหมายงาน',
   change_receiver: 'เปลี่ยนผู้รับ',
   advance: 'เลื่อนขั้นงาน',
   complete: 'ดำเนินการเสร็จ',

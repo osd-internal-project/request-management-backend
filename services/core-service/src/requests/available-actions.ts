@@ -232,6 +232,7 @@ export const ACTIONS: readonly ActionSpec[] = [
     fields: [],
   },
   {
+    // On screen this is "โอนงาน"; `transfer` below is "มอบหมายงาน" (23 ธ.ค. 2569).
     action: 'assign',
     // Handing the work on does not move the request; it changes who carries
     // it. Narrowed per flow by `assignableFrom`.
@@ -646,7 +647,7 @@ const REPLACED_BY_FLOW_V2: ReadonlySet<RequestAction> = new Set([
  * Where work can be handed on (user decision 23 ธ.ค. 2569): only while the
  * receiving side has it. A draft, a returned request or finished work is with
  * the requester, and one waiting for approval is with its approvers — the old
- * holder pressing มอบหมาย there moved work nobody had.
+ * holder pressing โอนงาน there moved work nobody had.
  *
  * A v2 flow also has steps the requester holds, handed on by the requester.
  * Its approval steps are handed on through delegation, not `assign`.
