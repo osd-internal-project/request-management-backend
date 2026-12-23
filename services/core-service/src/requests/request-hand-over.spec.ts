@@ -50,6 +50,16 @@ describe('request hand-over: who is told when the work changes hands', () => {
     ).toEqual(['worker']);
   });
 
+  it('the requester sends finished work back: the person responsible', () => {
+    expect(
+      handOverRecipients(
+        facts({ status: 'completed', assigneeUserId: 'worker' }),
+        facts({ status: 'in_progress', assigneeUserId: 'worker' }),
+        'requester',
+      ),
+    ).toEqual(['worker']);
+  });
+
   it('moment 7 — assigning while still submitted: the new assignee, once', () => {
     expect(
       handOverRecipients(

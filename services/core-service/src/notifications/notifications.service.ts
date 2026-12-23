@@ -41,6 +41,7 @@ const HAND_OVER_ACTION_LABELS: Record<HandOverAction, string> = {
   advance: 'เลื่อนขั้นงาน',
   complete: 'ดำเนินการเสร็จ',
   return: 'ส่งกลับให้แก้ไข',
+  reopen: 'ส่งกลับให้แก้งาน',
   approval: 'อนุมัติ',
 };
 

@@ -20,6 +20,7 @@ export type HandOverAction =
   | 'advance'
   | 'complete'
   | 'return'
+  | 'reopen'
   | 'approval';
 
 const SCOPE_OF: Record<string, ScopeStatus | null> = {
