@@ -235,7 +235,7 @@ flowchart TD
 | `request.read.all` | ทุกใบในบริษัท | ❌ ไม่ให้ authority อะไรเลย |
 
 **ทุกช่องขวา intersect กับ permission ที่ role ถืออยู่เสมอ** — grant ไม่เคยยื่น permission ที่ role ไม่มี
-นั่นคือสิ่งที่ทำให้ `assertSeparationOfDuties` ยังมีความหมาย
+สิทธิ์ของคนจึงมาจาก role ที่เดียวเสมอ
 
 ---
 
@@ -375,8 +375,8 @@ APV-02             →  คุณเอ ≠ คุณบี  →  ผ่าน
 
 **สิ่งที่ต้องอ่านจากตารางนี้**
 
-- **`admin` ไม่มี `approval.decide` เลย** — เป็น separation of duties ตาม §5.4
-  ผู้ดูแลระบบตั้งค่าตารางอำนาจได้ แต่อนุมัติแทนใครไม่ได้ บังคับด้วย `assertSeparationOfDuties`
+- **`admin` ไม่มี `approval.decide` และ `request.create`** — ผู้ดูแลระบบตั้งค่าได้ แต่ทำงานผ่านบทบาทงานของตัวเองที่ถือคู่
+  (กฎแยกหน้าที่ §5.4 ถูกยกเลิก 14 ธ.ค. 2569 ตามการตัดสินของผู้ใช้ — `admin` ดูช่อง `x-sensitive` ได้)
 - **`integration.*` ไม่ได้อยู่ใน role ของคนเลยสักตัว** (AUTH-06) — เป็น scope ของ service account เท่านั้น
 - **`receiver` เป็น role เดียวนอกจาก `employee` ที่ถือ `request.complete`** — REQ-08 จะไม่มีคนทำเลยถ้าไม่มี role นี้
 - `cfo` / `ceo` มีอยู่เพราะ `roleHolders()` ค้นด้วย code เหล่านี้ตรง ๆ ถ้าไม่มี executive จะถูกใช้ตอบแทนทั้งสองชั้น → บันไดสามชั้นจะ resolve เป็นคนเดิมซ้ำ

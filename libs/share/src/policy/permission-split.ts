@@ -10,6 +10,8 @@ export const SPLIT_GRANTS = {
     'crm.quotation.read',
     'crm.order.read',
     'crm.target.read',
+    // การ์ดเลขหมายที่จองบนหน้าดีล (22 ธ.ค. 2569) — เคยเห็นด้วย crm.deal.read
+    'crm.phonenumber.read',
   ],
   'crm.sales.manage': [
     'crm.deal.manage',
@@ -25,7 +27,12 @@ export const SPLIT_GRANTS = {
     'agent.research.read',
     'agent.products.read',
     'agent.proposal.read',
+    // แดชบอร์ดงานขายบน Lead (14 ธ.ค. 2569) — รายการทำงานของคนที่ถือ Lead
+    'crm.followup.read',
+    'crm.weeklysummary.read',
   ],
+  // ภาพรวมและเทียบรายคน — เฉพาะผู้ที่เห็น Lead ทั้งบริษัท
+  'crm.lead.read.all': ['crm.salesoverview.read', 'crm.salesexecutive.read'],
   'crm.lead.manage': [
     'crm.targetaccount.manage',
     'agent.find.manage',

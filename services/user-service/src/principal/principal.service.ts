@@ -222,6 +222,7 @@ export class PrincipalService {
       sensitiveFieldsAll,
       ledUnitIds,
       levelUnitIds,
+      memberUnitIds,
       scoped,
     ] = await Promise.all([
       this.policy.resolveVisibleSensitiveFields(permissions),
@@ -232,6 +233,7 @@ export class PrincipalService {
         activeCompanyId,
         visibilityLevels,
       ),
+      this.org.memberUnitIdsOf(orgUnitId, activeCompanyId),
       /*
         Resolved alongside the groups they lead, not after: this runs while
         building the principal for *every* request, and a serial round trip
@@ -253,6 +255,7 @@ export class PrincipalService {
       supervisorUserId: user.supervisorUserId,
       ledUnitIds,
       levelUnitIds,
+      memberUnitIds,
       scopedUnitIds: scoped.readUnits,
       scopedActUnitIds: scoped.actUnits,
       scopedUserIds: scoped.readUsers,
@@ -279,7 +282,7 @@ export class PrincipalService {
     payload: KeycloakJwtPayload,
     keycloakRoles: readonly string[],
   ): Promise<User> {
-    const { user, relinkedFrom } = await this.users.upsertFromClaims({
+    const { user, relinkedFrom, matchedBy } = await this.users.upsertFromClaims({
       keycloakRoles,
       keycloakId: payload.sub,
       username: payload.preferred_username,
@@ -304,7 +307,7 @@ export class PrincipalService {
         resourceType: 'user',
         resourceId: user.id,
         before: { keycloakId: relinkedFrom },
-        after: { keycloakId: user.keycloakId },
+        after: { keycloakId: user.keycloakId, matchedBy },
       });
     }
 

@@ -24,14 +24,21 @@ import {
   PresalesPartnerRepository,
   PresalesPartnerFileRepository,
   SolutionVersionRepository,
+  PresalesProjectTypeRepository,
+  PresalesRequestRepository,
+  PresalesRequestStatusEventRepository,
 } from './solution.repositories';
+import { WorkflowTriggerModule } from '../workflow-trigger/workflow-trigger.module';
+import { PresalesStatusService } from './presales-status.service';
+import { PresalesRequestsService } from './presales-requests.service';
+import { ProjectTypesService } from './project-types.service';
 
 /**
  * CD-11 Pre-Sales — the domain half. The service itself needs object
  * storage, so it lives with the controller in {@link PresalesHttpModule}.
  */
 @Module({
-  imports: [CrmModule, RequestsModule],
+  imports: [CrmModule, RequestsModule, WorkflowTriggerModule],
   providers: [
     SolutionRepository,
     SolutionVersionRepository,
@@ -54,6 +61,14 @@ import {
     QuotationRepository,
     CrmConfigRepository,
     PrismaTransactionService,
+    // CD-297 — here, not in the HTTP half: a request submitted through the
+    // external API must be indexed and its form checked too.
+    PresalesProjectTypeRepository,
+    PresalesRequestRepository,
+    PresalesRequestStatusEventRepository,
+    ProjectTypesService,
+    PresalesRequestsService,
+    PresalesStatusService,
   ],
   exports: [
     CrmModule,
@@ -78,6 +93,9 @@ import {
     OpportunityRepository,
     CrmConfigRepository,
     PrismaTransactionService,
+    ProjectTypesService,
+    PresalesRequestsService,
+    PresalesStatusService,
   ],
 })
 export class PresalesModule {}

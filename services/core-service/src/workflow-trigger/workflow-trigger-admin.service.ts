@@ -14,12 +14,14 @@ import {
   WorkflowTriggerRepository,
 } from './workflow-trigger.repository';
 import {
+  LINE_APPROVAL_EVENT,
   sampleVariables,
   triggerProblems,
   WORKFLOW_TRIGGER_EVENTS,
 } from './workflow-trigger-rules';
 import {
   CreateWorkflowTriggerDto,
+  LineApprovalOptionDto,
   UpdateWorkflowTriggerDto,
   WorkflowStartRowDto,
   WorkflowTriggerEventDto,
@@ -82,7 +84,22 @@ export class WorkflowTriggerAdminService {
       variables: [...spec.variables],
       filters_by_type: spec.filter !== null,
       filter_kind: spec.filter?.kind ?? null,
+      started_by: spec.startedBy ?? 'event',
     }));
+  }
+
+  /**
+   * อนุมัติผ่าน LINE — what an approval level may point at: this company's
+   * `approval.line` triggers. Names only (no channel), for the level form of the
+   * approval matrix and the flow builder.
+   */
+  async lineApprovalOptions(actor: Principal): Promise<LineApprovalOptionDto[]> {
+    const rows = (await this.triggers.findMany({
+      where: { companyId: actor.activeCompanyId, eventKey: LINE_APPROVAL_EVENT },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, name: true, active: true },
+    })) as { id: string; name: string; active: boolean }[];
+    return rows.map((row) => ({ id: row.id, name: row.name, active: row.active }));
   }
 
   async list(actor: Principal): Promise<WorkflowTriggerRowDto[]> {

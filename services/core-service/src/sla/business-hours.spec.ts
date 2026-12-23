@@ -211,3 +211,53 @@ describe('SUP-01 · pausing counts working time, not wall time', () => {
     expect(spent).toBe(24 * HOUR);
   });
 });
+
+describe('a lunch break is not working time (OSD, 14 Dec 2026)', () => {
+  const lunch: WorkingCalendar = { ...DEFAULT_CALENDAR, breakStartMinute: 720, breakEndMinute: 780 };
+
+  it('makes 08:30–17:30 an 8-hour day: 8 hours from opening end at closing', () => {
+    const due = addWorkingMs(bangkok('2026-12-14T08:30'), 8 * HOUR, lunch, 'H8X5');
+    expect(asBangkok(due)).toBe('2026-12-14T17:30');
+  });
+
+  it('makes 80 hours ten working days, across the weekend', () => {
+    const due = addWorkingMs(bangkok('2026-12-14T08:30'), 80 * HOUR, lunch, 'H8X5');
+    expect(asBangkok(due)).toBe('2026-12-25T17:30');
+  });
+
+  it('skips the hour a budget would otherwise spend over lunch', () => {
+    const due = addWorkingMs(bangkok('2026-12-14T11:00'), 2 * HOUR, lunch, 'H8X5');
+    expect(asBangkok(due)).toBe('2026-12-14T14:00');
+  });
+
+  it('starts counting at 13:00 for work raised during lunch', () => {
+    const due = addWorkingMs(bangkok('2026-12-14T12:20'), HOUR, lunch, 'H8X5');
+    expect(asBangkok(due)).toBe('2026-12-14T14:00');
+  });
+
+  it('counts a span across lunch without the break', () => {
+    const spent = workingMsBetween(bangkok('2026-12-14T11:00'), bangkok('2026-12-14T14:00'), lunch, 'H8X5');
+    expect(spent / HOUR).toBe(2);
+  });
+
+  it('counts nothing for a span inside lunch', () => {
+    const spent = workingMsBetween(bangkok('2026-12-14T12:10'), bangkok('2026-12-14T12:50'), lunch, 'H8X5');
+    expect(spent).toBe(0);
+  });
+
+  it('measures back exactly what addWorkingMs spent', () => {
+    for (const coverage of ['H8X5', 'H8X7'] as const) {
+      for (const [start, hours] of [['2026-10-05T08:30', 18], ['2026-09-30T12:19', 36], ['2026-10-08T17:45', 50], ['2026-10-07T11:15', 3]] as const) {
+        const from = bangkok(start);
+        const due = addWorkingMs(from, hours * HOUR, lunch, coverage);
+        expect([coverage, start, workingMsBetween(from, due, lunch, coverage) / HOUR]).toEqual([coverage, start, hours]);
+      }
+    }
+  });
+
+  it('ignores a break outside the window', () => {
+    const odd: WorkingCalendar = { ...DEFAULT_CALENDAR, breakStartMinute: 1080, breakEndMinute: 1140 };
+    const due = addWorkingMs(bangkok('2026-12-14T08:30'), 9 * HOUR, odd, 'H8X5');
+    expect(asBangkok(due)).toBe('2026-12-14T17:30');
+  });
+});

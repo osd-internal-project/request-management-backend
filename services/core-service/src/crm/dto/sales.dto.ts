@@ -198,10 +198,14 @@ export class CreateLeadDto {
   @MaxLength(120)
   product_group?: string;
 
-  @ApiPropertyOptional({ example: 'Finance' })
+  @ApiPropertyOptional({
+    example: 'Finance',
+    description:
+      'Product Group ที่เป็น Solution เลือกได้หลายรายการ คั่นด้วยจุลภาค เช่น "Router, Switch"',
+  })
   @IsOptional()
   @IsString()
-  @MaxLength(120)
+  @MaxLength(1000)
   sub_product?: string;
 
   @ApiPropertyOptional({
@@ -1237,6 +1241,36 @@ export class CrmDashboardQueryDto {
   @IsOptional()
   @IsIn(['mine', 'team'])
   view?: 'mine' | 'team';
+}
+
+/**
+ * แดชบอร์ดงานขายบน Lead — ตัวกรองเจ้าของ (แคบลงได้อย่างเดียว) และช่วงรายงานของ
+ * หน้า Follow-up / Weekly Summary. `from`/`to` ต้องมาคู่กัน.
+ */
+export class LeadSalesDashboardQueryDto {
+  @ApiPropertyOptional({
+    description:
+      'เฉพาะ Lead ของพนักงานคนนี้ · `unassigned` = กองกลาง — นอกขอบเขตที่เห็นได้ถูกเมิน',
+  })
+  @IsOptional()
+  @IsString()
+  owner_id?: string;
+
+  @ApiPropertyOptional({
+    example: '2026-12-14',
+    description: 'วันแรกของช่วงรายงาน (เวลาไทย) — ต้องส่งคู่กับ `to`',
+  })
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  from?: string;
+
+  @ApiPropertyOptional({
+    example: '2026-12-20',
+    description: 'วันสุดท้ายของช่วง นับรวม (เวลาไทย) — ยาวได้ไม่เกิน 1 ปี',
+  })
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  to?: string;
 }
 
 export const SALES_TARGET_SCOPES = ['user', 'org_unit'] as const;

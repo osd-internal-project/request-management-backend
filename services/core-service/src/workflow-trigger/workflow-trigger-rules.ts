@@ -8,6 +8,7 @@
  */
 import { DOMAIN_EVENTS, type DomainEvent } from '../events/event-catalog';
 import { EMAIL_INTENTS } from '../mail/mail-rules';
+import { PRESALES_ACTIONS } from '../presales/presales-status-rules';
 
 export { nextAttemptDelayMs } from '../webhook/webhook-rules';
 
@@ -20,6 +21,12 @@ export type TriggerVariables = Record<string, string>;
 interface TriggerEventSpec {
   /** Shown in the admin screen. */
   label: string;
+  /**
+   * `event` (default): every occurrence of the domain event starts it.
+   * `approval_level`: never started by an event — only an approval level that
+   * names the trigger (`LevelOptions.line`) starts it, per approver.
+   */
+  startedBy?: 'event' | 'approval_level';
   /** What the resource id of a start is. */
   resourceType: string;
   /** The workflow's Start inputs this event sends, in order. */
@@ -39,7 +46,8 @@ interface TriggerEventSpec {
  * lead status codes from CRM settings (`qualified`) — configuration, so the
  * screen offers whatever codes exist and nothing here names one.
  */
-export type TriggerFilterKind = 'request_type' | 'lead_status' | 'email_intent';
+export type TriggerFilterKind =
+  'request_type' | 'lead_status' | 'email_intent' | 'presales_action';
 
 interface TriggerFilter {
   kind: TriggerFilterKind;
@@ -68,6 +76,41 @@ const EMAIL_INTENT_FILTER: TriggerFilter = {
   field: 'intent',
   pattern: new RegExp(`^(${EMAIL_INTENTS.join('|')})$`),
 };
+
+/** CD-298 — which gate button was pressed — `PRESALES_ACTIONS`, fixed in code. */
+const PRESALES_ACTION_FILTER: TriggerFilter = {
+  kind: 'presales_action',
+  field: 'action',
+  pattern: new RegExp(`^(${PRESALES_ACTIONS.join('|')})$`),
+};
+
+/**
+ * 18 ธ.ค. 2569 — อนุมัติผ่าน LINE. Not a domain event: `LineApprovalDispatchService`
+ * starts a trigger of this kind for each approver of a step whose level names it.
+ */
+export const LINE_APPROVAL_EVENT = 'approval.line';
+
+/** What one LINE approval card is about — built by `LineApprovalDispatchService`. */
+export const LINE_APPROVAL_VARIABLES = [
+  'requestId',
+  'requestNo',
+  'typeCode',
+  'typeName',
+  'companyId',
+  'caseId',
+  'approvalStepId',
+  'stepNo',
+  'stepCount',
+  'approverUserId',
+  'approverEmail',
+  'approverName',
+  'approverLineUserId',
+  'onBehalfOfName',
+  'requesterName',
+  'summaryText',
+  'amountText',
+  'webUrl',
+] as const;
 
 /** `-` is what a workflow template reads as "none" (see process-refs.dto). */
 const NONE = '-';
@@ -169,9 +212,51 @@ export const WORKFLOW_TRIGGER_EVENTS: Readonly<
       companyId: text(p.company_id),
     }),
   },
+  /*
+    CD-298 — a gate button on a Pre-Sales request. The resource is the press
+    itself, so every press starts the workflow that decides the gate.
+  */
+  [DOMAIN_EVENTS.presalesActionRequested]: {
+    label: 'กดปุ่มด่านของคำขอ Pre-Sales',
+    resourceType: 'presales_action',
+    variables: [
+      'actionId',
+      'action',
+      'requestId',
+      'requestNo',
+      'actorUserId',
+      'actorEmail',
+      'note',
+      'companyId',
+    ],
+    filter: PRESALES_ACTION_FILTER,
+    resourceIdOf: (p) => String(p.action_id),
+    variablesOf: (p) => ({
+      actionId: text(p.action_id),
+      action: text(p.action),
+      requestId: text(p.request_id),
+      requestNo: text(p.request_no),
+      actorUserId: text(p.actor_user_id),
+      actorEmail: text(p.actor_email),
+      note: text(p.note),
+      companyId: text(p.company_id),
+    }),
+  },
   [DOMAIN_EVENTS.requestSubmitted]: requestEvent('ยื่นคำขอ'),
   [DOMAIN_EVENTS.requestApproved]: requestEvent('คำขอได้รับอนุมัติ'),
   [DOMAIN_EVENTS.requestCompleted]: requestEvent('คำขอปิดงานแล้ว'),
+  [LINE_APPROVAL_EVENT]: {
+    label: 'อนุมัติผ่าน LINE (ขั้นอนุมัติที่ติ๊กไว้)',
+    startedBy: 'approval_level',
+    resourceType: 'approval_step',
+    variables: LINE_APPROVAL_VARIABLES,
+    filter: null,
+    resourceIdOf: (p) => `${String(p.approvalStepId)}:${String(p.approverUserId)}`,
+    variablesOf: (p) =>
+      Object.fromEntries(
+        LINE_APPROVAL_VARIABLES.map((name) => [name, text(p[name])]),
+      ),
+  },
   [DOMAIN_EVENTS.esignCompleted]: {
     label: 'ลงนามอิเล็กทรอนิกส์ครบ',
     resourceType: 'esign_envelope',
@@ -188,6 +273,11 @@ export const WORKFLOW_TRIGGER_EVENTS: Readonly<
 };
 
 export const TRIGGER_EVENT_KEYS = Object.keys(WORKFLOW_TRIGGER_EVENTS);
+
+/** The keys a domain event starts — every kind but those an approval level starts. */
+export const EVENT_STARTED_KEYS = TRIGGER_EVENT_KEYS.filter(
+  (key) => WORKFLOW_TRIGGER_EVENTS[key].startedBy !== 'approval_level',
+);
 
 /**
  * Events whose trigger starts a workflow for a Lead. While a company has an
@@ -251,6 +341,49 @@ export function sampleVariables(
   );
 }
 
+/** A field's value as one line of a LINE card. */
+function answerText(value: unknown, field: { type: string; trueLabel?: string; falseLabel?: string }): string {
+  if (value === null || value === undefined || value === '') return '';
+  if (field.type === 'table') {
+    return Array.isArray(value) && value.length ? `${value.length} รายการ` : '';
+  }
+  if (field.type === 'boolean') {
+    return value === true ? (field.trueLabel ?? 'ใช่') : (field.falseLabel ?? 'ไม่ใช่');
+  }
+  if (Array.isArray(value)) return value.map(String).join(', ');
+  if (typeof value === 'object') return '';
+  return String(value).replace(/\s+/g, ' ').trim();
+}
+
+/** Cap on the card's summary — LINE's flex text has room, the approver's attention less. */
+export const SUMMARY_MAX = 1500;
+
+/**
+ * "ชื่อช่อง: ค่า" per answered field, in the form's order. Sensitive fields
+ * (`x-sensitive`) never leave the system on a LINE card — the approver opens
+ * the web for those.
+ */
+export function lineSummaryText(
+  fields: readonly {
+    key: string;
+    label: string;
+    type: string;
+    sensitive?: boolean;
+    trueLabel?: string;
+    falseLabel?: string;
+  }[],
+  answers: Readonly<Record<string, unknown>>,
+): string {
+  const lines: string[] = [];
+  for (const field of fields) {
+    if (field.sensitive) continue;
+    const value = answerText(answers[field.key], field);
+    if (value) lines.push(`${field.label}: ${value}`);
+  }
+  const all = lines.join('\n');
+  return all.length > SUMMARY_MAX ? `${all.slice(0, SUMMARY_MAX - 1)}…` : all;
+}
+
 /** OSD Workflow channel ids are lowercase alphanumerics (cuid). */
 const CHANNEL_ID = /^[a-z0-9]{10,64}$/;
 
@@ -274,7 +407,7 @@ export function triggerProblems(input: {
     problems.push({
       field: 'type_codes',
       reason:
-        'เหตุการณ์นี้กรองไม่ได้ — กรองได้เฉพาะประเภทคำขอ สถานะ Lead หรือผลจัดประเภทอีเมล',
+        'เหตุการณ์นี้กรองไม่ได้ — กรองได้เฉพาะประเภทคำขอ สถานะ Lead ผลจัดประเภทอีเมล หรือปุ่มด่าน Pre-Sales',
     });
   }
   const filter = spec?.filter;
@@ -287,7 +420,9 @@ export function triggerProblems(input: {
           ? `รหัสสถานะ Lead ไม่ถูกต้อง: ${bad.join(', ')} (ตัวพิมพ์เล็ก เช่น qualified)`
           : filter.kind === 'email_intent'
             ? `ผลจัดประเภทอีเมลไม่ถูกต้อง: ${bad.join(', ')} (ใช้ได้: ${EMAIL_INTENTS.join(', ')})`
-            : `รหัสประเภทคำขอไม่ถูกต้อง: ${bad.join(', ')}`,
+            : filter.kind === 'presales_action'
+              ? `รหัสปุ่มไม่ถูกต้อง: ${bad.join(', ')} (ใช้ได้: ${PRESALES_ACTIONS.join(', ')})`
+              : `รหัสประเภทคำขอไม่ถูกต้อง: ${bad.join(', ')}`,
     });
   }
   if (input.channelId !== undefined && !CHANNEL_ID.test(input.channelId)) {

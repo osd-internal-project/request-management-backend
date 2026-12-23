@@ -175,6 +175,7 @@ import {
 } from './handover.repositories';
 import { SalesReportService } from './sales-report.service';
 import { CrmDashboardService } from './crm-dashboard.service';
+import { LeadSalesDashboardService } from './lead-sales-dashboard.service';
 import { SalesTargetsService } from './sales-targets.service';
 import { SalesTargetApprovalSyncService } from './sales-target-approval-sync.service';
 import { OpportunityStaleMonitorService } from './opportunity-stale-monitor.service';
@@ -187,6 +188,7 @@ import { CampaignEventsService } from './campaign-events.service';
 import { CampaignRegistrationWriter } from './campaign-registration.writer';
 import { LeadWorkflowService } from './lead-workflow.service';
 import { LeadWorkflowSyncService } from './lead-workflow-sync.service';
+import { FilesModule } from '../files/files.module';
 
 /**
  * CRM ระยะ 1 — Customer Master (CD-59 / CM-01…09) + the parts of มุมมอง 360°
@@ -198,6 +200,7 @@ import { LeadWorkflowSyncService } from './lead-workflow-sync.service';
  */
 @Module({
   imports: [
+    FilesModule,
     RunNumberClientModule,
     AccessModule,
     RequestsModule,
@@ -343,6 +346,7 @@ import { LeadWorkflowSyncService } from './lead-workflow-sync.service';
     SalesHandoverRepository,
     SalesReportService,
     CrmDashboardService,
+    LeadSalesDashboardService,
     SalesTargetsService,
     SalesTargetApprovalSyncService,
     SalesTargetRepository,
@@ -412,6 +416,7 @@ import { LeadWorkflowSyncService } from './lead-workflow-sync.service';
     ContractsService,
     SalesReportService,
     CrmDashboardService,
+    LeadSalesDashboardService,
     SalesTargetsService,
     CampaignsService,
     // CD-268 — the MACOM campaign plan works on these

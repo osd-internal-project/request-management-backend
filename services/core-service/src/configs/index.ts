@@ -1,4 +1,4 @@
-import { keyringFromEnv } from '@request-management/share';
+import { keyringFromEnv, s3OptionsFromEnv } from '@request-management/share';
 import { parseCompanyDbs } from '../erp/sap-b1.config';
 
 export default () => ({
@@ -137,6 +137,19 @@ export default () => ({
     pollIntervalMs: Number(process.env.MAIL_POLL_INTERVAL_MS ?? 60000),
     /** ตอนเริ่ม ย้อนดู inbox กี่ชั่วโมง. */
     pollLookbackHours: Number(process.env.MAIL_POLL_LOOKBACK_HOURS ?? 24),
+  },
+  notifications: {
+    /** Notification email. No SMTP_HOST = nothing is sent (logged, recorded `failed`). */
+    smtp: {
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT ?? 587),
+      secure: process.env.SMTP_SECURE === 'true',
+      user: process.env.SMTP_USER,
+      pass: process.env.SMTP_PASS,
+      from: process.env.SMTP_FROM,
+      tlsServername: process.env.SMTP_TLS_SERVERNAME,
+      helo: process.env.SMTP_HELO,
+    },
   },
   teams: {
     mode: process.env.TEAMS_MODE ?? 'off',
@@ -450,18 +463,11 @@ export default () => ({
   },
 
   /**
-   * ที่เก็บไฟล์แนบ (REQ-03) — `minio` ต่อ MinIO จริง · `memory` เก็บใน process
-   * ใช้ตอน dev/test ที่ไม่มี MinIO. S3 เจ้าอื่นในอนาคต = เพิ่ม mode ใหม่ใน libs/share.
+   * ที่เก็บไฟล์แนบ (REQ-03) — `s3` ต่อที่เก็บแบบ S3 (Huawei OBS, หรือ MinIO ตอน dev
+   * ด้วย `S3_PATH_STYLE=true`) · `memory` เก็บใน process ใช้ตอน dev/test.
    */
   storage: {
-    mode: process.env.STORAGE_MODE ?? 'minio',
-    minio: {
-      endPoint: process.env.MINIO_ENDPOINT ?? '',
-      port: Number(process.env.MINIO_PORT ?? 9000),
-      useSSL: process.env.MINIO_USE_SSL === 'true',
-      accessKey: process.env.MINIO_ACCESSKEY ?? '',
-      secretKey: process.env.MINIO_SECRETKEY ?? '',
-      bucket: process.env.MINIO_BUCKET ?? '',
-    },
+    mode: process.env.STORAGE_MODE ?? 's3',
+    s3: s3OptionsFromEnv(),
   },
 });

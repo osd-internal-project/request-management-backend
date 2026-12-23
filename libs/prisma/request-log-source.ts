@@ -146,12 +146,12 @@ export interface CatalogType {
 }
 
 /** Every `XX-NN` row of `10_LIST_REQUEST_TYPE` across the logs, one per code. */
-export function readTypes(dir: string): CatalogType[] {
+export function readTypes(dir: string, skip: ReadonlySet<string> = SKIP_TYPES): CatalogType[] {
   const seen = new Map<string, Omit<CatalogType, 'code'>[]>();
   for (const rows of sheetFromAll(dir, '10_LIST_REQUEST_TYPE')) {
     for (const row of rows) {
       const code = text(row, 'A');
-      if (!TYPE_CODE.test(code) || SKIP_TYPES.has(code)) continue;
+      if (!TYPE_CODE.test(code) || skip.has(code)) continue;
       const list = seen.get(code) ?? [];
       list.push({
         name: text(row, 'B').replace(/\s+/g, ' '),

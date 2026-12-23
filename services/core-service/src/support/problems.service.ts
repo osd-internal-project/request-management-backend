@@ -33,6 +33,7 @@ import {
   ServiceProblemRepository,
   ServiceWorkOrderRepository,
 } from './support.repositories';
+import { DocumentNumbersService } from '../run-number/document-numbers.service';
 
 interface ProblemRow {
   id: string;
@@ -96,6 +97,7 @@ export class ProblemsService {
     private readonly people: CompanyMemberRepository,
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
+    private readonly numbers: DocumentNumbersService,
   ) {}
 
   /** Groups of repeated corrective jobs that look like one problem. */
@@ -179,8 +181,7 @@ export class ProblemsService {
       companyId,
       dto.work_order_ids ?? [],
     );
-    const count = await this.problems.count({ where: { companyId } });
-    const problemNo = `PRB-${String(count + 1).padStart(6, '0')}`;
+    const problemNo = await this.numbers.next('SERVICE_PROBLEM', companyId);
     const row = await this.transactions.execute(async (prisma) => {
       const created = await prisma.serviceProblem.create({
         data: {

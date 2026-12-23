@@ -34,6 +34,7 @@ function monitorWith(options: {
   near?: unknown[][];
   steps?: unknown[][];
   percent?: number | null;
+  warnHours?: number[];
 }) {
   const clocks = options.clocks ?? [[]];
   const near = options.near ?? [[]];
@@ -61,6 +62,13 @@ function monitorWith(options: {
         }),
       },
       slaConfig: { findFirst: jest.fn(() => Promise.resolve(null)) },
+      requestType: {
+        findMany: jest.fn(() =>
+          Promise.resolve(
+            (options.warnHours ?? []).map((slaWarnHours) => ({ slaWarnHours })),
+          ),
+        ),
+      },
       approvalStep: {
         findMany: jest.fn(() => Promise.resolve(steps.shift() ?? [])),
         update: jest.fn(() => Promise.resolve({})),
@@ -194,6 +202,104 @@ describe('SUP-02: escalation reaches whoever is holding the work up', () => {
     await monitor.sweep(AT);
 
     expect(warned).toEqual(['user-worker']);
+  });
+});
+
+describe('SLA warning lead time per request type (rule table 15 Dec 2026)', () => {
+  type NearWhere = {
+    state: string;
+    warnedAt: null;
+    dueAt: { gte: Date; lt: Date };
+    request: { requestType: { slaWarnHours: number | null } };
+  };
+  const nearQueries = (findMany: jest.Mock): NearWhere[] =>
+    (findMany.mock.calls as [{ where: Partial<NearWhere> }][])
+      .map(([args]) => args.where)
+      .filter((where): where is NearWhere => 'gte' in (where.dueAt ?? {}));
+  const hoursAhead = (where: NearWhere) =>
+    (where.dueAt.lt.getTime() - AT.getTime()) / 3_600_000;
+
+  it('rows 1-2: a type with no setting is warned 4 hours ahead, not earlier', async () => {
+    const { monitor, findMany } = monitorWith({});
+
+    await monitor.sweep(AT);
+
+    const [query] = nearQueries(findMany);
+    expect(hoursAhead(query)).toBe(4);
+    expect(query.request.requestType.slaWarnHours).toBeNull();
+  });
+
+  it('row 2: a type set to 8 hours is warned 8 hours ahead, and only that type', async () => {
+    const { monitor, findMany } = monitorWith({ warnHours: [8] });
+
+    await monitor.sweep(AT);
+
+    const queries = nearQueries(findMany);
+    expect(queries.map(hoursAhead)).toEqual([4, 8]);
+    expect(queries.map((q) => q.request.requestType.slaWarnHours)).toEqual([
+      null,
+      8,
+    ]);
+  });
+
+  it('rows 3 and 5: a clock already warned is never asked for again', async () => {
+    const { monitor, findMany } = monitorWith({ warnHours: [8] });
+
+    await monitor.sweep(AT);
+
+    for (const query of nearQueries(findMany)) {
+      expect(query.warnedAt).toBeNull();
+    }
+  });
+
+  it('rows 4, 6, 8: only a running clock is warned — paused, met and cancelled are skipped', async () => {
+    const { monitor, findMany } = monitorWith({ warnHours: [8] });
+
+    await monitor.sweep(AT);
+
+    for (const query of nearQueries(findMany)) {
+      expect(query.state).toBe('running');
+    }
+  });
+
+  it('row 7: a deadline already passed gets no warning, only the breach path', async () => {
+    const { monitor, findMany } = monitorWith({});
+
+    await monitor.sweep(AT);
+
+    expect(nearQueries(findMany)[0].dueAt.gte).toEqual(AT);
+  });
+
+  it('row 9: with no clock in the window nobody is told', async () => {
+    const { monitor, warned } = monitorWith({ warnHours: [8] });
+
+    const result = await monitor.sweep(AT);
+
+    expect(warned).toEqual([]);
+    expect(result.warned).toBe(0);
+  });
+
+  it('row 10: a lead time longer than the SLA warns on the first sweep after the clock starts', async () => {
+    const { monitor, warned, clockWrites } = monitorWith({
+      warnHours: [168],
+      near: [[], [overdueClock({ requestType: { slaHours: 8 } })]],
+    });
+
+    await monitor.sweep(AT);
+
+    expect(warned).toEqual(['user-worker']);
+    expect(clockWrites).toContainEqual({ warnedAt: AT });
+  });
+
+  it('row 11: the lead time is read on every sweep, so a new value reaches open requests', async () => {
+    const lead = [8];
+    const { monitor, findMany } = monitorWith({ warnHours: lead });
+
+    await monitor.sweep(AT);
+    lead[0] = 24;
+    await monitor.sweep(AT);
+
+    expect(nearQueries(findMany).map(hoursAhead)).toEqual([4, 8, 4, 24]);
   });
 });
 

@@ -177,7 +177,7 @@ service account ถือได้เฉพาะ `integration.request.create` �
 | id | use case | หมายเหตุ |
 |---|---|---|
 | UC-U01 | เข้าสู่ระบบด้วย Keycloak PKCE | ไม่มีหน้า login ของเราเอง · middleware `proxy.ts` เด้งไป `/api/auth/login` · **ไม่มีที่ใดในระบบรับ password** |
-| UC-U02 | ต่ออายุ session อัตโนมัติ (AUTH-02) | idle timeout 15 นาที เป็น `maxAge` ของ cookie เขียนใหม่ทุกครั้งที่ refresh |
+| UC-U02 | ต่ออายุ session อัตโนมัติ (AUTH-02) | idle timeout 60 นาที (ตั้งได้ด้วย `SESSION_IDLE_TIMEOUT_SECONDS`) เป็น `maxAge` ของ cookie เขียนใหม่ทุกครั้งที่ refresh; เตือน 2 นาทีก่อนหมดเวลา และนับ activity รวมทุก tab |
 | UC-U03 | ออกจากระบบทุกที่ (AUTH-03) | revoke refresh token + `end_session_url` ของ Keycloak |
 | UC-U04 | สลับบริษัท (AUTH-05) | backend validate ก่อน แล้วจึงเขียน cookie `active_company` |
 | UC-U05 | คนที่ยังไม่ถูกจัดสังกัด | `orgUnitId = null` → `pending_org_assignment` → หน้าแรกถูกแทนด้วยประกาศ "รอผู้ดูแลจัดสังกัดทีม" |

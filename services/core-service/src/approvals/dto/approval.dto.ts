@@ -192,6 +192,16 @@ export class DecideDto {
   @IsString()
   @MaxLength(2000)
   note?: string;
+
+  /**
+   * 18 ธ.ค. 2569 — the step the decision was asked on (a LINE card names it).
+   * Not the current step → 409: a card for level 1 must not decide level 2,
+   * even when the same person approves both.
+   */
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  expected_step_id?: string;
 }
 
 export class BatchDecideDto {
@@ -286,6 +296,22 @@ export class PreviewChainDto {
   @IsOptional()
   @IsUUID()
   chart_owner_user_id?: string;
+}
+
+/** APV-02 for a type on a v2 flow: its ladders sit on the flow's steps, not in a matrix. */
+export class PreviewFlowChainDto {
+  @ApiProperty({ description: 'The request type about to be raised.' })
+  @IsUUID()
+  request_type_id!: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Who will receive the work. A level that climbs the chart of the ' +
+      'worker follows this person; omitted, it follows the caller.',
+  })
+  @IsOptional()
+  @IsUUID()
+  receiver_user_id?: string;
 }
 
 /** CD-80 — which ladder to end. */

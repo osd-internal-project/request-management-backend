@@ -84,6 +84,10 @@ import {
   CareStaffRepository,
   type ContactMatch,
 } from './care.repositories';
+import { DocumentNumbersService } from '../run-number/document-numbers.service';
+import { FileRegistry } from '../files/file-registry.service';
+
+type FileNumbers = Awaited<ReturnType<FileRegistry['numbersOf']>>;
 
 const MANAGE = 'service.care.manage';
 const READ_ALL = 'service.care.read.all';
@@ -93,6 +97,7 @@ const HISTORY = 20;
 
 export interface ConversationRow {
   id: string;
+  runNo: string | null;
   companyId: string;
   channel: string;
   senderRef: string;
@@ -194,6 +199,8 @@ export class CareService implements OnModuleInit, OnModuleDestroy {
     private readonly notifications: NotificationsService,
     private readonly channels: RequestIntakeChannelRepository,
     private readonly timeline: CustomerTimelineService,
+    private readonly numbers: DocumentNumbersService,
+    private readonly registry: FileRegistry,
   ) {}
 
   onModuleInit(): void {
@@ -224,6 +231,18 @@ export class CareService implements OnModuleInit, OnModuleDestroy {
 
   // --- channels (robots) --------------------------------------------------------
 
+  /** A number that cannot be issued must not lose the customer's message. */
+  private async conversationNo(companyId: string): Promise<string | null> {
+    try {
+      return await this.numbers.next('CARE_CONVERSATION', companyId);
+    } catch (error) {
+      this.logger.error(
+        `conversation opened without a run number: ${String(error)}`,
+      );
+      return null;
+    }
+  }
+
   /** A customer's message: into their conversation, which comes back with context. */
   async receive(companyId: string, input: InboundMessage) {
     const senderRef = input.senderRef.trim().slice(0, 200);
@@ -242,6 +261,7 @@ export class CareService implements OnModuleInit, OnModuleDestroy {
       conversation = await this.conversations.create({
         data: {
           companyId,
+          runNo: await this.conversationNo(companyId),
           channel: input.channel,
           senderRef,
           senderName: input.senderName?.trim().slice(0, 200) || null,
@@ -587,6 +607,10 @@ export class CareService implements OnModuleInit, OnModuleDestroy {
       conversation.agentUserId,
       ...messages.map((m) => m.authorUserId),
     ]);
+    const numbers = await this.registry.numbersOf(
+      conversation.companyId,
+      messages.flatMap((m) => this.filesOf(m).map((a) => a.key)),
+    );
     return {
       ...context,
       agent: conversation.agentUserId
@@ -597,7 +621,7 @@ export class CareService implements OnModuleInit, OnModuleDestroy {
           }
         : null,
       messages: messages.map((m) => ({
-        ...this.message(m),
+        ...this.message(m, numbers),
         authorName: m.authorUserId ? (names.get(m.authorUserId) ?? null) : null,
         delivery: m.delivery,
         deliveryError: m.deliveryError,
@@ -1247,6 +1271,7 @@ export class CareService implements OnModuleInit, OnModuleDestroy {
   private view(r: ConversationRow) {
     return {
       id: r.id,
+      runNo: r.runNo,
       channel: r.channel,
       senderRef: r.senderRef,
       senderName: r.senderName,
@@ -1265,18 +1290,20 @@ export class CareService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  private message(m: MessageRow) {
+  private filesOf(m: MessageRow): Attachment[] {
+    return Array.isArray(m.attachments) ? (m.attachments as Attachment[]) : [];
+  }
+
+  private message(m: MessageRow, numbers?: FileNumbers) {
     return {
       id: m.id,
       direction: m.direction,
       author: m.author,
       text: m.text,
       // CD-285 — whether each file is here, coming, or lost; never the storage key
-      attachments: (Array.isArray(m.attachments)
-        ? (m.attachments as Attachment[])
-        : []
-      ).map((a) => ({
+      attachments: this.filesOf(m).map((a) => ({
         name: a.name,
+        fileNo: numbers?.get(a.key) ?? null,
         type: a.type ?? null,
         url: a.url ?? null,
         size: a.size ?? null,
@@ -1304,7 +1331,8 @@ export class CareService implements OnModuleInit, OnModuleDestroy {
    */
   private visible(actor: Principal) {
     const company = { companyId: actor.activeCompanyId };
-    if (actor.isServiceAccount || hasPermission(actor, READ_ALL)) return company;
+    if (actor.isServiceAccount || hasPermission(actor, READ_ALL))
+      return company;
 
     return {
       ...company,

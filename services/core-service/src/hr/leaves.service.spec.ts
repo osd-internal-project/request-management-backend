@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import type { Principal } from '@request-management/share';
 import { LeavesService } from './leaves.service';
 import { AvailabilityService } from './availability.service';
+import { documentNumbersStub } from '../run-number/document-numbers.stub';
 
 const actor = (userId: string, permissions: string[] = []) =>
   ({ userId, activeCompanyId: 'osd', permissions }) as unknown as Principal;
@@ -101,6 +102,7 @@ function harness(held: ReturnType<typeof leaveRow>[] = []) {
     employees as never,
     notifications as never,
     audit as never,
+    documentNumbersStub(),
   );
   const bookings = {
     findMany: jest.fn(() => Promise.resolve([])),

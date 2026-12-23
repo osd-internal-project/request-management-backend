@@ -30,3 +30,17 @@ export class RunNumberCounterRepository extends BaseRepository<
     return client.runNumberCounter;
   }
 }
+
+/** อ่านอย่างเดียว — เขียนผ่าน `AuditWriter` เท่านั้น (SUP-04). */
+@Injectable()
+export class AuditLogRepository extends BaseRepository<
+  PrismaService['auditLog']
+> {
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
+
+  protected delegate(client: TQueryClient) {
+    return client.auditLog;
+  }
+}

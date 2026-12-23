@@ -1,12 +1,18 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { PageQueryDto } from '@request-management/share';
-import { RequestSeverity, SlaCoverage } from '@prisma/client';
+import {
+  ReceiveMode,
+  RequestSeverity,
+  SlaCoverage,
+  SlaStart,
+} from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import { MatrixLevelDto } from '../../approvals/dto/approval.dto';
 import { SCOPE_STATUSES, type ScopeStatus } from '../request-flow-v2';
 import {
   IsArray,
   IsBoolean,
+  IsDateString,
   IsDefined,
   IsEnum,
   IsIn,
@@ -89,6 +95,13 @@ export class AssignRequestDto {
   note?: string;
 }
 
+/**
+ * A head hands a team's request to one of the team (17 ธ.ค. 2569). Same body as
+ * `assign` so a caller of both sends one shape; a class of its own so the API
+ * reference names it.
+ */
+export class TransferRequestDto extends AssignRequestDto {}
+
 export class UpdateRequestDto {
   @ApiPropertyOptional({ type: Object })
   @IsOptional()
@@ -121,6 +134,15 @@ export class UpdateRequestDto {
   @IsOptional()
   @IsString()
   receiver_org_unit_id?: string;
+
+  /**
+   * The `updated_at` the caller loaded. When it no longer matches, nothing is
+   * saved and the answer is `409 REQ_STALE`.
+   */
+  @ApiPropertyOptional({ format: 'date-time' })
+  @IsOptional()
+  @IsDateString()
+  expected_updated_at?: string;
 }
 
 /**
@@ -153,6 +175,19 @@ export class StepFormDto {
   data!: Record<string, unknown>;
 }
 
+/** The receiver form saved without finishing the work; merged into what is there. */
+export class ReceiverFormDto {
+  @ApiProperty({ type: Object })
+  @IsObject()
+  data!: Record<string, unknown>;
+
+  /** As on `PATCH requests/:id`: stale → `409 REQ_STALE`, nothing saved. */
+  @ApiPropertyOptional({ format: 'date-time' })
+  @IsOptional()
+  @IsDateString()
+  expected_updated_at?: string;
+}
+
 /** H2.2 — a note somebody leaves on a request, without moving it. */
 export class AddCommentDto {
   @ApiProperty({ description: 'ข้อความ' })
@@ -182,14 +217,22 @@ export class ReturnRequestDto {
    * REQ-04: from the type's `returnReasonCodes`.
    *
    * A standard code is what makes "why do requests bounce?" answerable — free
-   * text alone cannot be counted.
+   * text alone cannot be counted. Required only when the type declares a list;
+   * a type without one is returned on `note` alone.
    */
-  @ApiProperty({ example: 'DOC_INCOMPLETE' })
+  @ApiPropertyOptional({
+    example: 'DOC_INCOMPLETE',
+    description:
+      'บังคับเมื่อประเภทคำขอตั้ง `return_reason_codes` ไว้ · ถ้าไม่มีรายการ ไม่ต้องส่ง แต่ต้องมี `note`',
+  })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  reason_code!: string;
+  reason_code?: string;
 
-  @ApiPropertyOptional({ maxLength: 2000 })
+  @ApiPropertyOptional({
+    maxLength: 2000,
+    description: 'บังคับเมื่อประเภทคำขอไม่มี `return_reason_codes`',
+  })
   @IsOptional()
   @IsString()
   @MaxLength(2000)
@@ -255,11 +298,35 @@ export class ListRequestsQueryDto extends PageQueryDto {
    * nothing, because "งานทั้งหมด" is precisely everything the caller may open.
    */
   @ApiPropertyOptional({
-    enum: ['involved', 'created', 'incoming', 'approver', 'awaiting', 'led'],
+    enum: [
+      'involved',
+      'created',
+      'incoming',
+      'approver',
+      'awaiting',
+      'led',
+      'team_pool',
+    ],
   })
   @IsOptional()
-  @IsIn(['involved', 'created', 'incoming', 'approver', 'awaiting', 'led'])
-  view?: 'involved' | 'created' | 'incoming' | 'approver' | 'awaiting' | 'led';
+  @IsIn([
+    'involved',
+    'created',
+    'incoming',
+    'approver',
+    'awaiting',
+    'led',
+    'team_pool',
+  ])
+  view?:
+    | 'involved'
+    | 'created'
+    | 'incoming'
+    | 'approver'
+    | 'awaiting'
+    | 'led'
+    /** 17 ธ.ค. 2569 — waiting in the queue of a team I am in or lead. */
+    | 'team_pool';
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -401,6 +468,13 @@ export class CreateRequestTypeDto {
   @MaxLength(255)
   name!: string;
 
+  /** What the type is for, shown to whoever picks or opens it. Plain text. */
+  @ApiPropertyOptional({ nullable: true, maxLength: 500 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  description?: string | null;
+
   @ApiPropertyOptional({ description: 'Team that receives this type.' })
   @IsOptional()
   @IsString()
@@ -475,6 +549,29 @@ export class CreateRequestTypeDto {
   @IsEnum(SlaCoverage)
   sla_coverage?: SlaCoverage;
 
+  /** `SUBMIT` counts from ยื่น · `RECEIVE` from the first รับ/มอบหมาย (default). */
+  @ApiPropertyOptional({ enum: SlaStart, example: SlaStart.SUBMIT })
+  @IsOptional()
+  @IsEnum(SlaStart)
+  sla_starts_at?: SlaStart;
+
+  /**
+   * A request sent to the team alone: `POOL` waits for a member to take it or
+   * a head to transfer it; `AUTO` goes to the member with the least open work.
+   */
+  @ApiPropertyOptional({ enum: ReceiveMode, example: ReceiveMode.POOL })
+  @IsOptional()
+  @IsEnum(ReceiveMode)
+  receive_mode?: ReceiveMode;
+
+  /** Hours before the deadline the holder is warned, by the wall clock. null = the default (4). */
+  @ApiPropertyOptional({ example: 8, nullable: true, minimum: 1, maximum: 168 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(168)
+  sla_warn_hours?: number | null;
+
   @ApiPropertyOptional({
     description:
       'Companies this type is enabled for. Defaults to the active one.',
@@ -519,6 +616,13 @@ export class UpdateRequestTypeDto {
   @IsNotEmpty()
   @MaxLength(255)
   name?: string;
+
+  /** Absent leaves it alone; null or blank clears it. */
+  @ApiPropertyOptional({ nullable: true, maxLength: 500 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  description?: string | null;
 
   /**
    * `null` clears the type's ทีมผู้รับ — a type may legitimately have none.
@@ -592,6 +696,29 @@ export class UpdateRequestTypeDto {
   @IsOptional()
   @IsEnum(SlaCoverage)
   sla_coverage?: SlaCoverage;
+
+  /** `SUBMIT` counts from ยื่น · `RECEIVE` from the first รับ/มอบหมาย (default). */
+  @ApiPropertyOptional({ enum: SlaStart, example: SlaStart.SUBMIT })
+  @IsOptional()
+  @IsEnum(SlaStart)
+  sla_starts_at?: SlaStart;
+
+  /**
+   * A request sent to the team alone: `POOL` waits for a member to take it or
+   * a head to transfer it; `AUTO` goes to the member with the least open work.
+   */
+  @ApiPropertyOptional({ enum: ReceiveMode, example: ReceiveMode.POOL })
+  @IsOptional()
+  @IsEnum(ReceiveMode)
+  receive_mode?: ReceiveMode;
+
+  /** Hours before the deadline the holder is warned, by the wall clock. null = the default (4). */
+  @ApiPropertyOptional({ example: 8, nullable: true, minimum: 1, maximum: 168 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(168)
+  sla_warn_hours?: number | null;
 
   @ApiPropertyOptional()
   @IsOptional()

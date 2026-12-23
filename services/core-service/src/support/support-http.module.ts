@@ -39,10 +39,12 @@ import {
   ServiceWorkOrdersController,
 } from './support.controller';
 import { SupportModule } from './support.module';
+import { RunNumberClientModule } from '../run-number/run-number-client.module';
 
 /** The screen-facing routes of {@link SupportModule}. */
 @Module({
   imports: [
+    RunNumberClientModule,
     SupportModule,
     // CD-261 — knowledge articles shown in the customer portal
     KbModule,

@@ -6,12 +6,14 @@ import {
   TxOption,
 } from '@request-management/share';
 import type {
+  OrgUnitKind,
   Prisma,
   Request,
   RequestAttachment,
   RequestStatus,
   RequestType,
 } from '@prisma/client';
+import { withFileNumbers } from '../files/stored-files';
 
 /** Statuses that still sit in somebody's queue — what auto-receive balances on. */
 const OPEN_FOR_LOAD: readonly RequestStatus[] = [
@@ -33,17 +35,30 @@ export type RequestWithType = Request & {
  * drives the `ครบกำหนด` badge and the chain drives `ขั้นปัจจุบัน`. Loaded in
  * the same query so the list is one round trip, not one per row.
  */
+/** A name on a list row, with HR's staff number beside it (14 Dec 2026). */
+export interface ListPerson {
+  id: string;
+  displayName: string;
+  employeeId: string | null;
+}
+
+const LIST_PERSON_SELECT = {
+  id: true,
+  displayName: true,
+  employeeId: true,
+} as const;
+
 export type RequestListRow = RequestWithType & {
   /** Who raised it. A list that crosses people is unreadable without a name. */
-  requester: { id: string; displayName: string };
+  requester: ListPerson;
   /*
     The other two names, added 9 ก.ย. 2569. The row already carried the ids, so
     a caller with no directory could print "ผู้รับเรื่อง: e0e90f78-98d3-…" and
     nothing better — the tree endpoint was the only place in the API that ever
     answered who a person was.
   */
-  receiver: { id: string; displayName: string } | null;
-  assignee: { id: string; displayName: string } | null;
+  receiver: ListPerson | null;
+  assignee: ListPerson | null;
   flowVersion: { schemaVersion: number } | null;
   /*
     `breachedAt` travels with the row because it is the fact the `overdue`
@@ -56,6 +71,9 @@ export type RequestListRow = RequestWithType & {
     breachedAt: Date | null;
     /** Working time used; a late clock's overrun is worked out from it. */
     accumulatedMs: number;
+    /** Equal while no one has picked the work up — the `รอรับ` badge. */
+    startedAt: Date;
+    pausedAt: Date | null;
     /** CD-67 — the response clock; null for a type that is not a case. */
     responseDueAt: Date | null;
     respondedAt: Date | null;
@@ -112,6 +130,9 @@ const SLA_CLOCK_SELECT = {
   breachedAt: true,
   // Phase 3: a late clock's overrun is worked out from it on read.
   accumulatedMs: true,
+  // A waiting clock is created with pausedAt = startedAt (`SlaService.pausedBudget`).
+  startedAt: true,
+  pausedAt: true,
   responseDueAt: true,
   respondedAt: true,
   responseBreachedAt: true,
@@ -120,6 +141,8 @@ const SLA_CLOCK_SELECT = {
 const REQUEST_PERSON_SELECT = {
   id: true,
   displayName: true,
+  // HR's staff number, printed beside the name (14 Dec 2026).
+  employeeId: true,
   position: true,
   email: true,
   extension: true,
@@ -213,7 +236,7 @@ export const REQUEST_DETAIL_INCLUDE = {
           noteRequired: true,
           skipReason: true,
           votes: { select: { userId: true, decision: true } },
-          approver: { select: { displayName: true } },
+          approver: { select: { displayName: true, employeeId: true } },
           // A level can name several people, any one of whom may decide. The
           // screen prints them so "waiting on" is not one name out of three.
           candidateUserIds: true,
@@ -224,7 +247,7 @@ export const REQUEST_DETAIL_INCLUDE = {
   events: {
     orderBy: { createdAt: 'asc' },
     // The timeline names people, not ids — a UUID there is unreadable.
-    include: { actor: { select: { displayName: true } } },
+    include: { actor: { select: { displayName: true, employeeId: true } } },
   },
   /*
     Comments come with the request rather than from a second call: they are
@@ -233,13 +256,17 @@ export const REQUEST_DETAIL_INCLUDE = {
   */
   comments: {
     orderBy: { createdAt: 'asc' },
-    include: { author: { select: { displayName: true } } },
+    include: { author: { select: { displayName: true, employeeId: true } } },
   },
 } satisfies Prisma.RequestInclude;
 
-export type RequestDetail = Prisma.RequestGetPayload<{
+type RequestDetailRow = Prisma.RequestGetPayload<{
   include: typeof REQUEST_DETAIL_INCLUDE;
 }>;
+
+export type RequestDetail = Omit<RequestDetailRow, 'attachments'> & {
+  attachments: (RequestAttachment & { fileNo: string | null })[];
+};
 
 @Injectable()
 export class RequestRepository extends BaseRepository<
@@ -302,13 +329,26 @@ export class RequestRepository extends BaseRepository<
     return row?.id ?? null;
   }
 
-  findDetail(id: string, option?: TxOption): Promise<RequestDetail | null> {
+  async findDetail(
+    id: string,
+    option?: TxOption,
+  ): Promise<RequestDetail | null> {
     const client = option?.prisma ?? this.prisma;
 
-    return client.request.findUnique({
+    const found = await client.request.findUnique({
       where: { id },
       include: REQUEST_DETAIL_INCLUDE,
     });
+    return (
+      found && {
+        ...found,
+        attachments: await withFileNumbers(
+          client,
+          found.companyId,
+          found.attachments,
+        ),
+      }
+    );
   }
 
   /**
@@ -326,21 +366,74 @@ export class RequestRepository extends BaseRepository<
     const client = option?.prisma ?? this.prisma;
 
     return client.user.findFirst({
-      where: { id: userId, companies: { some: { companyId } } },
+      // A4 (17 ธ.ค. 2569): a suspended account is nobody to hand work to.
+      where: {
+        id: userId,
+        status: 'ACTIVE',
+        companies: { some: { companyId } },
+      },
       select: { id: true },
     });
   }
 
-  /** Active people of the company whose own unit is exactly this one (no sub-units). */
+  /**
+   * Active people of the company who sit in this unit **or anywhere under it**.
+   *
+   * A6 (17 ธ.ค. 2569): this used to read the unit alone, while the screen's
+   * receiver list read the subtree. A receiving team is usually a แผนก and its
+   * people sit at ตำแหน่ง beneath it, so the auto-pick found nobody and handed
+   * nearly every team's work to its manager.
+   */
   async teamMemberIds(companyId: string, orgUnitId: string): Promise<string[]> {
+    const units = await this.teamUnitIds(orgUnitId);
     const rows = await this.prisma.user.findMany({
       where: {
         status: 'ACTIVE',
-        companies: { some: { companyId, orgUnitId } },
+        companies: { some: { companyId, orgUnitId: { in: units } } },
       },
       select: { id: true },
     });
     return rows.map((row) => row.id);
+  }
+
+  /** Whether this person is an active member of the team (the unit's subtree). */
+  async isTeamMember(
+    companyId: string,
+    orgUnitId: string,
+    userId: string,
+  ): Promise<boolean> {
+    const units = await this.teamUnitIds(orgUnitId);
+    const found = await this.prisma.user.findFirst({
+      where: {
+        id: userId,
+        status: 'ACTIVE',
+        companies: { some: { companyId, orgUnitId: { in: units } } },
+      },
+      select: { id: true },
+    });
+    return Boolean(found);
+  }
+
+  /** The unit's kind, for the rule that only a แผนก or ทีม is a queue (D8). */
+  async unitKindOf(
+    companyId: string,
+    orgUnitId: string,
+  ): Promise<OrgUnitKind | null> {
+    const unit = await this.prisma.orgUnit.findFirst({
+      where: { id: orgUnitId, companyId },
+      select: { kind: true },
+    });
+    return unit?.kind ?? null;
+  }
+
+  /** The unit and everything beneath it, from the closure (it includes depth 0). */
+  private async teamUnitIds(orgUnitId: string): Promise<string[]> {
+    const rows = await this.prisma.orgClosure.findMany({
+      where: { ancestorId: orgUnitId },
+      select: { descendantId: true },
+    });
+    // A unit missing from the closure is still its own team.
+    return [...new Set([orgUnitId, ...rows.map((row) => row.descendantId)])];
   }
 
   /** The unit's manager, when still active in the company — who takes an empty team's work. */
@@ -448,9 +541,9 @@ export class RequestRepository extends BaseRepository<
       include: {
         requestType: true,
         attachments: true,
-        requester: { select: { id: true, displayName: true } },
-        receiver: { select: { id: true, displayName: true } },
-        assignee: { select: { id: true, displayName: true } },
+        requester: { select: LIST_PERSON_SELECT },
+        receiver: { select: LIST_PERSON_SELECT },
+        assignee: { select: LIST_PERSON_SELECT },
         // Which verbs a row offers depends on the flow's schema (`availableActions`).
         flowVersion: { select: { schemaVersion: true } },
         slaClock: { select: SLA_CLOCK_SELECT },

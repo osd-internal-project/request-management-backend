@@ -239,6 +239,30 @@ describe('ProductBundlesService — ชุดรายการของ product
       });
     });
 
+    it('a Solution Lead: each Sub Product is tried as a bundle, else one item each', async () => {
+      const { service } = harness();
+      expect(
+        await service.itemsForLead('company-1', {
+          subProduct: 'ROUTER-X, d-debt',
+          intakeData: null,
+        }),
+      ).toMatchObject({ source: 'bundle', product: 'D-DEBT' });
+      expect(
+        await service.itemsForLead('company-1', {
+          subProduct: 'ROUTER-X, SWITCH-Y',
+          intakeData: null,
+        }),
+      ).toEqual({
+        source: 'sub_product',
+        product: 'ROUTER-X, SWITCH-Y',
+        bundle_not_found: 'ROUTER-X',
+        items: [
+          { product_code: 'ROUTER-X', quantity: 1 },
+          { product_code: 'SWITCH-Y', quantity: 1 },
+        ],
+      });
+    });
+
     it('else Sub Product as one item code, else nothing', async () => {
       const { service } = harness();
       expect(

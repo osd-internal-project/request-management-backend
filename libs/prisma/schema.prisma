@@ -149,6 +149,22 @@ enum SlaCoverage {
   H8X5
 }
 
+/// When a request's work clock starts counting (14 ธ.ค. 2569): at submit, or at
+/// the first receive/assign (PO D1, 25 ก.ย. 2569 — the default). A case type
+/// (severity targets) always runs from submit.
+enum SlaStart {
+  SUBMIT
+  RECEIVE
+}
+
+/// What happens to a request sent to a team with no receiver named (17 ธ.ค. 2569).
+/// POOL waits in the team's queue until a member takes it or a head transfers it;
+/// AUTO hands it to the member holding the least open work (the 17 พ.ย. rule).
+enum ReceiveMode {
+  POOL
+  AUTO
+}
+
 /// CD-67 — ระดับความรุนแรงของเคส/ข้อร้องเรียน. กำหนดเวลาตอบกลับและแก้ไขของแต่ละ
 /// ระดับตั้งต่อประเภทคำขอใน `SlaConfig.severityTargets` — ประเภทที่ตั้งไว้ = ประเภทเคส
 /// (ต้องเลือกระดับตอนยื่น).
@@ -409,6 +425,7 @@ model Company {
   docNumberCounter        DocNumberCounter[]
   runNumberSettings       RunNumberSetting[]
   runNumberCounters       RunNumberCounter[]
+  storedFiles             StoredFile[]
   approvalMatrices        ApprovalMatrix[]
   requestFlowVersions     RequestFlowVersion[]
   approvalCases           ApprovalCase[]
@@ -422,6 +439,7 @@ model Company {
   notificationPreferences NotificationPreference[]
   notificationTemplates   NotificationTemplate[]
   notificationRules       NotificationRule[]
+  notificationEmailSettings NotificationEmailSetting[]
   intakeChannels          RequestIntakeChannel[]
   targetAccounts          TargetAccount[]
   customers               Customer[]
@@ -568,6 +586,7 @@ model User {
   ownedCustomers          Customer[]               @relation("CustomerAccountOwner")
   careConversations       CareConversation[]       @relation("CareAgent")
   lineAccounts            UserLineAccount[]
+  avatar                  UserAvatar?
 
   @@index([orgUnitId])
   @@index([supervisorUserId])
@@ -967,8 +986,14 @@ model RequestType {
   id                String  @id @default(uuid())
   code              String  @unique
   name              String
+  /// What this type is for, in the admin's words: shown where a requester picks
+  /// the type and behind the info button on a request. Plain text, null = none.
+  description       String?
   receiverOrgUnitId String?
   receiverUserId    String?
+  /// A request sent to the team alone: queue it (POOL) or pick a member (AUTO).
+  /// Existing types were migrated as AUTO so their behaviour did not change.
+  receiveMode       ReceiveMode @default(POOL)
 
   /// JSON Schema for the form the **requester** fills in.
   formSchema         Json
@@ -992,6 +1017,9 @@ model RequestType {
 
   slaHours    Int?
   slaCoverage SlaCoverage @default(H24X7)
+  slaStartsAt SlaStart    @default(RECEIVE)
+  /// Hours before `dueAt` the holder is nudged (wall clock). null = 4.
+  slaWarnHours Int?
 
   /// Whether ยื่นคำขอ demands `refId` — §16 marks it required, but only on the
   /// DSC mockup, and most types have no opportunity to point at. Per type rather than
@@ -1195,6 +1223,8 @@ model Request {
   approvalCases ApprovalCase[]
   /// P3 — the disbursement this request opened, so its visibility follows the request
   disbursement  Disbursement?         @relation("DisbursementRequest")
+  /// CD-297 — the Pre-Sales facts of a "ขอ Solution" request, kept as columns.
+  presales      PresalesRequest?
   slaClock      SlaClock?
   flowVersion   RequestFlowVersion?   @relation(fields: [flowVersionId], references: [id])
   stepRuns      RequestStepRun[]
@@ -1499,6 +1529,35 @@ model RunNumberCounter {
   @@map("run_number_counters")
 }
 
+/// ทะเบียนเลขไฟล์ — ไฟล์จริงหนึ่งไฟล์มีหนึ่งแถว จับคู่กับตารางไฟล์เดิมด้วย `storageKey`.
+/// ไฟล์เดียวอาจถูกหลายแถวใช้ร่วม (แบบ/Solution เวอร์ชันใหม่) เลขจึงอยู่ที่นี่ ไม่ใช่ที่ตารางไฟล์.
+model StoredFile {
+  id         String @id @default(uuid())
+  companyId  String
+  fileNo     String
+  storageKey String @unique
+
+  fileName  String
+  mimeType  String?
+  sizeBytes Int?
+
+  /// รหัสกลุ่มใน `RUN_NUMBER_GROUPS` — ค่าเดียวกับ `scopeKey` ของเลขไฟล์
+  sourceType String
+  sourceId   String
+
+  uploadedBy String?
+  uploadedAt DateTime
+  /// ไฟล์ถูกลบแล้ว แถวยังอยู่ เลขจึงไม่ถูกใช้ซ้ำ
+  deletedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  company Company @relation(fields: [companyId], references: [id])
+
+  @@unique([companyId, fileNo])
+  @@index([companyId, sourceType, sourceId])
+  @@map("stored_files")
+}
+
 // ---------------------------------------------------------------------------
 // Approval  (D-31: a central service, callable without a Platform Request)
 // ---------------------------------------------------------------------------
@@ -1644,6 +1703,10 @@ model ApprovalStep {
   escalationLevel Int     @default(0)
   /// Why a `skipped` step was never asked: `condition` or `same_approver`.
   skipReason      String?
+  /// 18 ธ.ค. 2569 — copied from the level's `line.workflowTriggerId` at open: the
+  /// `approval.line` workflow trigger that sends this step's candidates a LINE card.
+  /// Null = no LINE for this step. Not a relation: a retired trigger must not block the case.
+  lineWorkflowTriggerId String?
 
   votes ApprovalVote[]
 
@@ -1773,6 +1836,10 @@ model HolidayCalendar {
   /// Minutes from midnight, e.g. 510 = 08:30.
   workdayStartMinute Int   @default(510)
   workdayEndMinute   Int   @default(1050)
+  /// พักเที่ยงในช่วงทำงาน (นาทีจากเที่ยงคืน เช่น 720–780 = 12:00–13:00); NULL = ไม่มีพัก.
+  /// OSD 14 ธ.ค. 2569: 08:30–17:30 หักพัก = 8 ชม./วัน ตรงกับ SLA ที่ตั้งเป็นวัน × 8.
+  breakStartMinute   Int?
+  breakEndMinute     Int?
   /// ISO weekday numbers that are working days (1 = Monday).
   workingWeekdays    Int[] @default([1, 2, 3, 4, 5])
   /// ["2026-01-01", …]
@@ -1834,6 +1901,9 @@ model NotificationPreference {
   emailEnabled Boolean @default(true)
   /// CD-51 — Teams master switch (the channel exists only when TEAMS_MODE is set).
   teamsEnabled Boolean @default(true)
+  /// 18 ธ.ค. 2569 — take approval cards in LINE (needs a linked LINE in this company).
+  /// On by default: a person with no row counts as on.
+  lineApprovalEnabled Boolean @default(true)
 
   /// CD-52 — per category `{ approval: { email: true, frequency: "daily" }, … }`;
   /// a category not listed is email on, immediate.
@@ -1871,6 +1941,24 @@ model NotificationTemplate {
 
   @@unique([companyId, eventType])
   @@map("notification_templates")
+}
+
+/// The admin's email switch for one notification event, per company. No row =
+/// off: that event's email is not sent (the bell and Teams are unaffected).
+model NotificationEmailSetting {
+  id        String  @id @default(uuid())
+  companyId String
+  eventType String
+  enabled   Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  updatedBy String?
+
+  company Company @relation(fields: [companyId], references: [id])
+
+  @@unique([companyId, eventType])
+  @@map("notification_email_settings")
 }
 
 /// CD-53 — a company's setting for one reminder rule (contract renewal, overdue
@@ -2676,6 +2764,15 @@ model CrmCompanyConfig {
   /// เกินสองเท่า = แดง). 0 = ไม่ใช้สัญญาณนี้.
   healthNoContactDays Int @default(60)
 
+  /// ตัวเลือก "แหล่งที่มา" ของ Lead `[{code, label, active}]` — แก้จากหน้าตั้งค่า CRM.
+  /// `[]` = ยังไม่เคยตั้ง → ใช้ชุดตั้งต้น (`DEFAULT_LEAD_SOURCES`).
+  leadSources Json @default("[]")
+
+  /// ตัวเลือก Product Group / Sub Product ของ Lead
+  /// `[{name, active, solution, subProducts: [{name, active}]}]` — แก้จากหน้า
+  /// ตั้งค่า Product Group. `[]` = ชุดตั้งต้น (`DEFAULT_LEAD_PRODUCT_GROUPS`).
+  leadProductGroups Json @default("[]")
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   updatedBy String?
@@ -3219,6 +3316,8 @@ model HandoverChecklistItem {
 model SalesHandover {
   id                String              @id @default(uuid())
   companyId         String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   opportunityId     String              @unique
   status            SalesHandoverStatus @default(draft)
   toOrgUnitId       String?
@@ -3247,6 +3346,7 @@ model SalesHandover {
   solutionVersion SolutionVersion? @relation(fields: [solutionVersionId], references: [id])
 
   @@index([companyId, toOrgUnitId, status])
+  @@unique([companyId, runNo])
   @@map("sales_handovers")
 }
 
@@ -3754,6 +3854,8 @@ model SalesTargetRevision {
 model Campaign {
   id        String    @id @default(uuid())
   companyId String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   /// รหัสที่เว็บฟอร์ม/ไฟล์นำเข้าอ้าง — ตั้งครั้งเดียว แก้ไม่ได้.
   code      String
   name      String
@@ -3803,6 +3905,7 @@ model Campaign {
   contents      ContentItem[]
 
   @@unique([companyId, code])
+  @@unique([companyId, runNo])
   @@map("campaigns")
 }
 
@@ -3970,6 +4073,8 @@ model SoftphoneExtension {
 model BrandAsset {
   id               String    @id @default(uuid())
   companyId        String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   /// logo | proposal_template | presentation | guideline | graphic | other
   category         String
   name             String
@@ -3988,6 +4093,7 @@ model BrandAsset {
   versions BrandAssetVersion[]
 
   @@index([companyId, category])
+  @@unique([companyId, runNo])
   @@map("brand_assets")
 }
 
@@ -4022,6 +4128,8 @@ model BrandAssetVersion {
 model ContentItem {
   id            String    @id @default(uuid())
   companyId     String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   campaignId    String?
   /// line_oa | facebook | tiktok | instagram | website | email
   channel       String
@@ -4059,6 +4167,7 @@ model ContentItem {
 
   @@index([companyId, plannedAt])
   @@index([companyId, status])
+  @@unique([companyId, runNo])
   @@map("content_items")
 }
 
@@ -4268,6 +4377,8 @@ enum CustomerContractStatus {
 model CustomerContract {
   id         String  @id @default(uuid())
   companyId  String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   /// CD-161 — NULL for a contract with someone not in the customer register
   /// (a partner, a vendor, a prospect's NDA): `counterpartyName` then names
   /// them. A DB CHECK requires one or the other.
@@ -4349,6 +4460,7 @@ model CustomerContract {
   @@index([customerId])
   @@index([masterContractId])
   @@index([status, endOn])
+  @@unique([companyId, runNo])
   @@map("customer_contracts")
 }
 
@@ -4923,6 +5035,8 @@ enum SolutionVersionStatus {
 model Solution {
   id               String @id @default(uuid())
   companyId        String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   opportunityId    String
   /// คำขอ "ขอ Solution และประเมินต้นทุน" (CD-130) ที่เป็นโจทย์ของ Solution นี้.
   requestId        String @unique
@@ -4951,6 +5065,7 @@ model Solution {
   torClauses     SolutionTorClause[]
 
   @@index([companyId, opportunityId])
+  @@unique([companyId, runNo])
   @@map("solutions")
 }
 
@@ -5529,6 +5644,8 @@ model SolutionPartnerQuote {
 model PresalesPartner {
   id             String @id @default(uuid())
   companyId      String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   /// รหัสผู้ขายใน SAP (BP CardCode).
   vendorCode     String
   /// ชื่อตอนบันทึกล่าสุด — ใช้แสดงเมื่ออ่าน SAP ไม่ได้เท่านั้น.
@@ -5551,6 +5668,7 @@ model PresalesPartner {
   files PresalesPartnerFile[]
 
   @@unique([companyId, vendorCode])
+  @@unique([companyId, runNo])
   @@map("presales_partners")
 }
 
@@ -7349,6 +7467,8 @@ model ProjectTechChange {
 model HrTimesheet {
   id           String    @id @default(uuid())
   companyId    String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   userId       String
   /// วันจันทร์ของสัปดาห์
   weekStart    DateTime  @db.Date
@@ -7365,6 +7485,7 @@ model HrTimesheet {
 
   @@unique([companyId, userId, weekStart])
   @@index([companyId, status])
+  @@unique([companyId, runNo])
   @@map("hr_timesheets")
 }
 
@@ -7450,6 +7571,8 @@ model HrLeaveEntitlement {
 model HrLeave {
   id           String    @id @default(uuid())
   companyId    String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   userId       String
   leaveTypeId  String
   startDate    DateTime  @db.Date
@@ -7471,6 +7594,7 @@ model HrLeave {
 
   @@index([companyId, userId, startDate])
   @@index([companyId, status])
+  @@unique([companyId, runNo])
   @@map("hr_leaves")
 }
 
@@ -7852,6 +7976,8 @@ model AcceptanceCertificate {
 model InstallmentInvoice {
   id                 String    @id @default(uuid())
   companyId          String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   projectId          String
   contractId         String
   seq                Int
@@ -7891,6 +8017,7 @@ model InstallmentInvoice {
   @@unique([companyId, reference])
   @@index([projectId])
   @@index([erpStatus, erpCheckedAt])
+  @@unique([companyId, runNo])
   @@map("installment_invoices")
 }
 
@@ -7913,6 +8040,8 @@ model RetentionReminder {
 model ServiceHandover {
   id             String    @id @default(uuid())
   companyId      String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   projectId      String
   acceptanceId   String    @unique
   milestoneId    String?
@@ -7934,6 +8063,7 @@ model ServiceHandover {
 
   @@index([companyId, status])
   @@index([projectId])
+  @@unique([companyId, runNo])
   @@map("service_handovers")
 }
 
@@ -8432,6 +8562,8 @@ model ServiceOnCallDispatch {
 model ServiceBilling {
   id               String    @id @default(uuid())
   companyId        String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   workOrderId      String    @unique
   requestId        String
   customerId       String
@@ -8468,6 +8600,7 @@ model ServiceBilling {
   @@unique([companyId, reference])
   @@index([companyId, status])
   @@index([erpStatus, erpCheckedAt])
+  @@unique([companyId, runNo])
   @@map("service_billings")
 }
 
@@ -8624,6 +8757,8 @@ model ServiceMaOffer {
 model ServiceClaim {
   id                String    @id @default(uuid())
   companyId         String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   workOrderId       String?
   requestId         String?
   assetId           String?
@@ -8649,6 +8784,7 @@ model ServiceClaim {
 
   @@index([companyId, status])
   @@index([workOrderId])
+  @@unique([companyId, runNo])
   @@map("service_claims")
 }
 
@@ -9168,6 +9304,8 @@ model SmartProspect {
 model CareConversation {
   id             String    @id @default(uuid())
   companyId      String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   channel        String
   senderRef      String
   senderName     String?
@@ -9217,6 +9355,7 @@ model CareConversation {
   @@index([customerId])
   @@index([status, timelineAt])
   @@index([agentUserId])
+  @@unique([companyId, runNo])
   @@map("care_conversations")
 }
 
@@ -9609,6 +9748,8 @@ model OutboundConnection {
 model CompanyDocument {
   id          String    @id @default(uuid())
   companyId   String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   kind        String
   title       String
   description String?
@@ -9625,6 +9766,7 @@ model CompanyDocument {
   archivedBy  String?
 
   @@index([companyId, kind, archivedAt])
+  @@unique([companyId, runNo])
   @@map("company_documents")
 }
 
@@ -9885,4 +10027,120 @@ model MigrationRef {
   @@index([jobId])
   @@index([entity, recordId])
   @@map("migration_refs")
+}
+
+/// A person's profile picture. One per person, shared by every company they
+/// work in (unlike LINE, which is per company). A new upload replaces the
+/// stored object; removing deletes the row and the audit log keeps the event.
+model UserAvatar {
+  userId     String   @id
+  storageKey String
+  mimeType   String
+  sizeBytes  Int
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_avatars")
+}
+
+// ---------------------------------------------------------------------------
+// CD-297 Pre-Sales request (spec v1.0 §3.1) — a Platform Request of the
+// company's "ขอ Solution" type; what Pre-Sales filters and sorts on is copied
+// out of its form here.
+// ---------------------------------------------------------------------------
+
+/// ประเภทโครงการ — the list the request form picks from
+/// (`x-options-source: presales_project_types`). Never deleted, only closed.
+model PresalesProjectType {
+  id        String   @id @default(uuid())
+  companyId String
+  code      String
+  name      String
+  sortOrder Int      @default(0)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  createdBy String
+  updatedAt DateTime @updatedAt
+  updatedBy String?
+
+  @@unique([companyId, code])
+  @@index([companyId, active])
+  @@map("presales_project_types")
+}
+
+/// One per submitted "ขอ Solution" request, rewritten at every (re)submit from
+/// the form fields tagged `x-bind: presales.*`. The request stays the record;
+/// this is its index — the Inbox and reports read it, nobody edits it.
+///   priority: LOW · MEDIUM · HIGH · URGENT
+model PresalesRequest {
+  id                String    @id @default(uuid())
+  companyId         String
+  requestId         String    @unique
+  /// The deal the request names (`refId` of an `opportunity` reference).
+  opportunityCode   String?
+  title             String
+  projectTypeCode   String?
+  /// As picked, so a renamed or closed type still reads.
+  projectTypeName   String?
+  priority          String?
+  /// THB, before VAT; null = the customer has not said.
+  customerBudget    Decimal?  @db.Decimal(18, 2)
+  expectedCloseDate DateTime? @db.Date
+  /// When Sales needs the Solution by.
+  requiredDate      DateTime? @db.Date
+  /// CD-298 — the gate OSD Workflow last put the request at, while it is open:
+  ///   ASSIGNED · IN_PROGRESS · TECHNICAL_REVIEW · APPROVAL · APPROVED · REVISION
+  /// The workflow decides; core records (as with a Lead's stage). Null follows
+  /// the request's own status.
+  gate              String?
+  /// CD-298 — where the engineer says the work is, inside IN_PROGRESS:
+  ///   ANALYSIS · WAITING_INFO · SURVEY · DESIGNING · PRODUCT_MAPPING · BOM_DRAFT
+  workPhase         String?
+  /// The OSD Workflow instance that last set the gate.
+  workflowInstanceId String?
+  /// A gate button pressed in CTD that the workflow has not answered yet
+  /// (`PRESALES_ACTIONS`); cleared when a gate is recorded.
+  pendingAction      String?
+  pendingActionAt    DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  request Request                      @relation(fields: [requestId], references: [id])
+  events  PresalesRequestStatusEvent[]
+
+  @@index([companyId, opportunityCode])
+  @@index([companyId, projectTypeCode])
+  @@index([companyId, requiredDate])
+  @@map("presales_requests")
+}
+
+/// CD-298 — every change of gate or work phase, written in the transaction
+/// that makes it. Append-only.
+///   kind: gate · phase · action (a gate button pressed in CTD)
+///   source: workflow · user
+model PresalesRequestStatusEvent {
+  id                 String   @id @default(uuid())
+  companyId          String
+  presalesRequestId  String
+  kind               String
+  fromValue          String?
+  toValue            String
+  note               String?
+  source             String
+  /// The CTD user (a phase change) or the service account (a gate).
+  actorUserId        String?
+  /// Who completed the task in OSD Workflow — recorded, never authenticated.
+  actorLabel         String?
+  workflowInstanceId String?
+  /// The workflow's own id for the step, so a retried call writes one row.
+  eventId            String?
+  createdAt          DateTime @default(now())
+
+  presalesRequest PresalesRequest @relation(fields: [presalesRequestId], references: [id])
+
+  @@unique([companyId, eventId])
+  @@index([presalesRequestId, createdAt])
+  @@map("presales_request_status_events")
 }

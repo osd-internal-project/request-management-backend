@@ -1,7 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { AppError } from '@request-management/share';
 import { OrgUnitRepository } from './org-unit.repository';
 import { CompanyMemberRepository } from './company-member.repository';
+import { WorkflowTriggerRepository } from '../workflow-trigger/workflow-trigger.repository';
+import { LINE_APPROVAL_EVENT } from '../workflow-trigger/workflow-trigger-rules';
 
 /**
  * One level of an approval ladder, as `ApprovalMatrix.levels` stores it.
@@ -27,6 +29,11 @@ export interface LevelOptions {
   readonly slaHours?: number;
   /** v2 flow levels: whose chart a supervisor level climbs; default the requester's. */
   readonly chartOf?: 'requester' | 'worker';
+  /**
+   * 18 ธ.ค. 2569 — ส่งอนุมัติผ่าน LINE: the `approval.line` workflow trigger that
+   * sends this level's approvers a LINE card. Absent = no LINE for this level.
+   */
+  readonly line?: { readonly workflowTriggerId: string };
 }
 
 export type MatrixLevel = LevelOptions &
@@ -70,6 +77,8 @@ export class AccessService {
   constructor(
     private readonly orgUnits: OrgUnitRepository,
     private readonly members: CompanyMemberRepository,
+    /** 18 ธ.ค. 2569 — a level's LINE workflow must be this company's `approval.line` trigger. */
+    @Optional() private readonly triggers?: WorkflowTriggerRepository,
   ) {}
 
   /**
@@ -88,6 +97,8 @@ export class AccessService {
     levels: readonly MatrixLevel[],
     companyId: string,
   ): Promise<void> {
+    await this.assertLineTriggersExist(levels, companyId);
+
     const orgLevels = levels.filter(
       (level): level is Extract<MatrixLevel, { type: 'org' }> =>
         level.type === 'org',
@@ -124,6 +135,39 @@ export class AccessService {
         'VALIDATION_FAILED',
         'ตารางอำนาจอนุมัติอ้างถึงหน่วยงานหรือผู้ใช้ที่ไม่มีอยู่ในบริษัทนี้',
         details,
+      );
+    }
+  }
+
+  /**
+   * Refuses a level whose "อนุมัติผ่าน LINE" points at a workflow trigger this
+   * company does not have, or one of another kind. Checked at publish, like the
+   * groups and people: afterwards the failure is a card that never goes out.
+   * An inactive trigger is allowed — switching it off is how LINE is paused.
+   */
+  private async assertLineTriggersExist(
+    levels: readonly MatrixLevel[],
+    companyId: string,
+  ): Promise<void> {
+    const ids = [
+      ...new Set(
+        levels
+          .map((level) => level.line?.workflowTriggerId)
+          .filter((id): id is string => typeof id === 'string'),
+      ),
+    ];
+    if (!ids.length || !this.triggers) return;
+    const found = (await this.triggers.findMany({
+      where: { id: { in: ids }, companyId, eventKey: LINE_APPROVAL_EVENT },
+      select: { id: true },
+    })) as { id: string }[];
+    const known = new Set(found.map((row) => row.id));
+    const missing = ids.filter((id) => !known.has(id));
+    if (missing.length) {
+      throw new AppError(
+        'VALIDATION_FAILED',
+        'ไม่พบ workflow "อนุมัติผ่าน LINE" ที่เลือกในบริษัทนี้',
+        missing.map((id) => ({ field: 'levels.line.workflowTriggerId', reason: id })),
       );
     }
   }

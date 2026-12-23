@@ -92,18 +92,34 @@ describe('REQ-04 return names one code, not a list', () => {
     expect(fieldsRejecting(dto)).toEqual([]);
   });
 
-  it('refuses the plural field the screen used to send', () => {
+  /**
+   * 17 ธ.ค. 2569: whether a code is needed depends on the type's list, which
+   * only the service can read. The DTO lets a missing or empty code through and
+   * `assertKnownReturnReason` refuses it when the type declares a list
+   * (submit-rules.spec.ts).
+   */
+  it('leaves a missing code to the service — the plural field is still not a code', () => {
     const dto = plainToInstance(ReturnRequestDto, {
       reason_codes: [],
       note: 'ขาดใบเสนอราคา',
     });
 
-    expect(fieldsRejecting(dto)).toContain('reason_code');
+    expect(fieldsRejecting(dto)).toEqual([]);
+    expect(dto.reason_code).toBeUndefined();
   });
 
-  it('refuses an empty code', () => {
+  it('leaves an empty code to the service', () => {
     const dto = plainToInstance(ReturnRequestDto, {
       reason_code: '',
+      note: 'ขาดใบเสนอราคา',
+    });
+
+    expect(fieldsRejecting(dto)).toEqual([]);
+  });
+
+  it('refuses a code that is not a string', () => {
+    const dto = plainToInstance(ReturnRequestDto, {
+      reason_code: ['DOC_INCOMPLETE'],
       note: 'ขาดใบเสนอราคา',
     });
 
@@ -130,5 +146,53 @@ describe('A2 can create a type whose code carries a hyphen', () => {
   it('still refuses lower case and spaces', () => {
     expect(codeRejected('hr-s-001')).toBe(true);
     expect(codeRejected('HR S 001')).toBe(true);
+  });
+});
+
+describe('A2 SLA warning lead time is 1–168 whole hours, or cleared', () => {
+  const rejects = (value: unknown) => [
+    fieldsRejecting(
+      plainToInstance(UpdateRequestTypeDto, { sla_warn_hours: value }),
+    ),
+    fieldsRejecting(
+      plainToInstance(CreateRequestTypeDto, {
+        code: 'IT',
+        name: 'ขอ IT',
+        form_schema: { type: 'object', properties: {} },
+        sla_warn_hours: value,
+      }),
+    ).filter((field) => field === 'sla_warn_hours'),
+  ];
+
+  it.each([1, 4, 168])('accepts %p', (value) => {
+    expect(rejects(value)).toEqual([[], []]);
+  });
+
+  it('accepts null on update: the box was cleared, back to the default', () => {
+    expect(
+      fieldsRejecting(
+        plainToInstance(UpdateRequestTypeDto, { sla_warn_hours: null }),
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([0, 169, -1, 2.5, '8'])('refuses %p', (value) => {
+    expect(rejects(value)).toEqual([['sla_warn_hours'], ['sla_warn_hours']]);
+  });
+});
+
+describe('a request type description is optional plain text of at most 500 characters', () => {
+  const update = (description: unknown) =>
+    fieldsRejecting(plainToInstance(UpdateRequestTypeDto, { description }));
+
+  it('accepts text up to the limit, and null to clear it', () => {
+    expect(update('ใช้เมื่อต้องการเปลี่ยนค่าบนระบบจริง')).toEqual([]);
+    expect(update('ก'.repeat(500))).toEqual([]);
+    expect(update(null)).toEqual([]);
+  });
+
+  it('refuses 501 characters and anything that is not text', () => {
+    expect(update('ก'.repeat(501))).toEqual(['description']);
+    expect(update(42)).toEqual(['description']);
   });
 });

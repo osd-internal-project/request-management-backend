@@ -56,11 +56,21 @@ merge passed 954/954. Before calling a change done:
 needs. Anything else is named, with the reason, before the commit — not found
 afterwards.
 
+**A proposal that states how the code behaves cites the line it read; anything not read is labelled "ยังไม่ได้ตรวจ".** On 14 Dec 2026 "lock the money fields and the approved fields" was offered without knowing the schema has no money marker (only `x-bind`, `level.condition.field`, `x-computed`), and the user had to ask whether the code had been read.
+
 **After a push, say what is left in one line: which branch is on prod and which services still need deploying (e.g. "เหลือ deploy core-service + frontend").** On 14 Dec 2026 a merge report ran to 3 paragraphs and the user had to ask whether only the deploy was left.
 
 **Imported data is mapped by the source's own field dictionary, and walked on screen before its SQL goes to prod: close a request, read its SLA badge, open the receiver form and grant a role.** On 14 Dec 2026 the OSD request import put the receiver's columns (W, X, AA, AC) in the requester's form and left 186 completion dates and 211 receivers empty, so the 22b repair had to fix prod afterwards.
 
 **"Deploy prod" covers both repos.** Compare `origin/main` with `deploy-osd-internal-prod` in backend *and* frontend, and push every one that lags without asking per repo. On 14 Dec 2026 the frontend Lead screens were left behind until the user asked.
+
+**"Deploy to 3 branches" is main → deploys/labs → deploy-osd-internal-prod in one run; a picked "prod later" means after labs in the same run, not a new order to wait for.** On 14 Dec 2026 prod was left out and reported as waiting, and the user had to point back to the first instruction.
+
+**Code finished in a session where the user has said to deploy is committed and pushed through all three branches in that same session — never left in the working tree with "ask about commit" under next steps.** On 14 Dec 2026 the employee-id and SLA work sat uncommitted while another session deployed "everything", and the user found it missing on screen.
+
+**"Push" is done when the user's own folders show nothing left: every finished change in them, from any session, is on all three branches, and the folders are synced to `origin/main` (back up with `git stash -u` first).** On 15 Dec 2026 a push covered only this session's work and the user still saw 45 changed files.
+
+**Prod's env values come from the user, never from the chart files in this repo.** On 15 Dec 2026 `values-prd.yaml` still said `MINIO_*` while prod already ran on `S3_*`; reading the chart as prod, the storage work was reverted to `MINIO_*` and the user had to correct it.
 
 **Structure and data travel separately to prod.** Schema changes go only through `libs/prisma/migrations/` and are pointed to by path. `source/osd-snapshot/sql/` holds data fixes only. Never copy a migration into a data file. On 14 Dec 2026 `lead_missing_fields` was re-wrapped as a numbered data SQL when the user only asked for its path.
 
@@ -135,23 +145,25 @@ say so explicitly in the PR rather than doing it quietly.
 8. **Keycloak is a backend concern.** Only the backend holds realm and client
    configuration. There is no code path anywhere that accepts a password.
 
-### The one declared exception: `uat_superadmin`
+### The one declared exception: §5.4 separation of duties is dropped (user decision 14 ธ.ค. 2569)
 
-§5.4's separation-of-duties guardrail forbids a role holding both `admin.*` and
-`request.sensitive.read` (`approval.decide` allowed since 30 พ.ย. 2569, user decision,
-so an admin can also hold `employee`). The `uat_superadmin` role breaks
-that rule deliberately, so that one UAT account can walk every screen. Stated
-here rather than done quietly, as the rules above require.
+§5.4 forbade anyone holding `admin.*` from also holding `request.sensitive.read`
+(`approval.decide` left the list on 30 พ.ย. 2569). The user decided "admin ดูได้": an
+admin is also an employee and works under their own roles. The rule is gone from
+role create/update, role grants, per-person overrides and shared roles, and the
+`admin` role itself now carries `request.sensitive.read` (`admin-role.ts`). The two
+customer-unmasking reads (`crm.customer.sensitive.read`, `crm.customer.financial.read`)
+are still per role, never an admin default.
 
-It is contained rather than excused:
+Why it went: the `admin` role holds no `request.create` by design, so an admin who
+works needs a work role beside it — and head, executive, CFO, CEO and receiver all
+carry `request.sensitive.read`. Each collision was fixed one role at a time (22b
+stripped it from OSD's receiver) until an admin on prod still could not open
+`/requests/new`. Fix the rule, not the next role that hits it.
 
-- created **only** by `yarn uat:seed`, which writes Prisma directly and refuses
-  to run under `NODE_ENV=production` or without `UAT_SEED_ALLOW=1`
-- `assertSeparationOfDuties` is **untouched**. Every API path still enforces
-  §5.4, so this role can never be created — or re-saved — from the admin screen.
-  Saving it from the Roles page answers 422, which is the intended outcome.
-- it must not exist in production. If you find it there, delete the role row;
-  nothing else depends on it.
+`uat_superadmin` (every permission, `yarn uat:seed`, refuses `NODE_ENV=production` and
+needs `UAT_SEED_ALLOW=1`) is no longer a breach of anything, but it still must not exist
+in production. If you find it there, delete the role row; nothing else depends on it.
 
 ### The second declared exception: system tenant access (P6, user decision 12 พ.ย. 2569)
 
@@ -211,6 +223,21 @@ the boundary — the reasoning is here, not in a comment there.
 
 `libs/share` is consumed as TypeScript **source** — no build step, no ordering.
 See "Build traps" below for the four config pieces that make that work.
+
+## เลขรัน (run number) — อ่านก่อนแตะกลุ่มที่มีเลขหรือไฟล์
+
+กลุ่มทั้งหมดอยู่ใน `RUN_NUMBER_GROUPS` (`libs/share/src/run-number/run-number-groups.ts`)
+รายละเอียดและวิธีเพิ่มกลุ่ม: `docs/architecture/run-number.md`
+
+เขียนโค้ดที่แตะกลุ่มเหล่านี้ ต้องทำครบ:
+1. **สร้างเอกสารใหม่ ทุกจุด** → ขอเลขผ่าน `DocumentNumbersService.next` หรือ `RunNumberClient.issueUnused` ห้ามนับแถว + 1 หรือต่อ string เอง เลขที่คนพิมพ์หรือรหัสจาก SAP ไม่ใช่เหตุผลให้ข้าม
+2. **เก็บไฟล์** → ผ่าน `FileRegistry` ใน `core-service/src/files/` (`store` แล้ว `register` ใน transaction เดียวกับแถวไฟล์) ห้ามเรียก `storage.put` เอง
+3. **ลบหรือแทนไฟล์** → เรียก `FileRegistry.markDeleted` ถ้าตารางนั้นมีหลายแถวใช้ไฟล์เดียวกันได้ ต้องใส่ `sharedIn`
+4. **คัดลอกแถวที่ใช้ไฟล์เดิม** → ใช้ `storageKey` เดิม ไม่ขอเลขใหม่
+5. **ส่งข้อมูลไฟล์ออก API** → ส่งเลขไฟล์ไปด้วย
+6. **เพิ่มกลุ่มหรือที่แนบไฟล์ใหม่** → เพิ่มใน `RUN_NUMBER_GROUPS` ในงานเดียวกัน หน้า setting จะแสดงเอง
+
+ไฟล์ที่ตั้งใจไม่ให้เลขต้องอยู่ในรายการยกเว้นของ `run-number-coverage.spec.ts` พร้อมเหตุผล
 
 ## Identity and Keycloak
 
@@ -385,6 +412,8 @@ Quickest check that the database is genuinely wired up:
 `curl localhost:3002/api/v1/health` must report `"database":"up"` — user-service's
 health endpoint is static and will say `ok` either way. That distinction is how
 the Prisma failure went unnoticed.
+
+**A new env var is done only when every deploy path delivers it.** Adding `process.env.X` means, in the same piece of work: the chart's `configmap:`/`secrets:` and the `set_secrets` list in `deploy-<service>.yml` on `deploy-osd-internal-prod` / `deploy-osd-uat` (a GitHub secret nobody lists never reaches the pod), and `.env.labs.example` for labs. `SMTP_*` shipped in code only and prd reported "email not configured" with all four secrets set (2026-12-16).
 
 ## Adding an endpoint
 

@@ -10,8 +10,11 @@ import type { ObjectStorage, Principal } from '@request-management/share';
 import type { RequestAttachment } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
+import { FileRegistry } from '../files/file-registry.service';
 import { AttachmentRepository } from './attachment.repository';
 import { RequestsService } from './requests.service';
+import { REQUESTER_LIVE_EDIT, type EditSide } from './request-edits';
+import type { RequestWithType } from './request.repository';
 import { assertKnownDocCode } from './submit-rules';
 
 /** Rows written before file storage existed carry this prefix and no bytes. */
@@ -23,6 +26,11 @@ export interface UploadedFile {
   readonly size: number;
   readonly buffer: Buffer;
 }
+
+/** เอกสารที่เพิ่งแนบ พร้อมเลขไฟล์ — `null` เมื่อยังไม่ตั้งรูปแบบเลข. */
+export type NumberedAttachment = RequestAttachment & {
+  readonly fileNo: string | null;
+};
 
 export interface AttachmentDownload {
   readonly attachment: RequestAttachment;
@@ -40,24 +48,17 @@ export class AttachmentsService {
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
+    private readonly registry: FileRegistry,
   ) {}
 
-  /**
-   * Stores the file, then records it. The row is written only after the bytes
-   * are safe, so a row always has a file; a failed write removes the object.
-   */
+  /** REQ-03 — the requester's document, filed under one of the type's codes. */
   async upload(
     id: string,
     file: UploadedFile | undefined,
     docCode: string | undefined,
     actor: Principal,
-  ): Promise<RequestAttachment> {
-    if (!file) {
-      throw new AppError('VALIDATION_FAILED', 'กรุณาเลือกไฟล์', [
-        { field: 'file', reason: 'required' },
-      ]);
-    }
-
+  ): Promise<NumberedAttachment> {
+    const bytes = requireFile(file);
     const found = await this.requests.requireEditableOwn(
       id,
       actor,
@@ -65,24 +66,71 @@ export class AttachmentsService {
     );
     assertKnownDocCode(await this.requests.attachableDocs(found), docCode);
 
+    return this.store(found, bytes, docCode ?? null, actor, {
+      side: 'requester',
+      announce: REQUESTER_LIVE_EDIT.includes(found.status),
+    });
+  }
+
+  /**
+   * A file of the work itself, attached by whoever carries it (14 ธ.ค. 2569). No doc
+   * code: those are the requester's checklist. The requester hears of one added after
+   * the work was reported done.
+   */
+  async uploadWork(
+    id: string,
+    file: UploadedFile | undefined,
+    actor: Principal,
+  ): Promise<NumberedAttachment> {
+    const bytes = requireFile(file);
+    const found = await this.requests.requireWorkEditable(
+      id,
+      actor,
+      'แนบเอกสารผลงาน',
+    );
+
+    return this.store(found, bytes, null, actor, {
+      side: 'receiver',
+      announce: found.status === 'completed',
+    });
+  }
+
+  /**
+   * Stores the file, then records it. The row is written only after the bytes
+   * are safe, so a row always has a file; a failed write removes the object.
+   */
+  private async store(
+    found: RequestWithType,
+    file: UploadedFile,
+    docCode: string | null,
+    actor: Principal,
+    rule: { side: EditSide; announce: boolean },
+  ): Promise<NumberedAttachment> {
     const attachmentId = randomUUID();
     const fileName = safeFileName(file.originalname);
     const mimeType = file.mimetype || 'application/octet-stream';
     const storageKey = `requests/${found.id}/${attachmentId}/${fileName}`;
-
-    await this.storage.put(storageKey, file.buffer, {
-      contentType: mimeType,
-      size: file.size,
+    const stored = await this.registry.store(this.storage, {
+      companyId: found.companyId,
+      group: 'REQUEST',
+      sourceId: found.id,
+      storageKey,
+      fileName,
+      mimeType,
+      content: file.buffer,
+      uploadedBy: actor.userId,
     });
+    const { fileNo } = stored;
 
+    let attachment: RequestAttachment;
     try {
-      return await this.transactions.execute(async (prisma) => {
+      attachment = await this.transactions.execute(async (prisma) => {
         const created = await this.attachments.create(
           {
             data: {
               id: attachmentId,
               requestId: found.id,
-              docCode: docCode ?? null,
+              docCode,
               fileName,
               mimeType,
               sizeBytes: file.size,
@@ -92,6 +140,7 @@ export class AttachmentsService {
           },
           { prisma },
         );
+        await this.registry.register(stored, { prisma });
 
         await this.audit.record(
           {
@@ -102,13 +151,19 @@ export class AttachmentsService {
             resourceId: created.id,
             after: {
               requestId: found.id,
-              docCode: docCode ?? null,
+              docCode,
               fileName,
+              fileNo,
               sizeBytes: file.size,
             },
           },
           { prisma },
         );
+        if (found.status !== 'draft') {
+          await this.requests.recordEdit(prisma, found, actor, rule.side, {
+            files_added: [fileName],
+          });
+        }
 
         return created;
       });
@@ -116,6 +171,15 @@ export class AttachmentsService {
       await this.discard(storageKey);
       throw error;
     }
+    if (rule.announce) {
+      await this.requests.announceEdit(
+        found,
+        actor,
+        rule.side,
+        `แนบไฟล์ ${fileName}`,
+      );
+    }
+    return { ...attachment, fileNo };
   }
 
   /** Readable by anyone who may open the request; 404 otherwise (SCOPE-03). */
@@ -165,4 +229,13 @@ export function safeFileName(name: string): string {
     .replace(/[\u0000-\u001f\u007f]/g, '')
     .trim();
   return (cleaned || 'file').slice(0, 255);
+}
+
+function requireFile(file: UploadedFile | undefined): UploadedFile {
+  if (!file) {
+    throw new AppError('VALIDATION_FAILED', 'กรุณาเลือกไฟล์', [
+      { field: 'file', reason: 'required' },
+    ]);
+  }
+  return file;
 }

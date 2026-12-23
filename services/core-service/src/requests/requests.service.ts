@@ -1,4 +1,4 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { createHash, randomBytes } from 'crypto';
 import {
   AppError,
@@ -10,6 +10,7 @@ import {
   inApprovalRouteWhere,
   involvedRequestsWhere,
   visibleRequestsWhere,
+  teamQueueBranches,
   resolveTargetCompany,
   paginated,
   toSkipTake,
@@ -21,14 +22,20 @@ import type { ApiKeyContext } from '../principal/api-key.service';
 import { Prisma } from '@prisma/client';
 import type { RequestSeverity, RequestStatus } from '@prisma/client';
 import { toFormFields } from './form-schema';
-import { assertTransition, OPEN_STATUSES } from './request-state-machine';
+import {
+  assertTransition,
+  OPEN_STATUSES,
+  TERMINAL_STATUSES,
+} from './request-state-machine';
 import {
   availableActions,
   hasAuthority,
   specFor,
+  waitsForTeamOf,
   type RequestAction,
   type ActionableRequest,
 } from './available-actions';
+import { markFileDeleted } from '../files/stored-files';
 import { AttachmentRepository } from './attachment.repository';
 import type { RequestListRow } from './request.repository';
 import {
@@ -41,6 +48,7 @@ import {
   missingRequiredSubRequests,
   receiverFor,
   pickReceiver,
+  QUEUE_UNIT_KINDS,
   type SubRequestTypeRule,
 } from './submit-rules';
 import {
@@ -62,6 +70,7 @@ import {
   type FlowStep,
 } from './request-flow';
 import { holderOf, isSubmitMove, roleOf, scopeOf } from './request-flow-v2';
+import type { HandOverAction } from './request-hand-over';
 import {
   RequestFlowService,
   type V2Request,
@@ -80,6 +89,15 @@ import { OrgUnitRepository } from '../access/org-unit.repository';
 import { SlaService, type ClockSubject } from '../sla/sla.service';
 import { applyComputedFields } from './computed-fields';
 import {
+  formChanges,
+  lockedFieldsOf,
+  RECEIVER_LIVE_EDIT,
+  REQUESTER_LIVE_EDIT,
+  type EditSide,
+  type FieldChange,
+  type LockReason,
+} from './request-edits';
+import {
   assertSeverityGiven,
   readSeverityTargets,
   severityTargetProblems,
@@ -94,6 +112,7 @@ import {
   HoldRequestDto,
   ListRequestsQueryDto,
   AssignRequestDto,
+  TransferRequestDto,
   ResumeRequestDto,
   ReturnRequestDto,
   UpdateRequestDto,
@@ -103,6 +122,7 @@ import {
   AddCommentDto,
   CloseRequestDto,
   CompleteRequestDto,
+  ReceiverFormDto,
   AdvanceRequestDto,
   StepFormDto,
 } from './dto/request.dto';
@@ -131,6 +151,8 @@ export type RequestGuard = (
 
 @Injectable()
 export class RequestsService {
+  private readonly logger = new Logger(RequestsService.name);
+
   /**
    * CD-239 — checks another module holds on a request before it moves: a
    * service work order may not start before it is decided in-contract or
@@ -306,6 +328,7 @@ export class RequestsService {
         data: {
           code: dto.code,
           name: dto.name,
+          description: dto.description?.trim() || null,
           receiverOrgUnitId: dto.receiver_org_unit_id ?? null,
           receiverUserId: dto.receiver_user_id ?? null,
           formSchema: dto.form_schema as Prisma.InputJsonValue,
@@ -320,6 +343,9 @@ export class RequestsService {
           approvalPolicy: (dto.approval_policy ?? {}) as Prisma.InputJsonValue,
           slaHours: dto.sla_hours ?? null,
           slaCoverage: dto.sla_coverage ?? 'H24X7',
+          slaStartsAt: dto.sla_starts_at ?? 'RECEIVE',
+          receiveMode: dto.receive_mode ?? 'POOL',
+          slaWarnHours: dto.sla_warn_hours ?? null,
           refRequired: dto.ref_required ?? false,
           active: dto.active ?? false,
           createdBy: actor.userId,
@@ -429,6 +455,9 @@ export class RequestsService {
         where: { code },
         data: {
           ...(dto.name !== undefined ? { name: dto.name } : {}),
+          ...(dto.description !== undefined
+            ? { description: dto.description?.trim() || null }
+            : {}),
           ...(dto.receiver_org_unit_id !== undefined
             ? { receiverOrgUnitId: dto.receiver_org_unit_id }
             : {}),
@@ -470,6 +499,15 @@ export class RequestsService {
             ? { approvalPolicy: dto.approval_policy as Prisma.InputJsonValue }
             : {}),
           ...(dto.sla_hours !== undefined ? { slaHours: dto.sla_hours } : {}),
+          ...(dto.sla_starts_at !== undefined
+            ? { slaStartsAt: dto.sla_starts_at }
+            : {}),
+          ...(dto.receive_mode !== undefined
+            ? { receiveMode: dto.receive_mode }
+            : {}),
+          ...(dto.sla_warn_hours !== undefined
+            ? { slaWarnHours: dto.sla_warn_hours }
+            : {}),
           ...(dto.sla_coverage !== undefined
             ? { slaCoverage: dto.sla_coverage }
             : {}),
@@ -542,8 +580,12 @@ export class RequestsService {
           resourceId: updated.id,
           before: {
             name: before.name,
+            description: before.description,
             active: before.active,
             slaHours: before.slaHours,
+            slaStartsAt: before.slaStartsAt,
+            receiveMode: before.receiveMode,
+            slaWarnHours: before.slaWarnHours,
             formSchema: before.formSchema as Prisma.InputJsonValue,
             subRequestTypes: before.subRequestTypes as Prisma.InputJsonValue,
             ...(dto.severity_targets !== undefined
@@ -552,8 +594,12 @@ export class RequestsService {
           },
           after: {
             name: updated.name,
+            description: updated.description,
             active: updated.active,
             slaHours: updated.slaHours,
+            slaStartsAt: updated.slaStartsAt,
+            receiveMode: updated.receiveMode,
+            slaWarnHours: updated.slaWarnHours,
             formSchema: updated.formSchema as Prisma.InputJsonValue,
             subRequestTypes: updated.subRequestTypes as Prisma.InputJsonValue,
             ...(dto.severity_targets !== undefined
@@ -823,57 +869,200 @@ export class RequestsService {
     }
   }
 
+  /**
+   * The requester's edit: a draft or returned request as before, and since 14 ธ.ค. 2569
+   * also `submitted` / `in_progress` / `on_hold`, where only answers change, the fields
+   * another module or a ladder reads stay locked, and the team is told.
+   */
   async update(id: string, dto: UpdateRequestDto, actor: Principal) {
-    const found = await this.require(id, actor);
+    const found = await this.requireEditableOwn(id, actor, 'แก้ไข');
+    const live = REQUESTER_LIVE_EDIT.includes(found.status);
+    const schema = found.requestType.formSchema;
 
-    // §7.1: only a draft or a returned request may be edited. Editing one
-    // already in the ladder would change what approvers agreed to.
-    if (!['draft', 'returned'].includes(found.status)) {
-      throw new AppError(
-        'REQ_STATE_INVALID',
-        'แก้ไขได้เฉพาะคำขอที่เป็นร่างหรือถูกตีกลับ',
-        [{ field: 'status', reason: found.status }],
+    if (live) assertAnswersOnly(dto);
+
+    // Answers merge rather than replace: a field masked from this viewer never
+    // reached their screen, and a full replace would delete it.
+    const incoming = dto.form_data
+      ? { ...asRecord(found.formData), ...dto.form_data }
+      : undefined;
+    const formData = incoming
+      ? applyComputedFields(schema, incoming)
+      : undefined;
+    const changes = formData
+      ? formChanges(schema, found.formData, formData)
+      : [];
+    if (live) this.assertUnlocked(changes, await this.lockedFieldsFor(found));
+
+    const updated = await this.transactions.execute(async (prisma) => {
+      const row = await this.requests
+        .update(
+          {
+            where: {
+              id,
+              ...(dto.expected_updated_at
+                ? { updatedAt: new Date(dto.expected_updated_at) }
+                : {}),
+            },
+            data: {
+              ...(formData
+                ? { formData: formData as Prisma.InputJsonValue }
+                : {}),
+              ...(dto.ref_type !== undefined ? { refType: dto.ref_type } : {}),
+              ...(dto.ref_id !== undefined ? { refId: dto.ref_id } : {}),
+              ...(dto.severity !== undefined ? { severity: dto.severity } : {}),
+              ...(dto.receiver_user_id !== undefined
+                ? {
+                    receiverUserId: receiverFor(
+                      found.requestType,
+                      dto.receiver_user_id,
+                    ),
+                  }
+                : {}),
+              ...(dto.receiver_org_unit_id !== undefined
+                ? {
+                    receiverOrgUnitId: await this.resolveReceiverUnit(
+                      dto.receiver_org_unit_id,
+                      found.receiverOrgUnitId,
+                      actor.activeCompanyId,
+                    ),
+                  }
+                : {}),
+              updatedBy: actor.userId,
+            },
+          },
+          { prisma },
+        )
+        .catch((error: unknown) => {
+          throw staleOr(error);
+        });
+
+      const fields = [...changes, ...settingChanges(found, row)];
+      // A draft is autosaved and nobody else is waiting on it yet.
+      if (found.status !== 'draft' && fields.length) {
+        await this.recordEdit(prisma, found, actor, 'requester', { fields });
+      }
+      return row;
+    });
+
+    if (live && changes.length) {
+      await this.announceEdit(
+        found,
+        actor,
+        'requester',
+        changes.map((change) => change.title).join(', '),
       );
     }
+    return updated;
+  }
 
-    if (found.requesterId !== actor.userId) {
-      throw new AppError('FORBIDDEN', 'แก้ไขได้เฉพาะคำขอของตนเอง');
-    }
+  /**
+   * The form fields that stay as submitted, with why: read by another module
+   * (`x-bind` or its legacy names), tested by a ladder or a flow exit, or computed.
+   */
+  async lockedFieldsFor(
+    found: RequestWithType,
+  ): Promise<Record<string, LockReason>> {
+    const schema = found.requestType.formSchema;
+    const [moduleFields, ladderFields, flowFields] = await Promise.all([
+      this.bindings?.readFields(found.typeCode, schema, found.companyId) ??
+        Promise.resolve([]),
+      this.approvals.conditionFieldsFor(found.companyId, found.typeCode),
+      found.flowVersionId
+        ? this.flows
+            .load(found.flowVersionId)
+            .then((flow) =>
+              flow.transitions.flatMap((exit) =>
+                exit.condition ? [exit.condition.field] : [],
+              ),
+            )
+        : Promise.resolve([]),
+    ]);
+    return lockedFieldsOf(schema, moduleFields, [
+      ...ladderFields,
+      ...flowFields,
+    ]);
+  }
 
-    return this.requests.update({
-      where: { id },
-      data: {
-        ...(dto.form_data
-          ? {
-              formData: applyComputedFields(
-                found.requestType.formSchema,
-                dto.form_data,
-              ) as Prisma.InputJsonValue,
-            }
-          : {}),
-        ...(dto.ref_type !== undefined ? { refType: dto.ref_type } : {}),
-        ...(dto.ref_id !== undefined ? { refId: dto.ref_id } : {}),
-        ...(dto.severity !== undefined ? { severity: dto.severity } : {}),
-        ...(dto.receiver_user_id !== undefined
-          ? {
-              receiverUserId: receiverFor(
-                found.requestType,
-                dto.receiver_user_id,
-              ),
-            }
-          : {}),
-        ...(dto.receiver_org_unit_id !== undefined
-          ? {
-              receiverOrgUnitId: await this.resolveReceiverUnit(
-                dto.receiver_org_unit_id,
-                found.receiverOrgUnitId,
-                actor.activeCompanyId,
-              ),
-            }
-          : {}),
-        updatedBy: actor.userId,
-      },
+  private assertUnlocked(
+    changes: readonly FieldChange[],
+    locked: Readonly<Record<string, LockReason>>,
+  ): void {
+    // `computed` is recomputed from its inputs on every save, so it never blocks.
+    const refused = changes.filter(
+      (change) => locked[change.field] && locked[change.field] !== 'computed',
+    );
+    if (!refused.length) return;
+    throw new AppError(
+      'VALIDATION_FAILED',
+      `แก้ช่องเหล่านี้หลังส่งไม่ได้: ${refused.map((c) => c.title).join(', ')}`,
+      refused.map((change) => ({
+        field: change.field,
+        reason: locked[change.field],
+      })),
+    );
+  }
+
+  /** `request.edited` on the timeline plus its audit row, in the caller's transaction. */
+  async recordEdit(
+    prisma: Prisma.TransactionClient,
+    found: RequestWithType,
+    actor: Principal,
+    side: EditSide,
+    edit: {
+      fields?: readonly FieldChange[];
+      files_added?: readonly string[];
+      files_removed?: readonly string[];
+    },
+  ): Promise<void> {
+    const data = {
+      side,
+      // The banner counts a receiver edit only once the work was reported done.
+      status: found.status,
+      ...edit,
+    } as unknown as Prisma.InputJsonValue; // FieldChange values are JSON read from formData.
+    await this.recordEvent(prisma, {
+      requestId: found.id,
+      type: 'request.edited',
+      actor,
+      data,
     });
+    await this.audit.record(
+      {
+        eventType: 'request.edited',
+        companyId: found.companyId,
+        ...auditActor(actor),
+        resourceType: 'request',
+        resourceId: found.id,
+        after: data,
+      },
+      { prisma },
+    );
+  }
+
+  /** After commit: the other side of a live request hears about an edit. */
+  async announceEdit(
+    found: RequestWithType,
+    actor: Principal,
+    side: EditSide,
+    summary: string,
+  ): Promise<void> {
+    await this.notifications.requestEdited(
+      {
+        id: found.id,
+        companyId: found.companyId,
+        requestNo: found.requestNo,
+        typeName: found.requestType.name,
+      },
+      side === 'requester'
+        ? [found.receiverUserId, found.assigneeUserId]
+        : [found.requesterId],
+      {
+        userId: actor.userId,
+        displayName: actor.displayName || actor.username,
+      },
+      summary,
+    );
   }
 
   // --- REQ-03: documents -----------------------------------------------
@@ -884,7 +1073,35 @@ export class RequestsService {
    */
   async removeAttachment(id: string, attachmentId: string, actor: Principal) {
     const found = await this.requireEditableOwn(id, actor, 'ลบเอกสาร');
+    // Once the team holds the request, files they attached are not the requester's to remove.
+    const ownOnly = REQUESTER_LIVE_EDIT.includes(found.status);
+    return this.withdrawAttachment(found, attachmentId, actor, {
+      side: 'requester',
+      ownOnly,
+      announce: ownOnly,
+    });
+  }
 
+  /** The work's files: whoever carries the work removes only what they attached. */
+  async removeWorkAttachment(
+    id: string,
+    attachmentId: string,
+    actor: Principal,
+  ) {
+    const found = await this.requireWorkEditable(id, actor, 'ลบเอกสารผลงาน');
+    return this.withdrawAttachment(found, attachmentId, actor, {
+      side: 'receiver',
+      ownOnly: true,
+      announce: found.status === 'completed',
+    });
+  }
+
+  private async withdrawAttachment(
+    found: RequestWithType,
+    attachmentId: string,
+    actor: Principal,
+    rule: { side: EditSide; ownOnly: boolean; announce: boolean },
+  ) {
     const attachment = await this.attachments.findOfRequest(
       found.id,
       attachmentId,
@@ -893,26 +1110,150 @@ export class RequestsService {
     if (!attachment) {
       throw new AppError('NOT_FOUND', 'ไม่พบเอกสารแนบที่ระบุ');
     }
+    if (rule.ownOnly && attachment.uploadedById !== actor.userId) {
+      throw new AppError('FORBIDDEN', 'ลบได้เฉพาะเอกสารที่ตนเองแนบ');
+    }
 
-    const removed = await this.attachments.update({
-      where: { id: attachment.id },
-      data: { deletedAt: new Date() },
+    const removed = await this.transactions.execute(async (prisma) => {
+      const row = await this.attachments.update(
+        { where: { id: attachment.id }, data: { deletedAt: new Date() } },
+        { prisma },
+      );
+      const fileNo = await markFileDeleted(
+        prisma,
+        found.companyId,
+        attachment.storageKey,
+      );
+
+      await this.audit.record(
+        {
+          eventType: 'request.attachment.removed',
+          companyId: found.companyId,
+          ...auditActor(actor),
+          resourceType: 'request_attachment',
+          resourceId: attachment.id,
+          before: {
+            requestId: found.id,
+            docCode: attachment.docCode,
+            fileName: attachment.fileName,
+            fileNo,
+          },
+        },
+        { prisma },
+      );
+      if (found.status !== 'draft') {
+        await this.recordEdit(prisma, found, actor, rule.side, {
+          files_removed: [attachment.fileName],
+        });
+      }
+      return row;
     });
 
-    await this.audit.record({
-      eventType: 'request.attachment.removed',
-      companyId: found.companyId,
-      ...auditActor(actor),
-      resourceType: 'request_attachment',
-      resourceId: attachment.id,
-      before: {
-        requestId: found.id,
-        docCode: attachment.docCode,
-        fileName: attachment.fileName,
-      },
-    });
-
+    if (rule.announce) {
+      await this.announceEdit(
+        found,
+        actor,
+        rule.side,
+        `ลบไฟล์ ${attachment.fileName}`,
+      );
+    }
     return removed;
+  }
+
+  /**
+   * The gate every write to the work's side shares (receiver form, work files):
+   * the caller carries the work (`complete`'s authority) and it is still theirs to change.
+   */
+  async requireWorkEditable(id: string, actor: Principal, action: string) {
+    return this.assertWorkEditable(
+      await this.require(id, actor),
+      actor,
+      action,
+    );
+  }
+
+  private assertWorkEditable(
+    found: RequestWithType,
+    actor: Principal,
+    action: string,
+  ): RequestWithType {
+    if (!RECEIVER_LIVE_EDIT.includes(found.status)) {
+      throw new AppError(
+        'REQ_STATE_INVALID',
+        `${action}ได้ระหว่างทำงานและหลังแจ้งเสร็จจนผู้ขอปิดงาน`,
+        [{ field: 'status', reason: found.status }],
+      );
+    }
+    this.assertMayAct(found, actor, 'complete', action);
+    return found;
+  }
+
+  /**
+   * The receiver's form saved without finishing: a draft while working, a correction
+   * once completed. A completed form must stay complete, and the requester is told.
+   */
+  async saveReceiverForm(id: string, dto: ReceiverFormDto, actor: Principal) {
+    const found = await this.requireWorkEditable(id, actor, 'บันทึกผลงาน');
+    assertNotFlowV2(found);
+
+    const schema =
+      snapshotOf(found).receiverFormSchema ??
+      found.requestType.receiverFormSchema;
+    const before = asRecord(found.receiverFormData);
+    const merged = { ...before, ...dto.data };
+    const completed = found.status === 'completed';
+    if (completed) assertReceiverFormComplete(schema, merged);
+    const changes = formChanges(schema, before, merged);
+
+    await this.transactions.execute(async (prisma) => {
+      await this.requests
+        .update(
+          {
+            where: {
+              id,
+              ...(dto.expected_updated_at
+                ? { updatedAt: new Date(dto.expected_updated_at) }
+                : {}),
+            },
+            data: {
+              receiverFormData: merged as Prisma.InputJsonValue,
+              updatedBy: actor.userId,
+            },
+          },
+          { prisma },
+        )
+        .catch((error: unknown) => {
+          throw staleOr(error);
+        });
+
+      await this.audit.record(
+        {
+          eventType: 'request.receiver_form.saved',
+          companyId: found.companyId,
+          ...auditActor(actor),
+          resourceType: 'request',
+          resourceId: id,
+          after: { fields: changes.map((change) => change.field) },
+        },
+        { prisma },
+      );
+      // While working it is a draft; once the requester was told it is done, it is an edit.
+      if (completed && changes.length) {
+        await this.recordEdit(prisma, found, actor, 'receiver', {
+          fields: changes,
+        });
+      }
+    });
+
+    if (completed && changes.length) {
+      await this.announceEdit(
+        found,
+        actor,
+        'receiver',
+        changes.map((change) => change.title).join(', '),
+      );
+    }
+    return this.findOne(id, actor);
   }
 
   // --- REQ-10: raised by another system -----------------------------------
@@ -933,7 +1274,10 @@ export class RequestsService {
     actor: Principal,
     authorization: string,
     /** The API key that called; its `companyId` null = an unbound key. */
-    key: Pick<ApiKeyContext, 'id' | 'prefix' | 'name' | 'companyId'> | null = null,
+    key: Pick<
+      ApiKeyContext,
+      'id' | 'prefix' | 'name' | 'companyId'
+    > | null = null,
   ) {
     const keyCompanyId = key?.companyId ?? null;
     // CD-66 fix: a key bound to one company must not raise work in another by
@@ -948,8 +1292,7 @@ export class RequestsService {
     const companyId = resolveTargetCompany(actor, dto.company_id);
     const type = await this.requireType(dto.type_code, companyId);
     const requesterId =
-      dto.requester_user_id ??
-      (await this.systemRequesterFor(key, companyId));
+      dto.requester_user_id ?? (await this.systemRequesterFor(key, companyId));
     // SCOPE-02 — the requester's group at submit, as the screen path snapshots it;
     // null left the request reachable only by the people named on it.
     const requesterOrgUnitId = await this.orgUnits.unitOfMember(
@@ -1024,7 +1367,8 @@ export class RequestsService {
           displayName,
           status: 'SUSPENDED',
           suspendedAt: new Date(),
-          suspendReason: 'บัญชีระบบของ API key — ใช้เป็นผู้ยื่นคำขอจากระบบภายนอก',
+          suspendReason:
+            'บัญชีระบบของ API key — ใช้เป็นผู้ยื่นคำขอจากระบบภายนอก',
         },
         select: { id: true },
       });
@@ -1211,6 +1555,10 @@ export class RequestsService {
    * No receiver named and none fixed by the type, but a receiving team: hand it
    * to the team member holding the least open work, or to the team's manager
    * when it has no members (17 Nov 2026, user decision).
+   *
+   * Only for a type set to `AUTO` since 17 ธ.ค. 2569; a `POOL` type leaves the
+   * request in the team's queue (`assertQueueable`). Members are the team's
+   * whole subtree (A6).
    * Written before the submit's own checks, so a submit that fails later keeps
    * the receiver on the draft — the next submit sees the same person.
    */
@@ -1221,7 +1569,8 @@ export class RequestsService {
     if (
       request.receiverUserId ||
       request.requestType.receiverUserId ||
-      !request.receiverOrgUnitId
+      !request.receiverOrgUnitId ||
+      request.requestType.receiveMode === 'POOL'
     ) {
       return request;
     }
@@ -1270,12 +1619,10 @@ export class RequestsService {
    * belonging to a whole department is a queue nobody is answerable for.
    */
   private async assertReceivable(request: RequestWithType): Promise<void> {
+    // 17 ธ.ค. 2569 — a team alone is enough when the type queues (`POOL`).
     if (!request.receiverUserId) {
-      throw new AppError(
-        'VALIDATION_FAILED',
-        'ต้องระบุผู้รับเรื่องก่อนยื่นคำขอ',
-        [{ field: 'receiver_user_id', reason: 'required' }],
-      );
+      await this.assertQueueable(request);
+      return;
     }
 
     const receiver = await this.requests.findReceiver(
@@ -1293,6 +1640,71 @@ export class RequestsService {
 
     // A draft saved before the admin fixed the receiver must not slip past it.
     receiverFor(request.requestType, request.receiverUserId);
+
+    // D7 (17 ธ.ค. 2569): a person named beside a team is one of that team —
+    // its subtree, or its head. A type's fixed receiver is the admin's choice
+    // and stands as configured.
+    const team = request.receiverOrgUnitId;
+    if (team && !request.requestType.receiverUserId) {
+      const inTeam =
+        (await this.requests.isTeamMember(
+          request.companyId,
+          team,
+          request.receiverUserId,
+        )) ||
+        (await this.requests.activeManagerOf(request.companyId, team)) ===
+          request.receiverUserId;
+      if (!inTeam) {
+        throw new AppError(
+          'VALIDATION_FAILED',
+          'ผู้รับเรื่องต้องอยู่ในทีมผู้รับที่เลือก',
+          [{ field: 'receiver_user_id', reason: 'not_in_team' }],
+        );
+      }
+    }
+  }
+
+  /**
+   * A request with a team and nobody named may wait in that team's queue
+   * (17 ธ.ค. 2569): when its type queues, the team is a แผนก or ทีม (D8), and
+   * somebody is there to take it. Anything else is the requester's to fix by
+   * naming a receiver — each case says which, rather than one generic refusal.
+   */
+  private async assertQueueable(request: RequestWithType): Promise<void> {
+    const team = request.receiverOrgUnitId;
+    const refuse = (message: string, reason: string): never => {
+      throw new AppError('VALIDATION_FAILED', message, [
+        { field: 'receiver_user_id', reason },
+      ]);
+    };
+
+    if (!team) {
+      refuse(
+        'ระบุทีมผู้รับหรือผู้รับเรื่องอย่างน้อยหนึ่งอย่าง',
+        'required_or_team',
+      );
+      return;
+    }
+    // `AUTO` that found nobody: the error a team-only submit always gave.
+    if (request.requestType.receiveMode !== 'POOL') {
+      refuse('ต้องระบุผู้รับเรื่องก่อนยื่นคำขอ', 'required');
+    }
+
+    const kind = await this.requests.unitKindOf(request.companyId, team);
+    if (!kind || !QUEUE_UNIT_KINDS.includes(kind)) {
+      refuse(
+        'ทีมผู้รับระดับนี้รับงานแบบคิวไม่ได้ — ระบุผู้รับเรื่อง',
+        'team_kind_needs_receiver',
+      );
+    }
+
+    const members = await this.requests.teamMemberIds(request.companyId, team);
+    if (
+      !members.length &&
+      !(await this.requests.activeManagerOf(request.companyId, team))
+    ) {
+      refuse('ทีมผู้รับยังไม่มีสมาชิก — ระบุผู้รับเรื่อง', 'team_empty');
+    }
   }
 
   /** The parent's type checklist plus, on a flow, its current step's. */
@@ -1394,13 +1806,23 @@ export class RequestsService {
    * ticket recorded as somebody's while sitting in someone else's hands.
    */
   async receive(id: string, actor: Principal) {
-    const before = await this.require(id, actor);
+    return this.announcingHandOver(id, actor, 'receive', () =>
+      this.receiveAction(id, actor),
+    );
+  }
+
+  private async receiveAction(id: string, actor: Principal) {
+    let before = await this.require(id, actor);
 
     if (before.receiverUserId !== actor.userId) {
-      throw new AppError(
-        'FORBIDDEN',
-        'รับเรื่องได้เฉพาะผู้ที่ถูกระบุเป็นผู้รับเรื่อง',
-      );
+      // 17 ธ.ค. 2569 — waiting in a team's queue: a member takes it first.
+      if (!waitsForTeamOf(before, actor)) {
+        throw new AppError(
+          'FORBIDDEN',
+          'รับเรื่องได้เฉพาะผู้ที่ถูกระบุเป็นผู้รับเรื่อง',
+        );
+      }
+      before = await this.claimFromTeam(before, actor);
     }
     await this.runGuards('receive', before);
 
@@ -1471,6 +1893,16 @@ export class RequestsService {
    * changed hands at all.
    */
   async assign(id: string, dto: AssignRequestDto, actor: Principal) {
+    return this.announcingHandOver(id, actor, 'assign', () =>
+      this.assignAction(id, dto, actor),
+    );
+  }
+
+  private async assignAction(
+    id: string,
+    dto: AssignRequestDto,
+    actor: Principal,
+  ) {
     const before = await this.require(id, actor);
 
     // Handing work on is the prerogative of whoever is holding it.
@@ -1497,10 +1929,20 @@ export class RequestsService {
       return this.handOnV2(before, dto, actor);
     }
 
+    /*
+      A1 (17 ธ.ค. 2569): before anyone has received it, the person it is handed
+      to becomes the receiver — only the receiver can accept, so naming an
+      assignee here left the ticket stuck with somebody who could not start it.
+      A v2 flow already did this (`HOLDER_COLUMN`).
+    */
+    const column =
+      before.status === 'submitted' ? 'receiverUserId' : 'assigneeUserId';
+    const from = before[column];
+
     return this.transactions.execute(async (prisma) => {
       const updated = await prisma.request.update({
         where: { id },
-        data: { assigneeUserId: dto.assignee_user_id, updatedBy: actor.userId },
+        data: { [column]: dto.assignee_user_id, updatedBy: actor.userId },
       });
 
       // SLA counts from the first assignment; no-op when already running.
@@ -1513,10 +1955,10 @@ export class RequestsService {
       await this.recordEvent(prisma, {
         requestId: id,
         // `HANDOVER` when it was already somebody's, `ASSIGNED` the first time.
-        type: before.assigneeUserId ? 'HANDOVER' : 'ASSIGNED',
+        type: from ? 'HANDOVER' : 'ASSIGNED',
         actor,
         data: {
-          from: before.assigneeUserId,
+          from,
           to: dto.assignee_user_id,
           note: dto.note ?? null,
         },
@@ -1529,13 +1971,163 @@ export class RequestsService {
           ...auditActor(actor),
           resourceType: 'request',
           resourceId: id,
-          before: { assigneeUserId: before.assigneeUserId },
-          after: { assigneeUserId: dto.assignee_user_id },
+          before: { [column]: from },
+          after: { [column]: dto.assignee_user_id },
         },
         { prisma },
       );
 
       return updated;
+    });
+  }
+
+  /**
+   * Takes a request off its team's queue: the taker becomes its named receiver
+   * (17 ธ.ค. 2569).
+   *
+   * Conditional on nobody having taken it first. Two members pressing
+   * รับเรื่อง together get one success and one 409 — never two holders, and
+   * never the second silently overwriting the first.
+   */
+  private async claimFromTeam(
+    before: RequestWithType,
+    actor: Principal,
+  ): Promise<RequestWithType> {
+    await this.transactions.execute(async (prisma) => {
+      const taken = await prisma.request.updateMany({
+        where: { id: before.id, status: 'submitted', receiverUserId: null },
+        data: { receiverUserId: actor.userId, updatedBy: actor.userId },
+      });
+      if (taken.count !== 1) {
+        throw new AppError(
+          'CONFLICT',
+          'มีผู้รับเรื่องนี้ไปแล้ว — โหลดหน้าใหม่',
+          [{ field: 'receiver_user_id', reason: 'taken' }],
+        );
+      }
+
+      await this.recordEvent(prisma, {
+        requestId: before.id,
+        type: 'request.claimed',
+        actor,
+        data: { org_unit_id: before.receiverOrgUnitId },
+      });
+      await this.audit.record(
+        {
+          eventType: 'request.claimed',
+          companyId: before.companyId,
+          ...auditActor(actor),
+          resourceType: 'request',
+          resourceId: before.id,
+          before: { receiverUserId: null },
+          after: { receiverUserId: actor.userId },
+        },
+        { prisma },
+      );
+    });
+
+    return { ...before, receiverUserId: actor.userId };
+  }
+
+  /**
+   * A head hands the team's request to one of the team (17 ธ.ค. 2569).
+   *
+   * Assign's twin with a different owner: assign is the holder passing work
+   * on; transfer is whoever leads the receiving team deciding who holds it.
+   * Before anyone has received it the chosen person becomes the receiver and
+   * still accepts it themselves (D4); once it is being worked they become the
+   * assignee.
+   */
+  async transfer(id: string, dto: TransferRequestDto, actor: Principal) {
+    return this.announcingHandOver(id, actor, 'transfer', () =>
+      this.transferAction(id, dto, actor),
+    );
+  }
+
+  private async transferAction(
+    id: string,
+    dto: TransferRequestDto,
+    actor: Principal,
+  ) {
+    const before = await this.require(id, actor);
+
+    this.assertMayAct(before, actor, 'transfer', 'โอนงาน');
+
+    if (!specFor('transfer').from.includes(before.status)) {
+      throw new AppError(
+        'REQ_STATE_INVALID',
+        'โอนงานได้เฉพาะคำขอที่รอรับหรือกำลังดำเนินการ',
+        [{ field: 'status', reason: before.status }],
+      );
+    }
+
+    // `team_lead` already needs a receiving team; read it once more as a value.
+    const team = before.receiverOrgUnitId as string;
+    const target = dto.assignee_user_id;
+    const inTeam =
+      (await this.requests.isTeamMember(before.companyId, team, target)) ||
+      (await this.requests.activeManagerOf(before.companyId, team)) === target;
+    if (!inTeam) {
+      throw new AppError('VALIDATION_FAILED', 'โอนงานได้เฉพาะคนในทีมผู้รับ', [
+        { field: 'assignee_user_id', reason: 'not_in_team' },
+      ]);
+    }
+
+    const column =
+      before.status === 'submitted' ? 'receiverUserId' : 'assigneeUserId';
+    const from = before[column];
+    if (from === target) {
+      throw new AppError('VALIDATION_FAILED', 'งานนี้อยู่กับคนนี้อยู่แล้ว', [
+        { field: 'assignee_user_id', reason: 'unchanged' },
+      ]);
+    }
+
+    return this.transactions.execute(async (prisma) => {
+      // Conditional, like a claim: a member taking it from the queue while the
+      // head is choosing must not be overwritten.
+      const moved = await prisma.request.updateMany({
+        where: { id, status: before.status, [column]: from },
+        data: { [column]: target, updatedBy: actor.userId },
+      });
+      if (moved.count !== 1) {
+        throw new AppError('CONFLICT', 'คำขอนี้เปลี่ยนไปแล้ว — โหลดหน้าใหม่', [
+          { field: column, reason: 'changed' },
+        ]);
+      }
+
+      // D9: a RECEIVE type counts from the first รับ/มอบหมาย — a transfer is
+      // one. Not while on hold: that clock is paused for its own reason.
+      if (before.status === 'submitted' || before.status === 'in_progress') {
+        await this.sla.resume(prisma, id);
+        await this.sla.markResponded(id, new Date(), prisma);
+      }
+
+      await this.recordEvent(prisma, {
+        requestId: id,
+        type: 'TRANSFERRED',
+        actor,
+        data: {
+          from,
+          to: target,
+          as: column === 'receiverUserId' ? 'receiver' : 'assignee',
+          note: dto.note ?? null,
+        },
+      });
+
+      await this.audit.record(
+        {
+          eventType: 'request.transferred',
+          companyId: before.companyId,
+          ...auditActor(actor),
+          resourceType: 'request',
+          resourceId: id,
+          before: { [column]: from },
+          after: { [column]: target },
+        },
+        { prisma },
+      );
+
+      return prisma.request.findUniqueOrThrow({ where: { id } });
     });
   }
 
@@ -1677,6 +2269,17 @@ export class RequestsService {
     actor: Principal,
     authorization: string,
     dto: CompleteRequestDto = {},
+  ) {
+    return this.announcingHandOver(id, actor, 'complete', () =>
+      this.completeAction(id, actor, authorization, dto),
+    );
+  }
+
+  private async completeAction(
+    id: string,
+    actor: Principal,
+    authorization: string,
+    dto: CompleteRequestDto,
   ) {
     const before = await this.require(id, actor);
 
@@ -1976,20 +2579,27 @@ export class RequestsService {
   }
 
   /**
-   * The gate every attachment write shares: the request exists, is visible to
-   * this caller, is still editable, and is theirs.
+   * The gate every requester write shares (form and files): the request exists, is
+   * visible to this caller, is theirs, and is a draft, returned, or live but not yet
+   * judged (`REQUESTER_LIVE_EDIT`).
    */
   async requireEditableOwn(id: string, actor: Principal, action: string) {
-    const found = await this.require(id, actor);
+    return this.assertEditableOwn(await this.require(id, actor), actor, action);
+  }
 
+  private async assertEditableOwn(
+    found: RequestWithType,
+    actor: Principal,
+    action: string,
+  ): Promise<RequestWithType> {
     const flowV2 = await this.flowV2Of(found);
     if (flowV2)
       return this.requireRequesterStepHolder(found, flowV2, actor, action);
 
-    if (!['draft', 'returned'].includes(found.status)) {
+    if (!['draft', 'returned', ...REQUESTER_LIVE_EDIT].includes(found.status)) {
       throw new AppError(
         'REQ_STATE_INVALID',
-        `${action}ได้เฉพาะคำขอที่เป็นร่างหรือถูกตีกลับ`,
+        `${action}ไม่ได้ระหว่างรออนุมัติหรือหลังงานเสร็จ`,
         [{ field: 'status', reason: found.status }],
       );
     }
@@ -2054,6 +2664,18 @@ export class RequestsService {
   // passes its own token through, and dropping the parameter would move that
   // decision into every caller.
   async submit(
+    id: string,
+    actor: Principal,
+    authorization: string,
+    options: Parameters<RequestsService['submitAction']>[3] = {},
+  ) {
+    return this.announcingHandOver(id, actor, 'submit', () =>
+      this.submitAction(id, actor, authorization, options),
+    );
+  }
+
+  /** Public only so `submit` can name its options type; call `submit`. */
+  async submitAction(
     id: string,
     actor: Principal,
     authorization: string,
@@ -2265,6 +2887,7 @@ export class RequestsService {
     return {
       code: before.requestType.code,
       name: before.requestType.name,
+      description: before.requestType.description,
       formSchema: before.requestType.formSchema,
       // The receiver's form is snapshotted for the same reason as the
       // requester's: a type edited mid-flight must not change what
@@ -2279,6 +2902,8 @@ export class RequestsService {
       // it is what makes "did the requester send this somewhere else?"
       // answerable later, after the type has been edited.
       receiverOrgUnitId: before.requestType.receiverOrgUnitId,
+      // Whether a team-only request queued or was auto-assigned at submit.
+      receiveMode: before.requestType.receiveMode,
       subRequestTypes,
     };
   }
@@ -2287,6 +2912,20 @@ export class RequestsService {
 
   /** REQ-04: bounced back to the requester, with a countable reason. */
   async returnToRequester(id: string, dto: ReturnRequestDto, actor: Principal) {
+    return this.announcingHandOver(
+      id,
+      actor,
+      'return',
+      () => this.returnToRequesterAction(id, dto, actor),
+      dto.note,
+    );
+  }
+
+  private async returnToRequesterAction(
+    id: string,
+    dto: ReturnRequestDto,
+    actor: Principal,
+  ) {
     const before = await this.require(id, actor);
 
     /*
@@ -2303,10 +2942,11 @@ export class RequestsService {
     this.assertMayAct(before, actor, 'return', 'ตีกลับคำขอ');
     assertNotFlowV2(before);
 
-    assertKnownReturnReason(
+    const reasonCode = assertKnownReturnReason(
       snapshotOf(before).returnReasonCodes ??
         before.requestType.returnReasonCodes,
       dto.reason_code,
+      dto.note,
     );
     assertTransition(before.status, 'returned');
 
@@ -2322,22 +2962,26 @@ export class RequestsService {
         actor,
         fromStatus: before.status,
         toStatus: 'returned',
-        data: { reasonCode: dto.reason_code, note: dto.note ?? null },
+        data: { reasonCode, note: dto.note ?? null },
       });
 
       if (before.status === 'pending_approval') {
         await this.approvals.closeOpenCases(prisma, id, 'voided', actor);
       }
 
-      await prisma.requestReturnReason.create({
-        data: {
-          requestId: id,
-          eventId: event.id,
-          code: dto.reason_code,
-          note: dto.note ?? null,
-          createdBy: actor.userId,
-        },
-      });
+      // The coded row is what bounce reports count; a type without a list has
+      // nothing to count, and its remark already sits on the event.
+      if (reasonCode) {
+        await prisma.requestReturnReason.create({
+          data: {
+            requestId: id,
+            eventId: event.id,
+            code: reasonCode,
+            note: dto.note ?? null,
+            createdBy: actor.userId,
+          },
+        });
+      }
 
       // SUP-01: the clock stops while the ball is in the requester's court —
       // time they spend fixing it is not time the approver kept them waiting.
@@ -2351,7 +2995,7 @@ export class RequestsService {
           resourceType: 'request',
           resourceId: id,
           before: { status: before.status },
-          after: { status: 'returned', reasonCode: dto.reason_code },
+          after: { status: 'returned', reasonCode },
         },
         { prisma },
       );
@@ -2432,6 +3076,23 @@ export class RequestsService {
     if (before.status === 'pending_approval') {
       await this.notifications.approvalWithdrawn(id, before.companyId);
     }
+    // A draft was never in anyone else's hands.
+    if (before.status !== 'draft') {
+      await this.notifications.requestCancelled(
+        {
+          id,
+          companyId: before.companyId,
+          requestNo: before.requestNo,
+          typeName: before.requestType.name,
+        },
+        [before.receiverUserId, before.assigneeUserId],
+        {
+          userId: actor.userId,
+          displayName: actor.displayName || actor.username,
+        },
+        dto.reason ?? null,
+      );
+    }
 
     // §11.8 — after the commit, so a subscriber reads the state it was told of.
     await this.domainEvents.emit({
@@ -2455,6 +3116,17 @@ export class RequestsService {
    * (through the step's exit ladder when it has one), or back along a backward exit.
    */
   async advance(
+    id: string,
+    dto: AdvanceRequestDto,
+    actor: Principal,
+    authorization: string,
+  ) {
+    return this.announcingHandOver(id, actor, 'advance', () =>
+      this.advanceAction(id, dto, actor, authorization),
+    );
+  }
+
+  private async advanceAction(
     id: string,
     dto: AdvanceRequestDto,
     actor: Principal,
@@ -3163,7 +3835,9 @@ export class RequestsService {
       this.requests.countWhere(where),
     ]);
 
-    const judged = await Promise.all(rows.map((row) => this.withSlaOverrun(row)));
+    const judged = await Promise.all(
+      rows.map((row) => this.withSlaFigures(row)),
+    );
     return paginated(
       judged.map((row) => this.withAvailableActions(row, actor, covering)),
       query,
@@ -3172,17 +3846,26 @@ export class RequestsService {
   }
 
   /**
-   * Adds `overrunMs` to a late clock that has stopped, so the badge reads a fixed
-   * figure instead of counting against today. Only `breached` rows cost a lookup.
+   * Adds the figures a stopped clock's badge reads: `overrunMs` for a late
+   * finish, `paused` (budget, remaining, started) for a clock on hold, so
+   * neither counts against today. Only `breached` and `paused` rows cost a lookup.
    */
-  private async withSlaOverrun<
+  private async withSlaFigures<
     T extends ClockSubject & {
-      slaClock: { state: string; accumulatedMs: number } | null;
+      slaClock: {
+        state: string;
+        accumulatedMs: number;
+        startedAt: Date;
+        pausedAt: Date | null;
+      } | null;
     },
   >(row: T): Promise<T> {
     if (!row.slaClock) return row;
-    const overrunMs = await this.sla.overrunMs(row, row.slaClock);
-    return { ...row, slaClock: { ...row.slaClock, overrunMs } };
+    const [overrunMs, paused] = await Promise.all([
+      this.sla.overrunMs(row, row.slaClock),
+      this.sla.pausedBudget(row, row.slaClock),
+    ]);
+    return { ...row, slaClock: { ...row.slaClock, overrunMs, paused } };
   }
 
   /**
@@ -3209,14 +3892,79 @@ export class RequestsService {
 
   /** The detail screen's read: `findOne` plus the buttons, from the same table as the list. */
   async detailFor(id: string, actor: Principal) {
-    const found = await this.withSlaOverrun(await this.findOne(id, actor));
+    const found = await this.withSlaFigures(await this.findOne(id, actor));
     const covering = await this.approvals.coveringFor(actor);
 
     return {
       ...found,
       available_actions: this.actionNamesFor(found, actor, covering),
       flow_moves: await this.flowMovesOf(found),
+      edit_rules: await this.editRulesFor(found, actor),
     };
+  }
+
+  /** What the detail screen's edit button and modal need, from the same rules `update` runs. */
+  private async editRulesFor(found: RequestWithType, actor: Principal) {
+    const canEdit = await this.assertEditableOwn(found, actor, 'แก้ไข').then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof AppError) return false;
+        throw error;
+      },
+    );
+    let receiverCanEdit = true;
+    try {
+      this.assertWorkEditable(found, actor, 'บันทึกผลงาน');
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      receiverCanEdit = false;
+    }
+    return {
+      requester_can_edit: canEdit,
+      receiver_can_edit: receiverCanEdit,
+      locked_fields:
+        canEdit && REQUESTER_LIVE_EDIT.includes(found.status)
+          ? await this.lockedFieldsFor(found)
+          : {},
+    };
+  }
+
+  /**
+   * The other side has seen the edits made so far: clears the "edited after you
+   * received it" banner. Requester edits are acknowledged by the team, and back.
+   */
+  async acknowledgeEdits(id: string, actor: Principal) {
+    const found = await this.require(id, actor);
+    const side: EditSide | null =
+      actor.userId === found.requesterId
+        ? 'requester'
+        : [found.receiverUserId, found.assigneeUserId].includes(actor.userId)
+          ? 'receiver'
+          : null;
+    if (!side) {
+      throw new AppError('FORBIDDEN', 'รับทราบได้เฉพาะผู้ขอหรือผู้รับงาน');
+    }
+
+    await this.transactions.execute(async (prisma) => {
+      await this.recordEvent(prisma, {
+        requestId: found.id,
+        type: 'request.edit_acknowledged',
+        actor,
+        data: { side },
+      });
+      await this.audit.record(
+        {
+          eventType: 'request.edit_acknowledged',
+          companyId: found.companyId,
+          ...auditActor(actor),
+          resourceType: 'request',
+          resourceId: found.id,
+          after: { side },
+        },
+        { prisma },
+      );
+    });
+    return { acknowledged: true, side };
   }
 
   /** Where `advance` may go from here, so the screen and the external API can label it. */
@@ -3305,10 +4053,20 @@ export class RequestsService {
    */
   async addComment(id: string, dto: AddCommentDto, actor: Principal) {
     const found = await this.findOne(id, actor);
+    const { status } = found;
+
+    // A finished request takes no more comments (user decision 14 ธ.ค. 2569); `ACTIONS` offers `comment` on live statuses only.
+    if (TERMINAL_STATUSES.includes(status)) {
+      throw new AppError(
+        'REQ_STATE_INVALID',
+        'คำขอนี้จบแล้ว แสดงความเห็นเพิ่มไม่ได้',
+        [{ field: 'status', reason: status }],
+      );
+    }
 
     const comment = await this.comments.create({
       data: { requestId: id, authorId: actor.userId, body: dto.body },
-      include: { author: { select: { displayName: true } } },
+      include: { author: { select: { displayName: true, employeeId: true } } },
     });
 
     // CD-67 — a reply from anyone but the requester is a response on a case.
@@ -3440,6 +4198,22 @@ export class RequestsService {
     }
 
     /*
+      17 ธ.ค. 2569 — "รอทีมรับ": waiting in the queue of a team this person is
+      in, or heads. The same branch the base rule admits them through, so the
+      tab and the rows it opens cannot disagree.
+    */
+    if (query.view === 'team_pool') {
+      narrowing.push({
+        OR: teamQueueBranches({
+          memberUnitIds: [
+            ...(subject.memberUnitIds ?? []),
+            ...subject.ledUnitIds,
+          ],
+        }),
+      });
+    }
+
+    /*
       `led` — "งานทั้งหมด" — adds nothing at all: the base rule already covers
       involvement, the groups this person leads and the groups granted to
       them, which is exactly what the screen means. Kept as an accepted value
@@ -3472,10 +4246,16 @@ export class RequestsService {
     if (query.ref_id) narrowing.push({ refId: query.ref_id });
 
     if (query.q) {
+      // 14 Dec 2026: the people on it too — requester, receiver, assignee by
+      // name, email, username or staff number. Still inside `scoped`.
+      const person = personMatchWhere(query.q);
       narrowing.push({
         OR: [
           { requestNo: { contains: query.q, mode: 'insensitive' } },
           { refId: { contains: query.q, mode: 'insensitive' } },
+          { requester: { is: person } },
+          { receiver: { is: person } },
+          { assignee: { is: person } },
         ],
       });
     }
@@ -3560,6 +4340,38 @@ export class RequestsService {
       'FORBIDDEN',
       `${label}ได้เฉพาะผู้ที่เกี่ยวข้องกับคำขอนี้`,
     );
+  }
+
+  /**
+   * Runs an action, then tells whoever the work passed to (never the actor).
+   * A failed notice is logged: the action itself has already committed.
+   */
+  private async announcingHandOver<T>(
+    id: string,
+    actor: Principal,
+    action: HandOverAction,
+    work: () => Promise<T>,
+    reason?: string | null,
+  ): Promise<T> {
+    const before = await this.requests.findWithType(id);
+    const result = await work();
+    try {
+      await this.notifications.requestHandedOver(
+        id,
+        before,
+        {
+          userId: actor.userId,
+          displayName: actor.displayName || actor.username,
+        },
+        action,
+        reason,
+      );
+    } catch (cause) {
+      this.logger.warn(
+        `request.handed_over for ${id} not sent: ${cause instanceof Error ? cause.message : String(cause)}`,
+      );
+    }
+    return result;
   }
 
   private async require(
@@ -3674,6 +4486,19 @@ function snapshotOf(request: RequestWithType): Record<string, unknown> {
  * queue of work still owed (Phase 3, 14 Dec 2026). `SlaClock` is indexed on
  * `[state, dueAt]`, so both branches are range scans.
  */
+/** A person whose name, email, username or HR staff number contains `term`. */
+export function personMatchWhere(term: string): Prisma.UserWhereInput {
+  const contains = { contains: term, mode: 'insensitive' as const };
+  return {
+    OR: [
+      { displayName: contains },
+      { email: contains },
+      { username: contains },
+      { employeeId: contains },
+    ],
+  };
+}
+
 export function overdueClockWhere(): Prisma.SlaClockWhereInput {
   return {
     OR: [
@@ -3779,4 +4604,65 @@ export function receivedWithin(
 /** CD-66 — the status token is stored only as this hash. */
 export function hashStatusToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
+}
+
+/** After submit only answers change: who receives it is `assign`'s, not an edit. */
+function assertAnswersOnly(dto: UpdateRequestDto): void {
+  const others = (
+    [
+      'severity',
+      'ref_type',
+      'ref_id',
+      'receiver_user_id',
+      'receiver_org_unit_id',
+    ] as const
+  ).filter((key) => dto[key] !== undefined);
+  if (!others.length) return;
+  throw new AppError(
+    'VALIDATION_FAILED',
+    'หลังส่งแล้วแก้ได้เฉพาะคำตอบในฟอร์ม',
+    others.map((field) => ({ field, reason: 'locked_after_submit' })),
+  );
+}
+
+/** The columns besides `formData` that a draft or returned edit may change. */
+function settingChanges(
+  before: RequestWithType,
+  after: {
+    severity: unknown;
+    refType: unknown;
+    refId: unknown;
+    receiverUserId: unknown;
+    receiverOrgUnitId: unknown;
+  },
+): FieldChange[] {
+  const columns = [
+    ['severity', 'severity'],
+    ['ref_type', 'refType'],
+    ['ref_id', 'refId'],
+    ['receiver_user_id', 'receiverUserId'],
+    ['receiver_org_unit_id', 'receiverOrgUnitId'],
+  ] as const;
+  return columns
+    .filter(([, column]) => before[column] !== after[column])
+    .map(([field, column]) => ({
+      field,
+      title: field,
+      before: before[column],
+      after: after[column],
+    }));
+}
+
+/** An update guarded by `updatedAt` that matched no row lost the race. */
+function staleOr(error: unknown): unknown {
+  if (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2025'
+  ) {
+    return new AppError(
+      'REQ_STALE',
+      'มีคนบันทึกคำขอนี้หลังจากที่คุณเปิดดู โหลดใหม่แล้วแก้อีกครั้ง',
+    );
+  }
+  return error;
 }

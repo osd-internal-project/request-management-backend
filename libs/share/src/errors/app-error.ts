@@ -22,9 +22,12 @@ export const ErrorCatalog = {
   // --- §11.9 business codes ---
   COMPANY_FORBIDDEN: HttpStatus.FORBIDDEN,
   USER_SUSPENDED: HttpStatus.FORBIDDEN,
+  USER_IDENTITY_CONFLICT: HttpStatus.CONFLICT,
   REQ_FIELD_MISSING: HttpStatus.UNPROCESSABLE_ENTITY,
   REQ_DOC_MISSING: HttpStatus.UNPROCESSABLE_ENTITY,
   REQ_STATE_INVALID: HttpStatus.CONFLICT,
+  /** Someone saved the request after the caller loaded it; reload, then edit. */
+  REQ_STALE: HttpStatus.CONFLICT,
   /**
    * A parent request still has children running. 409 rather than 422: the
    * request is valid, the moment is wrong, and it becomes right on its own
@@ -87,7 +90,7 @@ export const ErrorCatalog = {
   LLM_QUOTA_EXCEEDED: HttpStatus.TOO_MANY_REQUESTS,
   /** CD-275 — an AI task switched off in the LLM settings. */
   LLM_TASK_DISABLED: HttpStatus.CONFLICT,
-  /** Object storage (MinIO/S3) is unreachable or refused the call. */
+  /** Object storage (S3 / Huawei OBS) is unreachable or refused the call. */
   STORAGE_UNAVAILABLE: HttpStatus.BAD_GATEWAY,
   /** REQ-03: the attachment row predates file storage and has no bytes behind it. */
   ATTACHMENT_NO_FILE: HttpStatus.NOT_FOUND,
@@ -133,6 +136,11 @@ export const ErrorCatalog = {
    * จะไม่มีรูปแบบให้ใช้ ปิดการใช้งาน (`active = false`) ได้ ลบไม่ได้.
    */
   RUN_NUMBER_SETTING_IN_USE: HttpStatus.CONFLICT,
+  /**
+   * ยังไม่มีใครตั้งรูปแบบเลขของไฟล์กลุ่มนี้ — ไม่ใช่ระบบเลขรันล่ม.
+   * เกิดกับ `FILE` เท่านั้น ชนิดอื่นมีรูปแบบสำรองในโค้ด.
+   */
+  RUN_NUMBER_NOT_CONFIGURED: HttpStatus.CONFLICT,
   /**
    * CD-76: the action does not fit the quotation's status — editing a version
    * that was already submitted or sent, sending one not yet approved, etc.

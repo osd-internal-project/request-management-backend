@@ -46,6 +46,7 @@ import {
   ProjectRepository,
 } from './project.repositories';
 import { ProjectsService } from './projects.service';
+import { FileRegistry } from '../files/file-registry.service';
 
 interface CostRow {
   id: string;
@@ -57,6 +58,7 @@ interface CostRow {
   amount: unknown;
   incurredOn: Date;
   vendorName: string | null;
+  evidenceKey: string | null;
   evidenceName: string | null;
   createdBy: string;
 }
@@ -111,6 +113,7 @@ export class ProjectCostsService implements OnModuleInit, OnModuleDestroy {
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
     private readonly config: ConfigService,
+    private readonly registry: FileRegistry,
   ) {}
 
   onModuleInit(): void {
@@ -134,6 +137,10 @@ export class ProjectCostsService implements OnModuleInit, OnModuleDestroy {
     const state = await this.state(projectId, access.project.companyId);
     const entries = await this.entryRows(projectId);
     const names = await this.displayNames(entries.map((row) => row.createdBy));
+    const numbers = await this.registry.numbersOf(
+      access.project.companyId,
+      entries.map((row) => row.evidenceKey),
+    );
     return {
       canEdit: access.canEdit,
       ...state,
@@ -147,6 +154,7 @@ export class ProjectCostsService implements OnModuleInit, OnModuleDestroy {
         incurredOn: day(row.incurredOn),
         vendorName: row.vendorName,
         evidenceName: row.evidenceName,
+        evidenceFileNo: numbers.get(row.evidenceKey) ?? null,
         createdByName:
           row.source === 'manual' ? (names.get(row.createdBy) ?? null) : null,
       })),
@@ -233,12 +241,19 @@ export class ProjectCostsService implements OnModuleInit, OnModuleDestroy {
     const id = randomUUID();
     const name = safeFileName(file.originalname);
     const key = `projects/${projectId}/costs/${id}/${name}`;
-    await this.storage.put(key, file.buffer, {
-      contentType: file.mimetype,
-      size: file.size,
+    const stored = await this.registry.store(this.storage, {
+      companyId: access.project.companyId,
+      group: 'PROJECT',
+      sourceId: projectId,
+      storageKey: key,
+      fileName: name,
+      mimeType: file.mimetype,
+      content: file.buffer,
+      uploadedBy: actor.userId,
     });
     try {
       await this.transactions.execute(async (prisma) => {
+        await this.registry.register(stored, { prisma });
         await prisma.projectCost.create({
           data: {
             id,
@@ -270,6 +285,8 @@ export class ProjectCostsService implements OnModuleInit, OnModuleDestroy {
               category: input.category,
               amount: input.amount,
               description: input.description,
+              fileName: name,
+              fileNo: stored.fileNo,
             },
           },
           { prisma },
@@ -290,12 +307,21 @@ export class ProjectCostsService implements OnModuleInit, OnModuleDestroy {
     const access = await this.manager(projectId, actor);
     const row = (await this.costs.findFirst({
       where: { id: costId, projectId, deletedAt: null },
-      select: { id: true, source: true, amount: true, description: true },
+      select: {
+        id: true,
+        source: true,
+        amount: true,
+        description: true,
+        evidenceKey: true,
+        evidenceName: true,
+      },
     })) as {
       id: string;
       source: string;
       amount: unknown;
       description: string;
+      evidenceKey: string | null;
+      evidenceName: string | null;
     } | null;
     if (!row) throw new AppError('NOT_FOUND', 'ไม่พบรายการต้นทุน');
     if (row.source !== 'manual') {
@@ -309,6 +335,11 @@ export class ProjectCostsService implements OnModuleInit, OnModuleDestroy {
         where: { id: costId },
         data: { deletedAt: new Date(), deletedBy: actor.userId },
       });
+      const fileNo = await this.registry.markDeleted(
+        access.project.companyId,
+        row.evidenceKey,
+        { prisma },
+      );
       await this.audit.record(
         {
           eventType: 'pm.cost.removed',
@@ -320,6 +351,8 @@ export class ProjectCostsService implements OnModuleInit, OnModuleDestroy {
             costId,
             amount: Number(row.amount),
             description: row.description,
+            fileName: row.evidenceName,
+            fileNo,
           },
         },
         { prisma },
@@ -565,6 +598,7 @@ export class ProjectCostsService implements OnModuleInit, OnModuleDestroy {
         amount: true,
         incurredOn: true,
         vendorName: true,
+        evidenceKey: true,
         evidenceName: true,
         createdBy: true,
       },

@@ -11,7 +11,7 @@ const refuse = (): Promise<never> =>
   Promise.reject(
     new AppError(
       'STORAGE_UNAVAILABLE',
-      'external-service ยังไม่ได้ตั้งค่าที่เก็บไฟล์ (MINIO_*) — ดาวน์โหลดเอกสารไม่ได้',
+      'external-service ยังไม่ได้ตั้งค่าที่เก็บไฟล์ (S3_*) — ดาวน์โหลดเอกสารไม่ได้',
     ),
   );
 

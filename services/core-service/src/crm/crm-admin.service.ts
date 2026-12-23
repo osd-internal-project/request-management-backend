@@ -28,6 +28,11 @@ import { ProductCatalogService } from './product-catalog.service';
 import { CustomerApprovalService } from './customer-approval.service';
 import { cleanMinMargins, WORK_TYPES } from './quotation-math';
 import {
+  cleanLeadProductGroups,
+  leadProductGroupsOf,
+} from './lead-product-groups';
+import { cleanLeadSources, leadSourcesOf } from './lead-sources';
+import {
   cleanDocumentsSetting,
   documentsByType,
 } from '../delivery/delivery-docs-rules';
@@ -201,6 +206,8 @@ export class CrmAdminService {
     const found = saved && {
       ...saved,
       deliveryDocuments: documentsByType(saved.deliveryDocuments),
+      leadSources: leadSourcesOf(saved.leadSources),
+      leadProductGroups: leadProductGroupsOf(saved.leadProductGroups),
     };
 
     // Defaults are visible before the first save, so the admin screen never
@@ -282,6 +289,8 @@ export class CrmAdminService {
         staleOpportunityDays: 14,
         discoveryRequired: false,
         healthNoContactDays: 60,
+        leadSources: leadSourcesOf([]),
+        leadProductGroups: leadProductGroupsOf([]),
         ...EMPTY_LETTERHEAD,
       }
     );
@@ -389,6 +398,20 @@ export class CrmAdminService {
                 .filter(Boolean),
             ),
           ];
+    // แหล่งที่มาของ Lead — the whole list, checked before anything is written.
+    const leadSources =
+      dto.lead_sources === undefined
+        ? undefined
+        : (cleanLeadSources(
+            dto.lead_sources,
+          ) as unknown as Prisma.InputJsonValue);
+    // Product Group / Sub Product ของ Lead — the whole list, checked the same way.
+    const leadProductGroups =
+      dto.product_groups === undefined
+        ? undefined
+        : (cleanLeadProductGroups(
+            dto.product_groups,
+          ) as unknown as Prisma.InputJsonValue);
     const approvalTypes =
       dto.customer_approval_types === undefined
         ? undefined
@@ -480,6 +503,8 @@ export class CrmAdminService {
               kycReviewMonthsLow: dto.kyc_review_months_low ?? 36,
               discoveryRequired: dto.discovery_required ?? false,
               healthNoContactDays: dto.health_no_contact_days ?? 60,
+              leadSources: leadSources ?? [],
+              leadProductGroups: leadProductGroups ?? [],
               ...letterheadColumns(dto),
               updatedBy: actor.userId,
             },
@@ -616,6 +641,8 @@ export class CrmAdminService {
               kycReviewMonthsLow: dto.kyc_review_months_low,
               discoveryRequired: dto.discovery_required,
               healthNoContactDays: dto.health_no_contact_days,
+              leadSources,
+              leadProductGroups,
               ...letterheadColumns(dto),
               updatedBy: actor.userId,
             },

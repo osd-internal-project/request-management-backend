@@ -6,20 +6,62 @@
 
 รูปแบบเลขแก้ได้จากหน้า **ตั้งค่าเลขรัน** โดยไม่ต้อง deploy (D-09)
 
-## ชนิดเอกสารและค่าที่ backfill มา
+## กลุ่มและรูปแบบเริ่มต้น
 
-| docType | รูปแบบตั้งต้น | ความยาวลำดับ | รีเซ็ต |
-|---|---|---|---|
-| `REQUEST` | `REQ-{COMPANY_PREFIX}-{TYPE}-{YYMM}{SEQ}` | 4 | รายเดือน |
-| `CUSTOMER` | `CUS-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต |
-| `LEAD` | `LEAD-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต |
-| `OPPORTUNITY` | `OPP-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต |
-| `SALE_ORDER` | `SO-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต |
-| `QUOTATION` | `QT-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต |
+รายชื่อทั้งหมดอยู่ที่เดียวคือ `RUN_NUMBER_GROUPS`
+(`libs/share/src/run-number/run-number-groups.ts`) หน้าตั้งค่าอ่านผ่าน
+`GET admin/run-numbers/catalog` และแสดงครบทุกกลุ่มเสมอ ตั้งแล้วหรือยังก็ตาม
 
-`REQUEST` มีได้หลายแถวต่อบริษัท แยกด้วย `scopeKey` = `typeCode` ของประเภทคำขอ
-แถว `scopeKey = '*'` คือค่าที่ประเภทซึ่งไม่มีแถวของตัวเองใช้ ชนิดอื่น `scopeKey`
-เป็น `*` เสมอ
+| กลุ่ม | `docType` ของเลข | รูปแบบเริ่มต้น | หลัก | รีเซ็ต | ไฟล์ |
+|---|---|---|---|---|---|
+| คำขอ `REQUEST` | `REQUEST` | `REQ-{COMPANY_PREFIX}-{TYPE}-{YYMM}{SEQ}` | 4 | รายเดือน | มี |
+| การเบิก `DISBURSEMENT` | `ADVANCE` (FI05) | `ADV-{COMPANY_PREFIX}-{YYYY}-{SEQ}` | 5 | รายปี | มี |
+| | `PETTY_CASH` (FI06) | `PC-{COMPANY_PREFIX}-{YYYY}-{SEQ}` | 5 | รายปี | |
+| | `PETTY_REPLENISH` | `PCR-{COMPANY_PREFIX}-{YYYY}-{SEQ}` | 5 | รายปี | |
+| ลูกค้า `CUSTOMER` | `CUSTOMER` | `CUS-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต | |
+| Lead `LEAD` | `LEAD` | `LEAD-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต | มี |
+| โอกาสการขาย `OPPORTUNITY` | `OPPORTUNITY` | `OPP-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต | มี |
+| | `SALES_HANDOVER` | `SHO-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต | |
+| ใบเสนอราคา `QUOTATION` | `QUOTATION` | `QT-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต | |
+| ใบสั่งขาย `SALE_ORDER` | `SALE_ORDER` | `SO-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต | |
+| สัญญา `CONTRACT` | `CONTRACT` | `CTR-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต | มี |
+| Solution `SOLUTION` | `SOLUTION` | `SOL-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต | มี |
+| คู่ค้า `PARTNER` | `PARTNER` | `PTN-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต | มี |
+| โครงการ `PROJECT` (รวมส่งมอบ) | `PROJECT` | `PRJ-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต | มี |
+| | `ACCEPTANCE_CERTIFICATE` | `AC-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต | |
+| | `INSTALLMENT_INVOICE` | `INS-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต | |
+| | `SERVICE_HANDOVER` | `SVH-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต | |
+| คลังความรู้ `KB_ARTICLE` | `KB_ARTICLE` | `KB-{SEQ}` | 5 | ไม่รีเซ็ต | มี |
+| Brand `BRAND_ASSET` | `BRAND_ASSET` | `BRD-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต | มี |
+| Content `CONTENT` | `CONTENT` | `CNT-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต | มี |
+| แคมเปญ `CAMPAIGN` | `CAMPAIGN` | `CMP-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต | มี |
+| เอกสารบริษัท `COMPANY_DOCUMENT` | `COMPANY_DOCUMENT` | `DOC-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต | มี |
+| งานบุคคล `HR` | `LEAVE` | `LV-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต | |
+| | `TIMESHEET` | `TS-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต | |
+| CARE `CARE_CONVERSATION` | `CARE_CONVERSATION` | `CARE-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต | มี |
+| งานบริการ `SERVICE` | `SERVICE_PROBLEM` | `PRB-{SEQ}` | 6 | ไม่รีเซ็ต | |
+| | `SERVICE_REPORT` | `SVR-{SEQ}` | 6 | ไม่รีเซ็ต | |
+| | `SERVICE_BILLING` | `SVB-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต | |
+| | `SERVICE_CLAIM` | `CLM-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต | |
+
+**มีจุดสร้างเอกสาร = ต้องออกเลขรันที่จุดนั้น** เลขที่คนพิมพ์ (`contractNo`, `Campaign.code`)
+รหัสจาก SAP (`vendorCode`) และเลขอ้างอิงที่ส่ง SAP (`reference`) เป็นข้อมูลคนละช่อง
+ไม่ใช่เหตุผลให้ข้ามเลขรัน เอกสารเหล่านี้เก็บเลขรันที่คอลัมน์ `runNo`
+ห้ามเพิ่มแถวบนหน้าตั้งค่าโดยไม่มีจุดออกเลข — `run-number.client.spec.ts` ล้มถ้ามี
+
+ไม่ออกเลขแยก: เอกสารที่ผูกกับคำขอหนึ่งต่อหนึ่ง (ใบสั่งงานบริการ, ร่างสัญญา) ใช้เลขคำขอ
+และรายการย่อยในโครงการ (`CR-1`, `BUG-1`) นับในโครงการของตัวเอง
+
+### หลักกับย่อย
+
+หนึ่งรูปแบบต่อหนึ่งคู่ `docType` + `scopeKey` ในแต่ละบริษัท และแต่ละคู่นับลำดับของตัวเอง
+
+- **คำขอ** `scopeKey` คือ `typeCode` แถว `*` คือค่าที่ประเภทซึ่งไม่มีแถวของตัวเองใช้
+  ประเภทใหม่จึงได้เลขทันทีโดยไม่ต้องตั้งอะไร
+- **ไฟล์** `docType = FILE` และ `scopeKey` คือรหัสกลุ่มเจ้าของไฟล์ ไม่มีแถว `*`
+  และไม่มีรูปแบบสำรองในโค้ด ผู้ใช้ตั้งเอง ยังไม่ตั้งตอบ `RUN_NUMBER_NOT_CONFIGURED`
+  สองกลุ่มใช้รูปแบบที่ออกเลขเหมือนกันไม่ได้
+- **ชนิดอื่น** `scopeKey` เป็น `*` เสมอ
 
 ## ตัวแปรใน pattern
 
@@ -116,14 +158,44 @@ route ประกาศ `@Authenticated()` + `@InternalService()` ป้าย�
 `RunNumberClient.issueUnused` เพราะตารางที่ตอบว่ารหัสถูกใช้หรือยังอยู่ที่นั่น
 run-number-service เองไม่รู้และไม่ควรรู้
 
-## เพิ่มชนิดเอกสารใหม่
+## เลขของไฟล์แนบ
+
+หนึ่งไฟล์จริงหนึ่งเลข เก็บใน `stored_files` จับคู่กับตารางไฟล์เดิมด้วย `storageKey` เพราะไฟล์เดียว
+อาจมีหลายแถวใช้ร่วมกัน ทุกจุดแนบใช้ `FileRegistry` (`core-service/src/files/`):
+
+- `store` ขอเลขแล้วเก็บไฟล์ กลุ่มที่ยังไม่ตั้งรูปแบบได้ `fileNo = null` ไฟล์แนบได้แต่ไม่มีเลข
+- `register` ลงทะเบียนใน transaction เดียวกับแถวไฟล์
+- `markDeleted` แถวทะเบียนยังอยู่พร้อม `deletedAt` เลขจึงไม่ถูกใช้ซ้ำ ใส่ `sharedIn` เมื่อแถวอื่นอาจใช้ไฟล์เดียวกัน
+- `numbersOf` / `numbered` อ่านเลขเป็นชุดสำหรับหน้าจอ
+
+ไฟล์ที่ระบบรับเองและไม่มีใครส่งซ้ำได้ (ไฟล์จาก LINE, ฉบับลงนามจากระบบลงนาม) ใช้ `numberOptional`:
+ขอเลขไม่ได้ก็ยังเก็บไฟล์ไว้ แต่ไฟล์นั้นไม่มีเลข
+ไฟล์ที่ตั้งใจไม่ให้เลขอยู่ในรายการของ `files/run-number-coverage.spec.ts` พร้อมเหตุผล Customer Portal ไม่แสดงเลข
+
+## เลข default เมื่อ service นี้ล่ม
+
+`RunNumberClient` ลองซ้ำ 2 ครั้ง แล้วถาม `/health` 2 ครั้ง ล่มจริงทั้งหมดจึงออกเลข
+`REQ-OSD-X261222-213305-7K2F` เอง (`X` = เลข default) เลขนี้อยู่ถาวรและไม่แตะตัวนับ
+4xx, ยังไม่ตั้งรูปแบบ, แลก token ไม่ได้ และ 5xx ที่ health ปกติ ตอบ error เสมอ ไม่ใช้ default
+ทุกเลขมี audit `run_number.default_used` แจ้งผู้มีสิทธิ์ `admin.run-number.manage` ครั้งแรกของรอบ
+และขึ้นแถบแดงบนหน้าตั้งค่า 7 วัน
+
+## เพิ่มกลุ่มหรือชนิดใหม่
+
+**ที่แนบไฟล์ใหม่** — เพิ่มแถวไฟล์ให้กลุ่มใน `RUN_NUMBER_GROUPS` แล้วเก็บผ่าน `FileRegistry` ไม่ต้องมี migration
+
+**เลขเอกสารชนิดใหม่**
 
 1. `RUN_NUMBER_DOC_TYPES` ใน `libs/share/src/run-number/run-number.types.ts`
 2. `MASTER_TOKENS` ในไฟล์ `run-number-tokens.ts` (ใส่ `[]` ถ้ายังไม่มี token)
-3. migration ที่ seed แถวตั้งต้นให้ทุกบริษัท (ดู `20260922100000_run_number_service`)
+3. `RUN_NUMBER_FALLBACK` ในไฟล์ `run-number-fallback.ts`
+4. กลุ่มและชื่อไทยใน `RUN_NUMBER_GROUPS` — `run-number-groups.spec.ts` ล้มถ้าลืม
+5. migration เพิ่มคอลัมน์เก็บเลข แถวตั้งค่าไม่ต้อง seed เพราะมีรูปแบบสำรองในข้อ 3
+6. ทุกจุดที่สร้างเอกสารขอเลขผ่าน `DocumentNumbersService.next` (เพิ่มตารางใน
+   `document-number.repository.ts`) หรือ `RunNumberClient.issueUnused`
 
-คอลัมน์ `docType` เป็น text ไม่ใช่ enum ของ Postgres เพื่อให้ข้อ 3 เป็น seed
-ไม่ใช่การแก้ชนิดข้อมูล
+คอลัมน์ `docType` เป็น text ไม่ใช่ enum ของ Postgres เพิ่มชนิดใหม่
+จึงไม่ต้องแก้ชนิดข้อมูล
 
 ## ตารางเก่า
 

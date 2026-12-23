@@ -114,6 +114,24 @@ export class ReplaceHolidayCalendarDto {
   workday_end_minute?: number;
 
   @ApiPropertyOptional({
+    example: 720,
+    nullable: true,
+    description: 'Lunch break start, minutes from midnight; null with the end clears it.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1440)
+  break_start_minute?: number | null;
+
+  @ApiPropertyOptional({ example: 780, nullable: true })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1440)
+  break_end_minute?: number | null;
+
+  @ApiPropertyOptional({
     example: [1, 2, 3, 4, 5],
     description: 'ISO weekday numbers that are working days (1 = Monday).',
   })

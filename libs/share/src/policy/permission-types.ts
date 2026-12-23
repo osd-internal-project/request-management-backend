@@ -38,7 +38,7 @@ export function assertHumanPermissions(permissions: readonly string[]): void {
   const machine = conflicting(permissions, 'service');
   if (!machine.length) return;
 
-  // 422 เหมือน assertSeparationOfDuties: ทุกรหัสในคำขอมีอยู่จริง สิ่งที่ปฏิเสธคือการเอา
+  // 422: ทุกรหัสในคำขอมีอยู่จริง สิ่งที่ปฏิเสธคือการเอา
   // สิทธิ์ของเครื่องไปให้คน
   throw new AppError(
     'UNPROCESSABLE',

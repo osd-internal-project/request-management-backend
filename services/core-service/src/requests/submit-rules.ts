@@ -35,6 +35,16 @@ export interface FormSchemaProperty {
   'x-false-label'?: string;
   /** CD-80 — worked out by the system; see `computed-fields.ts`. */
   'x-computed'?: unknown;
+  /** How much of a form row the field takes; absent = the screen decides. */
+  'x-width'?: unknown;
+}
+
+/** `x-width` values the form grid knows; anything else would render as the default width. */
+export const FORM_FIELD_WIDTHS = ['third', 'half', 'full'] as const;
+export type FormFieldWidth = (typeof FORM_FIELD_WIDTHS)[number];
+
+export function isFormFieldWidth(value: unknown): value is FormFieldWidth {
+  return (FORM_FIELD_WIDTHS as readonly unknown[]).includes(value);
 }
 
 /** `format` values the renderers know; anything else would save and render as plain text. */
@@ -135,6 +145,15 @@ export function receiverFor(
 
   return fixed;
 }
+
+/**
+ * The units a request can wait in as a team's queue (D8, 17 ธ.ค. 2569).
+ *
+ * A ฝ่าย or the company as a queue would put a request in front of everybody
+ * in it, and "everybody" answers for nothing — a request sent that high must
+ * name its receiver. A ตำแหน่ง is a seat, not a team.
+ */
+export const QUEUE_UNIT_KINDS: readonly string[] = ['DEPARTMENT', 'TEAM'];
 
 /**
  * The receiving team's member holding the least open work; a tie goes to the
@@ -436,19 +455,47 @@ function asDoc(value: unknown): RequiredDoc | null {
  *
  * Accepting an arbitrary code would defeat the purpose — the list exists so
  * bounce causes can be counted, and a free-form code is a category of one.
+ *
+ * A type that declares no list (17 ธ.ค. 2569) may still be returned: the code
+ * is then not asked for, and the remark carries the reason instead. Until then
+ * such a type could not be returned at all — the dialog showed an empty picker
+ * and the server refused every code — which left the receiver no way to send
+ * an incomplete request back.
+ *
+ * Returns the code to record, or `null` when the type has no list.
  */
 export function assertKnownReturnReason(
   returnReasonCodes: unknown,
-  code: string,
-): void {
+  code: string | undefined | null,
+  note?: string | null,
+): string | null {
   const known = Array.isArray(returnReasonCodes)
     ? (returnReasonCodes as unknown[])
         .map(asDoc)
         .filter((reason): reason is RequiredDoc => reason !== null)
         .map((reason) => reason.code)
     : [];
+  const given = code?.trim() ? code.trim() : null;
 
-  if (known.includes(code)) return;
+  if (!known.length) {
+    if (given) {
+      throw new AppError('VALIDATION_FAILED', 'เหตุผลการตีกลับไม่ถูกต้อง', [
+        {
+          field: 'reason_code',
+          reason: 'ประเภทคำขอนี้ไม่ได้ตั้งเหตุผลตีกลับ — ไม่ต้องส่ง reason_code',
+        },
+      ]);
+    }
+    // No code to count, so the remark is the only "why" the requester gets.
+    if (!note?.trim()) {
+      throw new AppError('VALIDATION_FAILED', 'ต้องระบุเหตุผลการตีกลับ', [
+        { field: 'note', reason: 'required' },
+      ]);
+    }
+    return null;
+  }
+
+  if (given && known.includes(given)) return given;
 
   throw new AppError('VALIDATION_FAILED', 'เหตุผลการตีกลับไม่ถูกต้อง', [
     { field: 'reason_code', reason: `ต้องเป็นหนึ่งใน: ${known.join(', ')}` },
@@ -633,6 +680,16 @@ function unusableFields(
       !(FORM_FIELD_FORMATS as readonly string[]).includes(property.format)
     ) {
       details.push({ field, reason: `ไม่รู้จักรูปแบบ "${property.format}"` });
+    }
+
+    if (
+      property['x-width'] !== undefined &&
+      !isFormFieldWidth(property['x-width'])
+    ) {
+      details.push({
+        field,
+        reason: `x-width ต้องเป็น ${FORM_FIELD_WIDTHS.join(' / ')}`,
+      });
     }
 
     for (const key of ['x-true-label', 'x-false-label'] as const) {

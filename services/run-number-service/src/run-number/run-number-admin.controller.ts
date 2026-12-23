@@ -14,6 +14,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   CurrentPrincipal,
   Permissions,
+  sampleMasterValues,
   type Principal,
   type RunNumberFormat,
 } from '@request-management/share';
@@ -22,8 +23,17 @@ import {
   PreviewRunNumberDto,
   UpdateRunNumberSettingDto,
 } from './dto/run-number.dto';
+import { RunNumberCatalogService } from './run-number-catalog.service';
 import { RunNumberService } from './run-number.service';
 import { RunNumberSettingsService } from './run-number-settings.service';
+
+/** คำนำหน้าของบริษัทที่ทำงานอยู่ — principal มีให้แล้ว ไม่ต้องอ่านตารางของ service อื่น. */
+function companyPrefixOf(actor: Principal): string {
+  return (
+    actor.companies.find((company) => company.id === actor.activeCompanyId)
+      ?.docPrefix ?? ''
+  );
+}
 
 @ApiTags('admin/run-numbers')
 @ApiBearerAuth()
@@ -32,12 +42,20 @@ export class RunNumberAdminController {
   constructor(
     private readonly settings: RunNumberSettingsService,
     private readonly numbers: RunNumberService,
+    private readonly catalogs: RunNumberCatalogService,
   ) {}
 
   @Get()
   @Permissions('admin.run-number.manage')
   list(@CurrentPrincipal() principal: Principal) {
     return this.settings.list(principal);
+  }
+
+  /** ทุกกลุ่มที่ใช้เลขรัน พร้อมรูปแบบที่ใช้อยู่ — หน้าตั้งค่าแสดงตามนี้. */
+  @Get('catalog')
+  @Permissions('admin.run-number.manage')
+  catalog(@CurrentPrincipal() principal: Principal) {
+    return this.catalogs.catalog(principal);
   }
 
   @Get('tokens')
@@ -62,21 +80,19 @@ export class RunNumberAdminController {
         }
       : undefined;
 
+    const prefix = companyPrefixOf(principal);
+    const scopeKey = dto.scope_key?.trim() || '*';
+
     return this.numbers.preview(
       {
         companyId: principal.activeCompanyId,
         docType: dto.doc_type,
-        scopeKey: dto.scope_key?.trim() || '*',
-        // ค่าสมมุติ: ตาราง `companies` เป็นของ service อื่น (§03).
-        companyPrefix: 'OSD',
-        companyCode: 'OSD',
+        scopeKey,
+        companyPrefix: prefix,
+        // principal ไม่มีรหัสบริษัท ใช้คำนำหน้าแทนเหมือนที่ `issue` ทำเมื่อไม่ส่งมา
+        companyCode: prefix,
         at: new Date(),
-        master: Object.fromEntries(
-          this.settings
-            .tokens(dto.doc_type)
-            .filter((token) => token.token.startsWith('M:'))
-            .map((token) => [token.token, token.sample]),
-        ),
+        master: sampleMasterValues(dto.doc_type, scopeKey),
       },
       override,
     );

@@ -41,6 +41,7 @@ export type RequestAction =
   | 'submit'
   | 'receive'
   | 'assign'
+  | 'transfer'
   | 'comment'
   | 'hold'
   | 'resume'
@@ -68,6 +69,14 @@ export type Authority =
   | 'requester'
   /** The named receiver alone — accepting a ticket is not delegable. */
   | 'receiver'
+  /**
+   * The named receiver, or — while a team's request waits with nobody named —
+   * any member of that team or a head over it (17 ธ.ค. 2569). Taking it makes
+   * the taker the named receiver; it is still not a way to accept for someone.
+   */
+  | 'receiver_or_team'
+  /** A head over the receiving team — `ledUnitIds` covers the team (17 ธ.ค. 2569). */
+  | 'team_lead'
   /** Whoever is carrying the work: the receiver, or the assignee. */
   | 'carrier'
   | 'carrier_or_lead'
@@ -178,7 +187,9 @@ export const ACTIONS: readonly ActionSpec[] = [
     scopePermission: null,
     fields: [
       { name: 'form_data', required: true, source: 'form_schema' },
-      { name: 'receiver_user_id', required: true },
+      // Not required since 17 ธ.ค. 2569: a team alone queues the request
+      // (or picks a member, by the type's `receiveMode`).
+      { name: 'receiver_user_id', required: false },
     ],
   },
   {
@@ -193,7 +204,7 @@ export const ACTIONS: readonly ActionSpec[] = [
     action: 'receive',
     from: ['submitted'],
     to: ['in_progress'],
-    authority: 'receiver',
+    authority: 'receiver_or_team',
     /*
       No grant reaches this one. `receiver` is deliberately narrower than
       `carrier` — accepting a ticket is the named person's alone — and a scope
@@ -213,6 +224,24 @@ export const ACTIONS: readonly ActionSpec[] = [
     authority: 'step_holder',
     scopePermission: 'request.complete',
     fields: [{ name: 'assignee_user_id', required: true }],
+  },
+  {
+    action: 'transfer',
+    /*
+      A head hands the team's work to one of the team (17 ธ.ค. 2569): before
+      anyone has received it, as its receiver; once it is being worked, as its
+      assignee. Not on an approval step, and not on a requester's step.
+    */
+    from: ['submitted', 'in_progress', 'on_hold'],
+    to: [],
+    authority: 'team_lead',
+    // Leading the team is the authority; a grant that lets one group work on
+    // another's tickets does not make anybody its head.
+    scopePermission: null,
+    fields: [
+      { name: 'assignee_user_id', required: true },
+      { name: 'note', required: false },
+    ],
   },
   {
     action: 'hold',
@@ -265,7 +294,9 @@ export const ACTIONS: readonly ActionSpec[] = [
     authority: 'carrier_or_lead',
     scopePermission: 'request.return',
     fields: [
-      { name: 'reason_code', required: true, source: 'return_reason' },
+      // Required when the type declares `return_reason_codes`; without a list
+      // the code is not asked for and `note` carries the reason instead.
+      { name: 'reason_code', required: false, source: 'return_reason' },
       { name: 'note', required: false },
     ],
   },
@@ -374,6 +405,13 @@ export function hasAuthority(
       return isRequester;
     case 'receiver':
       return isReceiver;
+    case 'receiver_or_team':
+      return isReceiver || waitsForTeamOf(request, actor);
+    case 'team_lead':
+      return (
+        request.receiverOrgUnitId !== null &&
+        (actor.ledUnitIds ?? []).includes(request.receiverOrgUnitId)
+      );
     /*
       A grant reaches `carrier` since 7 ก.ย. 2569 — "that team may work on our
       tickets". Deliberately **not** routed through `leads()`: heads of groups
@@ -409,6 +447,7 @@ export type ScopeActor = Pick<
   Principal,
   | 'userId'
   | 'ledUnitIds'
+  | 'memberUnitIds'
   | 'permissions'
   | 'scopedActUnitIds'
   | 'scopedActUserIds'
@@ -416,12 +455,34 @@ export type ScopeActor = Pick<
 >;
 
 /**
+ * A team's request with nobody named yet, and this person is in that team —
+ * sits in its unit or under it — or heads it (17 ธ.ค. 2569).
+ *
+ * The same test `teamQueueBranches` makes for visibility, so the people who can
+ * see a queued request are the people offered "รับเรื่อง" on it.
+ */
+export function waitsForTeamOf(
+  request: Pick<
+    ActionableRequest,
+    'status' | 'receiverUserId' | 'receiverOrgUnitId'
+  >,
+  actor: Pick<ScopeActor, 'memberUnitIds' | 'ledUnitIds'>,
+): boolean {
+  if (request.status !== 'submitted') return false;
+  if (request.receiverUserId !== null) return false;
+  if (request.receiverOrgUnitId === null) return false;
+
+  return [...(actor.memberUnitIds ?? []), ...(actor.ledUnitIds ?? [])].includes(
+    request.receiverOrgUnitId,
+  );
+}
+
+/**
  * Whether a scope grant lets this person take this action on this request.
  *
  * **An intersection, never a gift.** The permission has to be one the actor's
  * own roles already hold *and* one the grant names — a grant that handed out a
- * permission on its own would be a way around
- * `assertSeparationOfDuties`, which only ever sees a role's permission set.
+ * permission on its own would be a second, unaudited way to give someone a right.
  *
  * The grant is matched against the same four columns the read rules use, so
  * "may act on RND's work" means the requests RND raised or receives, and a
@@ -616,6 +677,7 @@ export const ACTION_PERMISSIONS: Readonly<Record<RequestAction, Permission>> = {
   resubmit: 'request.create',
   receive: 'request.complete',
   assign: 'request.complete',
+  transfer: 'request.transfer',
   comment: 'request.read',
   hold: 'request.hold',
   resume: 'request.hold',

@@ -3,6 +3,7 @@ import { AppError } from '@request-management/share';
 import type { Principal } from '@request-management/share';
 import { CampaignsService } from './campaigns.service';
 import { LeadImportService } from './lead-import.service';
+import { documentNumbersStub } from '../run-number/document-numbers.stub';
 
 function principal(): Principal {
   return {
@@ -95,6 +96,7 @@ function harness(
     orgUnits as never,
     budgetLines as never,
     spends as never,
+    documentNumbersStub(),
   );
   return { service, campaigns, audit, leadWheres };
 }

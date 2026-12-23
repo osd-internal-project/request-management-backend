@@ -173,20 +173,33 @@ export class NotificationDigestService
       data: { status: 'sent', sentAt: now },
     });
 
-    // One email for the day, if any held item's category wants email.
-    const wantsEmail =
-      preference?.emailEnabled !== false &&
-      held.some(
-        (row) =>
-          settingOf(preference?.categorySettings, categoryOf(row.eventType))
-            .email,
-      );
-    if (wantsEmail) {
+    // One email for the day, carrying only the items whose email is on for
+    // both the person (category) and the company (admin switch).
+    const switchedOn = await this.notifications.emailEnabledEvents(
+      companyId,
+      held.map((row) => row.eventType),
+    );
+    const forEmail =
+      preference?.emailEnabled === false
+        ? []
+        : held.filter(
+            (row) =>
+              switchedOn.has(row.eventType) &&
+              settingOf(preference?.categorySettings, categoryOf(row.eventType))
+                .email,
+          );
+    if (forEmail.length) {
+      const emailWording =
+        forEmail.length === held.length
+          ? wording
+          : await this.notifications.render(companyId, 'notification.digest', {
+              count: String(forEmail.length),
+              ...digestParts(forEmail),
+            });
       await this.notifications.deliverEmail(digest.id, {
         userId,
         companyId,
-        title: digest.title,
-        body: digest.body,
+        ...emailWording,
       });
     }
     // CD-51 — and one Teams message, if the person has Teams on.
