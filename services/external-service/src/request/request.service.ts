@@ -461,6 +461,12 @@ export class RequestApiService {
         );
       case 'close':
         return this.requests.close(id, actor, { note: dto.note });
+      case 'reopen':
+        return this.requests.reopen(
+          id,
+          { reason: required(dto.reason, 'reason') },
+          actor,
+        );
       case 'comment':
         return this.requests.addComment(
           id,
@@ -548,7 +554,9 @@ export class RequestApiService {
     // must not have its form changed before `submit` refuses it.
     if (
       dto.form_data &&
-      ['draft', 'returned'].includes((await this.requests.findOne(id, actor)).status)
+      ['draft', 'returned'].includes(
+        (await this.requests.findOne(id, actor)).status,
+      )
     ) {
       await this.requests.update(id, { form_data: dto.form_data }, actor);
     }
@@ -673,7 +681,10 @@ function performable(actions: readonly string[] = []): string[] {
  * with no person (AGENTS.md "The twelfth") is involved in none, so it keeps the
  * module's own rule — the whole key's company — unless it asks for a view.
  */
-function defaultView<V>(actor: Principal, view: V | undefined): V | 'involved' | undefined {
+function defaultView<V>(
+  actor: Principal,
+  view: V | undefined,
+): V | 'involved' | undefined {
   return view ?? (actor.isServiceAccount ? undefined : 'involved');
 }
 

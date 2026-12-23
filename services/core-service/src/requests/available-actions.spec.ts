@@ -8,10 +8,7 @@ import {
   type ActionableRequest,
   type ScopeActor,
 } from './available-actions';
-import {
-  REQUEST_TRANSITIONS,
-  TERMINAL_STATUSES,
-} from './request-state-machine';
+import { REQUEST_TRANSITIONS } from './request-state-machine';
 
 const REQUESTER = 'user-requester';
 const RECEIVER = 'user-receiver';
@@ -84,12 +81,13 @@ describe('the action table cannot drift from the state machine', () => {
     },
   );
 
-  it('offers nothing at all once a request is finished', () => {
-    for (const status of TERMINAL_STATUSES) {
-      expect(availableActions(request({ status }), actor(REQUESTER))).toEqual(
-        [],
-      );
-    }
+  it('offers nothing once a request is finished, but a sub-request under a rejected one', () => {
+    const offered = (status: RequestStatus) =>
+      names(availableActions(request({ status }), actor(REQUESTER)));
+
+    expect(offered('closed')).toEqual([]);
+    expect(offered('cancelled')).toEqual([]);
+    expect(offered('rejected')).toEqual(['create_child']);
   });
 
   it('names every action exactly once', () => {
@@ -186,6 +184,51 @@ describe('authority matches the handler, role by role', () => {
     expect(names(availableActions(approved, actor(RECEIVER)))).not.toContain(
       'close',
     );
+  });
+
+  describe('reopen — the requester sends finished work back (23 ธ.ค. 2569)', () => {
+    const offered = (
+      overrides: Parameters<typeof request>[0],
+      who: string = REQUESTER,
+    ) => names(availableActions(request(overrides), actor(who)));
+
+    it("is the requester's alone", () => {
+      expect(offered({ status: 'completed' })).toContain('reopen');
+      expect(offered({ status: 'completed' }, ASSIGNEE)).not.toContain(
+        'reopen',
+      );
+      expect(offered({ status: 'completed' }, RECEIVER)).not.toContain(
+        'reopen',
+      );
+    });
+
+    it('starts from completed only', () => {
+      for (const status of Object.values(RequestStatus)) {
+        expect(offered({ status }).includes('reopen')).toBe(
+          status === 'completed',
+        );
+      }
+    });
+
+    it('needs somebody to go back to', () => {
+      expect(
+        offered({
+          status: 'completed',
+          assigneeUserId: null,
+          receiverUserId: null,
+        }),
+      ).not.toContain('reopen');
+    });
+
+    it('is not offered on a v2 flow, which has its own way back', () => {
+      expect(
+        offered({
+          status: 'completed',
+          flowVersionId: 'fv-2',
+          flowVersion: { schemaVersion: 2 },
+        }),
+      ).not.toContain('reopen');
+    });
   });
 
   it('lets the requester close a completed result that needed no approval', () => {
@@ -415,6 +458,18 @@ describe('approval actions follow the configuration, not a hard-coded list', () 
       'create_child',
     ]);
   });
+});
+
+it('a sub-request can be raised at every status but closed and cancelled (23 ธ.ค. 2569)', () => {
+  for (const status of Object.values(RequestStatus)) {
+    for (const who of [REQUESTER, RECEIVER, ASSIGNEE]) {
+      expect(
+        names(availableActions(request({ status }), actor(who))).includes(
+          'create_child',
+        ),
+      ).toBe(!['closed', 'cancelled'].includes(status));
+    }
+  }
 });
 
 describe('a team queue and its head (17 ธ.ค. 2569)', () => {
