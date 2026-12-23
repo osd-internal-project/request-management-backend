@@ -395,8 +395,11 @@ export const ACTIONS: readonly ActionSpec[] = [
   {
     // A piece of work that breaks into another department's request, kept
     // linked to this one. Not a status change on this request at all.
+    // Every status but closed and cancelled (user decision 23 ธ.ค. 2569).
     action: 'create_child',
-    from: LIVE_STATUSES,
+    from: Object.values(RequestStatus).filter(
+      (status) => status !== 'closed' && status !== 'cancelled',
+    ),
     to: [],
     authority: 'viewer',
     scopePermission: null,

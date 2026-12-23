@@ -852,6 +852,14 @@ export class RequestsService {
   ): Promise<void> {
     const parent = await this.require(parentId, actor);
 
+    if (!specFor('create_child').from.includes(parent.status)) {
+      throw new AppError(
+        'REQ_STATE_INVALID',
+        'คำขอที่ปิดหรือยกเลิกแล้วเพิ่มคำขอย่อยไม่ได้',
+        [{ field: 'parent_request_id', reason: parent.status }],
+      );
+    }
+
     let current: string | null = parent.parentRequestId;
     const seen = new Set<string>([parent.id]);
 
