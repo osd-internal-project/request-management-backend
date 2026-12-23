@@ -5,6 +5,7 @@ export const MOVE_EVENTS: readonly string[] = [
   'ASSIGNED',
   'HANDOVER',
   'TRANSFERRED',
+  'RECEIVER_CHANGED',
   'service.oncall.dispatched',
   'service.oncall.escalated',
 ];
@@ -16,7 +17,7 @@ export interface MovedPerson {
 }
 
 export interface MovedPeople {
-  /** Set on a move only; `from` is null when nobody held it (a team's queue). */
+  /** Set on a move only; an end is null when it is a team's queue, not a person. */
   readonly moved?: {
     readonly from: MovedPerson | null;
     readonly to: MovedPerson | null;
@@ -61,7 +62,7 @@ function endsOf(event: TimelineEvent) {
     teamTo: idOf(data.org_unit_to),
   };
   // Imported entries carry neither: nothing to say about who moved it to whom.
-  return ends.from || ends.to ? ends : null;
+  return ends.from || ends.to || ends.teamTo ? ends : null;
 }
 
 /**
@@ -83,7 +84,7 @@ export async function withMovedPeople<T extends TimelineEvent>(
     if (ends?.teamFrom) teamIds.add(ends.teamFrom);
     if (ends?.teamTo) teamIds.add(ends.teamTo);
   }
-  if (!ids.size) return [...events];
+  if (!ids.size && !teamIds.size) return [...events];
 
   const teams = new Map(
     teamIds.size

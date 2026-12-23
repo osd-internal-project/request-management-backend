@@ -19,7 +19,7 @@ const clientOf = () => ({
 const event = (type: string, data: unknown) => ({ type, data }) as never;
 
 describe('who the work moved from and to, on the timeline (23 ธ.ค. 2569)', () => {
-  it.each(['ASSIGNED', 'HANDOVER', 'TRANSFERRED'])(
+  it.each(['ASSIGNED', 'HANDOVER', 'TRANSFERRED', 'RECEIVER_CHANGED'])(
     'names both ends of %s',
     async (type) => {
       const [moved] = await withMovedPeople(clientOf(), [

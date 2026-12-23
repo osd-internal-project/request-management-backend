@@ -43,6 +43,7 @@ import {
   ListRequestsQueryDto,
   AssignRequestDto,
   TransferRequestDto,
+  ChangeReceiverDto,
   ResumeRequestDto,
   ReturnRequestDto,
   UpdateRequestDto,
@@ -367,6 +368,20 @@ export class RequestsController {
     @CurrentPrincipal() principal: Principal,
   ) {
     return this.requests.transfer(id, dto, principal);
+  }
+
+  /**
+   * The requester sends it to somebody else (23 ธ.ค. 2569) — while nobody has
+   * accepted it, or after it was returned to them.
+   */
+  @Post('requests/:id/receiver')
+  @Permissions('request.create')
+  changeReceiver(
+    @Param('id') id: string,
+    @Body() dto: ChangeReceiverDto,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.requests.changeReceiver(id, dto, principal);
   }
 
   /**

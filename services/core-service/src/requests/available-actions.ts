@@ -42,6 +42,7 @@ export type RequestAction =
   | 'receive'
   | 'assign'
   | 'transfer'
+  | 'change_receiver'
   | 'comment'
   | 'hold'
   | 'resume'
@@ -256,6 +257,25 @@ export const ACTIONS: readonly ActionSpec[] = [
     scopePermission: null,
     fields: [
       { name: 'assignee_user_id', required: true },
+      { name: 'note', required: false },
+    ],
+  },
+  {
+    action: 'change_receiver',
+    /*
+      The requester sends it to somebody else (user decision 23 ธ.ค. 2569): while
+      nobody has accepted it, or once it is back with them. Decided by the
+      status alone — whatever the reason it came back, and whether or not the
+      type fixes a receiver. Once accepted, moving it is the holder's or head's.
+    */
+    from: ['submitted', 'returned'],
+    to: [],
+    authority: 'requester',
+    scopePermission: null,
+    // One of the two: a team alone waits in its queue, as at the first submit.
+    fields: [
+      { name: 'receiver_user_id', required: false },
+      { name: 'receiver_org_unit_id', required: false },
       { name: 'note', required: false },
     ],
   },
@@ -710,6 +730,7 @@ export const ACTION_PERMISSIONS: Readonly<Record<RequestAction, Permission>> = {
   receive: 'request.complete',
   assign: 'request.complete',
   transfer: 'request.transfer',
+  change_receiver: 'request.create',
   comment: 'request.read',
   hold: 'request.hold',
   resume: 'request.hold',

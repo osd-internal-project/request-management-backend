@@ -418,21 +418,6 @@ export class RequestRepository extends BaseRepository<
     return Boolean(byRole) || overrides.some((row) => row.effect === 'GRANT');
   }
 
-  /** Whether the receiving side ever returned it as sent to the wrong person. */
-  async wasSentToWrongPerson(id: string): Promise<boolean> {
-    const returns = await this.prisma.requestEvent.findMany({
-      where: { requestId: id, type: 'request.returned' },
-      select: { data: true },
-    });
-    return returns.some(
-      ({ data }) =>
-        typeof data === 'object' &&
-        data !== null &&
-        !Array.isArray(data) &&
-        data.wrongReceiver === true,
-    );
-  }
-
   /**
    * Active people of the company who sit in this unit **or anywhere under it**.
    *

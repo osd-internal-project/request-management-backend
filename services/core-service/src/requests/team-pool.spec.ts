@@ -69,8 +69,6 @@ interface Setup {
   units?: Record<string, string>;
   /** People whose roles cannot accept or finish work. */
   cannotWork?: string[];
-  /** The receiving side returned it before as "ส่งผิดคน". */
-  sentToWrongPerson?: boolean;
   /** What the conditional update reports — 0 is somebody else got there first. */
   taken?: number;
 }
@@ -126,9 +124,6 @@ function serviceWith(row: RequestWithType, setup: Setup = {}) {
       ),
       maySeeWorkThrough: jest.fn((id: string) =>
         Promise.resolve(!(setup.cannotWork ?? []).includes(id)),
-      ),
-      wasSentToWrongPerson: jest.fn(() =>
-        Promise.resolve(setup.sentToWrongPerson ?? false),
       ),
       unitKindOf: jest.fn(() =>
         Promise.resolve(setup.kind === undefined ? 'DEPARTMENT' : setup.kind),
@@ -988,36 +983,228 @@ describe('returned as sent to the wrong person (23 ธ.ค. 2569)', () => {
     ).toBe('required_or_team');
   });
 
-  describe('a type with a fixed receiver', () => {
-    const fixed = request({
-      status: 'returned',
+  it.each([
+    ['returned', null],
+    ['draft', MEMBER],
+  ])('a type’s fixed receiver, on a %s request, is %s', (status, expected) => {
+    const row = request({
+      status,
       requestType: { receiverUserId: MEMBER, receiveMode: 'AUTO' },
     });
-    const open = (setup: Setup, row = fixed) =>
-      (
-        serviceWith(row, setup).service as unknown as {
-          withOpenReceiver(r: RequestWithType): Promise<RequestWithType>;
-        }
-      ).withOpenReceiver(row);
+    const opened = (
+      serviceWith(row).service as unknown as {
+        withOpenReceiver(r: RequestWithType): RequestWithType;
+      }
+    ).withOpenReceiver(row);
 
-    it('lets the requester name somebody else once it was sent back as not theirs', async () => {
-      expect(
-        (await open({ sentToWrongPerson: true })).requestType.receiverUserId,
-      ).toBeNull();
+    expect(opened.requestType.receiverUserId).toBe(expected);
+  });
+});
+
+describe('the requester sends it to somebody else (23 ธ.ค. 2569)', () => {
+  const SALES = 'ou-sales-team';
+  const requester = principal(REQUESTER);
+  const units = { [STRANGER]: SALES };
+
+  it.each([
+    ['nobody has accepted it', { status: 'submitted' }],
+    ['it was returned', { status: 'returned', assigneeUserId: MEMBER }],
+    [
+      'the type fixes a receiver',
+      {
+        status: 'submitted',
+        requestType: { receiverUserId: MEMBER, receiveMode: 'AUTO' },
+      },
+    ],
+  ])('while %s', async (_when, overrides) => {
+    const { service, updates, events, sla } = serviceWith(
+      request({ receiverUserId: MEMBER, ...overrides }),
+      { units },
+    );
+
+    await service.changeReceiver(
+      'req-1',
+      { receiver_user_id: STRANGER, note: 'ส่งผิดคน' },
+      requester,
+    );
+
+    expect(updates[0]).toEqual({
+      receiverUserId: STRANGER,
+      // Responsible once they accept, as after a first submit.
+      assigneeUserId: null,
+      receiverOrgUnitId: SALES,
+      updatedBy: REQUESTER,
     });
+    expect(events[0]).toMatchObject({
+      type: 'RECEIVER_CHANGED',
+      data: {
+        from: MEMBER,
+        to: STRANGER,
+        note: 'ส่งผิดคน',
+        org_unit_from: TEAM,
+        org_unit_to: SALES,
+      },
+    });
+    // The receiving side has not responded: its clock is not touched.
+    expect(sla.resume).not.toHaveBeenCalled();
+    expect(sla.markResponded).not.toHaveBeenCalled();
+  });
 
-    it('stays fixed after an ordinary return, and for a first submit', async () => {
-      expect(
-        (await open({ sentToWrongPerson: false })).requestType.receiverUserId,
-      ).toBe(MEMBER);
+  it('out of a queue, to a person', async () => {
+    const { service, updates, prisma } = serviceWith(request());
+
+    await service.changeReceiver(
+      'req-1',
+      { receiver_user_id: MEMBER },
+      requester,
+    );
+
+    expect(updates[0]).toMatchObject({
+      receiverUserId: MEMBER,
+      receiverOrgUnitId: TEAM,
+    });
+    // Conditional: a member taking it at this moment keeps it.
+    expect(prisma.request.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          id: 'req-1',
+          status: 'submitted',
+          receiverUserId: null,
+          assigneeUserId: null,
+        },
+      }),
+    );
+  });
+
+  it('to a team alone: waits in its queue', async () => {
+    const { service, updates } = serviceWith(
+      request({ receiverUserId: MEMBER }),
+    );
+
+    await service.changeReceiver(
+      'req-1',
+      { receiver_org_unit_id: TEAM },
+      requester,
+    );
+
+    expect(updates[0]).toMatchObject({
+      receiverUserId: null,
+      receiverOrgUnitId: TEAM,
+    });
+  });
+
+  it('to a team alone, of a type that picks: goes to the member it picks', async () => {
+    const { service, updates } = serviceWith(
+      request({
+        receiverUserId: STRANGER,
+        requestType: { receiverUserId: null, receiveMode: 'AUTO' },
+      }),
+      { members: [OTHER_MEMBER] },
+    );
+
+    await service.changeReceiver(
+      'req-1',
+      { receiver_org_unit_id: TEAM },
+      requester,
+    );
+
+    expect(updates[0]).toMatchObject({ receiverUserId: OTHER_MEMBER });
+  });
+
+  it('somebody placed in no unit leaves no team they are not in', async () => {
+    const { service, updates } = serviceWith(
+      request({ receiverUserId: MEMBER }),
+    );
+
+    await service.changeReceiver(
+      'req-1',
+      { receiver_user_id: STRANGER },
+      requester,
+    );
+
+    expect(updates[0]).toMatchObject({ receiverOrgUnitId: null });
+  });
+
+  it.each([
+    ['nobody and no team', {}, 'required_or_team'],
+    ['themselves', { receiver_user_id: REQUESTER }, 'requester'],
+    ['whoever has it already', { receiver_user_id: MEMBER }, 'unchanged'],
+    [
+      'somebody who cannot do the work',
+      { receiver_user_id: OTHER_MEMBER },
+      'no_permission',
+    ],
+  ])('refuses %s', async (_who, dto, reason) => {
+    const { service, updates } = serviceWith(
+      request({ receiverUserId: MEMBER }),
+      {
+        members: [MEMBER, OTHER_MEMBER, REQUESTER],
+        cannotWork: [OTHER_MEMBER],
+      },
+    );
+
+    expect(
+      reasonOf(await refused(service.changeReceiver('req-1', dto, requester))),
+    ).toBe(reason);
+    expect(updates).toHaveLength(0);
+  });
+
+  it('refuses the queue it already waits in', async () => {
+    const { service } = serviceWith(request());
+
+    expect(
+      reasonOf(
+        await refused(
+          service.changeReceiver(
+            'req-1',
+            { receiver_org_unit_id: TEAM },
+            requester,
+          ),
+        ),
+      ),
+    ).toBe('unchanged');
+  });
+
+  it.each(['draft', 'in_progress', 'on_hold', 'pending_approval', 'completed'])(
+    'not while %s',
+    async (status) => {
+      const { service, updates } = serviceWith(
+        request({ status, receiverUserId: MEMBER }),
+        { units },
+      );
+
       expect(
         (
-          await open(
-            { sentToWrongPerson: true },
-            request({ status: 'draft', requestType: fixed.requestType }),
+          await refused(
+            service.changeReceiver(
+              'req-1',
+              { receiver_user_id: STRANGER },
+              requester,
+            ),
           )
-        ).requestType.receiverUserId,
-      ).toBe(MEMBER);
+        ).code,
+      ).toBe('REQ_STATE_INVALID');
+      expect(updates).toHaveLength(0);
+    },
+  );
+
+  it('is the requester’s alone', async () => {
+    const { service } = serviceWith(request({ receiverUserId: MEMBER }), {
+      units,
     });
+
+    for (const actor of [member, head, stranger]) {
+      expect(
+        (
+          await refused(
+            service.changeReceiver(
+              'req-1',
+              { receiver_user_id: OTHER_MEMBER },
+              actor,
+            ),
+          )
+        ).code,
+      ).toBe('FORBIDDEN');
+    }
   });
 });

@@ -115,6 +115,32 @@ export class TransferRequestDto extends OmitType(AssignRequestDto, [
   'receiver_org_unit_id',
 ] as const) {}
 
+/**
+ * The requester sends their request to somebody else (23 ธ.ค. 2569): a person, a
+ * team, or both — the same choice as when it was raised. At least one.
+ */
+export class ChangeReceiverDto {
+  @ApiPropertyOptional({
+    description: 'ผู้รับเรื่องคนใหม่ · ไม่ส่ง = เข้าคิวของทีม',
+  })
+  @IsOptional()
+  @IsString()
+  receiver_user_id?: string;
+
+  @ApiPropertyOptional({
+    description: 'ทีมผู้รับใหม่ · ไม่ส่ง = หน่วยที่ผู้รับคนใหม่สังกัด',
+  })
+  @IsOptional()
+  @IsString()
+  receiver_org_unit_id?: string;
+
+  @ApiPropertyOptional({ maxLength: 2000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  note?: string;
+}
+
 export class UpdateRequestDto {
   @ApiPropertyOptional({ type: Object })
   @IsOptional()
