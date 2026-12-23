@@ -28,6 +28,7 @@ import {
   TERMINAL_STATUSES,
 } from './request-state-machine';
 import {
+  assignableFrom,
   availableActions,
   hasAuthority,
   holderUserIdOf,
@@ -876,7 +877,9 @@ export class RequestsService {
    * another module or a ladder reads stay locked, and the team is told.
    */
   async update(id: string, dto: UpdateRequestDto, actor: Principal) {
-    const found = await this.requireEditableOwn(id, actor, 'แก้ไข');
+    const found = await this.withOpenReceiver(
+      await this.requireEditableOwn(id, actor, 'แก้ไข'),
+    );
     const live = REQUESTER_LIVE_EDIT.includes(found.status);
     const schema = found.requestType.formSchema;
 
@@ -1618,6 +1621,36 @@ export class RequestsService {
   }
 
   /**
+   * A type with a fixed receiver refuses any other name — except for a request
+   * that person sent back as not theirs. Then the requester chooses, or it
+   * could never leave them (23 ธ.ค. 2569).
+   */
+  private async withOpenReceiver(
+    request: RequestWithType,
+  ): Promise<RequestWithType> {
+    if (request.status !== 'returned' || !request.requestType.receiverUserId) {
+      return request;
+    }
+    if (!(await this.requests.wasSentToWrongPerson(request.id))) return request;
+    return {
+      ...request,
+      requestType: { ...request.requestType, receiverUserId: null },
+    };
+  }
+
+  /** In the team — its subtree — or its head. */
+  private async inTeam(
+    companyId: string,
+    team: string,
+    userId: string,
+  ): Promise<boolean> {
+    return (
+      (await this.requests.isTeamMember(companyId, team, userId)) ||
+      (await this.requests.activeManagerOf(companyId, team)) === userId
+    );
+  }
+
+  /**
    * A returned request goes back to whoever was responsible when it was
    * returned — they accept it again, and are its receiver from here
    * (23 ธ.ค. 2569). Somebody no longer active is let go, so the request falls
@@ -1690,15 +1723,9 @@ export class RequestsService {
     // and stands as configured.
     const team = request.receiverOrgUnitId;
     if (team && !request.requestType.receiverUserId) {
-      const inTeam =
-        (await this.requests.isTeamMember(
-          request.companyId,
-          team,
-          request.receiverUserId,
-        )) ||
-        (await this.requests.activeManagerOf(request.companyId, team)) ===
-          request.receiverUserId;
-      if (!inTeam) {
+      if (
+        !(await this.inTeam(request.companyId, team, request.receiverUserId))
+      ) {
         throw new AppError(
           'VALIDATION_FAILED',
           'ผู้รับเรื่องต้องอยู่ในทีมผู้รับที่เลือก',
@@ -1964,10 +1991,17 @@ export class RequestsService {
     // Handing work on is the prerogative of whoever is holding it.
     this.assertMayAct(before, actor, 'assign', 'มอบหมายงาน');
 
-    if (!OPEN_STATUSES.includes(before.status)) {
-      throw new AppError('REQ_STATE_INVALID', 'มอบหมายงานที่ปิดไปแล้วไม่ได้', [
-        { field: 'status', reason: before.status },
-      ]);
+    const schema = before.flowVersion?.schemaVersion;
+    // `handOnV2` answers an approval step itself, naming delegation instead.
+    if (
+      !assignableFrom(schema).includes(before.status) &&
+      !(schema === 2 && before.status === 'pending_approval')
+    ) {
+      throw new AppError(
+        'REQ_STATE_INVALID',
+        'มอบหมายได้เฉพาะงานที่รอรับ กำลังดำเนินการ หรือพักไว้',
+        [{ field: 'status', reason: before.status }],
+      );
     }
 
     const assignee = await this.requests.findReceiver(
@@ -1981,12 +2015,24 @@ export class RequestsService {
       ]);
     }
 
-    if (before.flowVersion?.schemaVersion === 2) {
-      return this.handOnV2(before, dto, actor);
+    // A requester's own step in a v2 flow: a stand-in, not the work or its team.
+    if (
+      schema === 2 &&
+      (before.status === 'pending_approval' ||
+        REQUESTER_STEP_STATUSES.includes(before.status))
+    ) {
+      return this.handOnV2(before, dto, actor, null);
     }
 
+    await this.assertMayTakeWork(before, dto.assignee_user_id);
+    const team = await this.teamForAssign(before, dto);
+    if (schema === 2) return this.handOnV2(before, dto, actor, team);
+
     const from = holderUserIdOf(before);
-    const holder = holderColumnsFor(before.status, dto.assignee_user_id);
+    const holder = {
+      ...holderColumnsFor(before.status, dto.assignee_user_id),
+      ...team?.data,
+    };
 
     return this.transactions.execute(async (prisma) => {
       const updated = await prisma.request
@@ -2014,6 +2060,7 @@ export class RequestsService {
           from,
           to: dto.assignee_user_id,
           note: dto.note ?? null,
+          ...team?.log,
         },
       });
 
@@ -2024,7 +2071,7 @@ export class RequestsService {
           ...auditActor(actor),
           resourceType: 'request',
           resourceId: id,
-          before: holderColumnsOf(before),
+          before: { ...holderColumnsOf(before), ...team?.before },
           after: { ...holderColumnsOf(before), ...holder },
         },
         { prisma },
@@ -2032,6 +2079,84 @@ export class RequestsService {
 
       return updated;
     });
+  }
+
+  /**
+   * Whether the work may be given to this person (23 ธ.ค. 2569). Each refusal
+   * is a move that would have gone through and left the request stuck: with the
+   * person who already had it, back with whoever asked for it, or with somebody
+   * whose roles cannot accept or finish it.
+   */
+  private async assertMayTakeWork(
+    request: RequestWithType,
+    userId: string,
+  ): Promise<void> {
+    const refuse = (message: string, reason: string): never => {
+      throw new AppError('VALIDATION_FAILED', message, [
+        { field: 'assignee_user_id', reason },
+      ]);
+    };
+
+    if (holderUserIdOf(request) === userId) {
+      refuse('งานนี้อยู่กับคนนี้อยู่แล้ว', 'unchanged');
+    }
+    if (request.requesterId === userId) {
+      refuse(
+        'มอบหมายให้ผู้ขอไม่ได้ — ถ้าต้องการให้แก้ไข ใช้ "ตีกลับ"',
+        'requester',
+      );
+    }
+    if (!(await this.requests.maySeeWorkThrough(userId, request.companyId))) {
+      refuse('คนนี้ยังไม่มีสิทธิ์รับงาน — เลือกคนอื่น', 'no_permission');
+    }
+  }
+
+  /**
+   * The receiving team after an assign, or null when it stays (23 ธ.ค. 2569).
+   *
+   * Work may go to anybody in the company, as when the requester first picked a
+   * receiver, and the team follows the person: a request held by one team and
+   * recorded under another has a head who cannot move it. A team the caller
+   * names must contain the person; without one, the current team stands when it
+   * does, else the person's own unit.
+   */
+  private async teamForAssign(
+    before: RequestWithType,
+    dto: AssignRequestDto,
+  ): Promise<{
+    data: { receiverOrgUnitId: string };
+    before: { receiverOrgUnitId: string | null };
+    log: { org_unit_from: string | null; org_unit_to: string };
+  } | null> {
+    const { companyId, receiverOrgUnitId: current } = before;
+    const person = dto.assignee_user_id;
+
+    let team: string | null;
+    if (dto.receiver_org_unit_id) {
+      team = await this.resolveReceiverUnit(
+        dto.receiver_org_unit_id,
+        current,
+        companyId,
+      );
+      if (team && !(await this.inTeam(companyId, team, person))) {
+        throw new AppError(
+          'VALIDATION_FAILED',
+          'คนที่เลือกไม่ได้อยู่ในทีมที่เลือก',
+          [{ field: 'assignee_user_id', reason: 'not_in_team' }],
+        );
+      }
+    } else if (current && (await this.inTeam(companyId, current, person))) {
+      team = current;
+    } else {
+      team = await this.orgUnits.unitOfMember(person, companyId);
+    }
+
+    if (!team || team === current) return null;
+    return {
+      data: { receiverOrgUnitId: team },
+      before: { receiverOrgUnitId: current },
+      log: { org_unit_from: current, org_unit_to: team },
+    };
   }
 
   /**
@@ -2117,10 +2242,7 @@ export class RequestsService {
     // `team_lead` already needs a receiving team; read it once more as a value.
     const team = before.receiverOrgUnitId as string;
     const target = dto.assignee_user_id;
-    const inTeam =
-      (await this.requests.isTeamMember(before.companyId, team, target)) ||
-      (await this.requests.activeManagerOf(before.companyId, team)) === target;
-    if (!inTeam) {
+    if (!(await this.inTeam(before.companyId, team, target))) {
       throw new AppError('VALIDATION_FAILED', 'โอนงานได้เฉพาะคนในทีมผู้รับ', [
         { field: 'assignee_user_id', reason: 'not_in_team' },
       ]);
@@ -2749,7 +2871,7 @@ export class RequestsService {
       receivedAt?: Date;
     } = {},
   ) {
-    let before = await this.require(id, actor);
+    let before = await this.withOpenReceiver(await this.require(id, actor));
     const receivedAt = receivedWithin(options.receivedAt);
 
     // v2: submitting is advancing off the requester's step.
@@ -2970,7 +3092,7 @@ export class RequestsService {
       actor,
       'return',
       () => this.returnToRequesterAction(id, dto, actor),
-      dto.note,
+      dto.wrong_receiver ? `ส่งผิดคน — ${dto.note ?? ''}` : dto.note,
     );
   }
 
@@ -2995,10 +3117,15 @@ export class RequestsService {
     this.assertMayAct(before, actor, 'return', 'ตีกลับคำขอ');
     assertNotFlowV2(before);
 
+    const wrongReceiver = dto.wrong_receiver === true;
+    // "Not mine" is its own reason, whatever list the type declares; the remark
+    // tells the requester who to choose instead.
     const reasonCode = assertKnownReturnReason(
-      snapshotOf(before).returnReasonCodes ??
-        before.requestType.returnReasonCodes,
-      dto.reason_code,
+      wrongReceiver
+        ? null
+        : (snapshotOf(before).returnReasonCodes ??
+            before.requestType.returnReasonCodes),
+      wrongReceiver ? null : dto.reason_code,
       dto.note,
     );
     assertTransition(before.status, 'returned');
@@ -3006,7 +3133,18 @@ export class RequestsService {
     return this.transactions.execute(async (prisma) => {
       const updated = await prisma.request.update({
         where: { id },
-        data: { status: 'returned', updatedBy: actor.userId },
+        data: {
+          status: 'returned',
+          // Nobody and no team: a submit refuses until the requester chooses.
+          ...(wrongReceiver
+            ? {
+                receiverUserId: null,
+                assigneeUserId: null,
+                receiverOrgUnitId: null,
+              }
+            : {}),
+          updatedBy: actor.userId,
+        },
       });
 
       const event = await this.recordEvent(prisma, {
@@ -3015,7 +3153,18 @@ export class RequestsService {
         actor,
         fromStatus: before.status,
         toStatus: 'returned',
-        data: { reasonCode, note: dto.note ?? null },
+        data: {
+          reasonCode,
+          note: dto.note ?? null,
+          ...(wrongReceiver
+            ? {
+                wrongReceiver: true,
+                receiver_user_id: before.receiverUserId,
+                assignee_user_id: before.assigneeUserId,
+                org_unit_id: before.receiverOrgUnitId,
+              }
+            : {}),
+        },
       });
 
       if (before.status === 'pending_approval') {
@@ -3048,7 +3197,7 @@ export class RequestsService {
           resourceType: 'request',
           resourceId: id,
           before: { status: before.status },
-          after: { status: 'returned', reasonCode },
+          after: { status: 'returned', reasonCode, wrongReceiver },
         },
         { prisma },
       );
@@ -3653,6 +3802,7 @@ export class RequestsService {
     before: RequestWithType,
     dto: AssignRequestDto,
     actor: Principal,
+    team: Awaited<ReturnType<RequestsService['teamForAssign']>>,
   ) {
     if (before.status === 'pending_approval') {
       throw new AppError(
@@ -3667,7 +3817,10 @@ export class RequestsService {
       : holderUserIdOf(before);
     const holder = requesterStep
       ? { stepHolderUserId: dto.assignee_user_id }
-      : holderColumnsFor(before.status, dto.assignee_user_id);
+      : {
+          ...holderColumnsFor(before.status, dto.assignee_user_id),
+          ...team?.data,
+        };
     const held = requesterStep
       ? { stepHolderUserId: before.stepHolderUserId }
       : holderColumnsOf(before);
@@ -3697,6 +3850,7 @@ export class RequestsService {
           to: dto.assignee_user_id,
           step: before.currentStepCode,
           note: dto.note ?? null,
+          ...team?.log,
         },
       });
       await this.audit.record(
@@ -3706,7 +3860,7 @@ export class RequestsService {
           ...auditActor(actor),
           resourceType: 'request',
           resourceId: before.id,
-          before: held,
+          before: { ...held, ...team?.before },
           after: { ...held, ...holder },
         },
         { prisma },
@@ -4357,7 +4511,12 @@ export class RequestsService {
       timeline already loaded, so it opens the request without widening the
       list filter — which stays the one rule for lists and counts.
     */
-    return found.events.some((event) => event.moved?.from?.id === actor.userId);
+    return found.events.some(
+      (event) =>
+        event.moved?.from?.id === actor.userId ||
+        // Sent back as "not mine", which clears them off the request.
+        (event.type === 'request.returned' && event.actorId === actor.userId),
+    );
   }
 
   /**

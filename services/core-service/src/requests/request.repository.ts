@@ -381,6 +381,59 @@ export class RequestRepository extends BaseRepository<
   }
 
   /**
+   * Whether this person's roles here let them do the work: accept, finish, hand
+   * on. The same answer their own session gets — an active role's permissions,
+   * with a live per-person override on top.
+   */
+  async maySeeWorkThrough(
+    userId: string,
+    companyId: string,
+    at = new Date(),
+  ): Promise<boolean> {
+    const permissionCode = 'request.complete';
+    const [byRole, overrides] = await Promise.all([
+      this.prisma.userRole.findFirst({
+        where: {
+          userId,
+          companyId,
+          role: {
+            active: true,
+            permissions: { some: { permissionCode } },
+          },
+        },
+        select: { userId: true },
+      }),
+      this.prisma.userPermissionOverride.findMany({
+        where: {
+          userId,
+          companyId,
+          permissionCode,
+          revokedAt: null,
+          OR: [{ expiresAt: null }, { expiresAt: { gt: at } }],
+        },
+        select: { effect: true },
+      }),
+    ]);
+    if (overrides.some((row) => row.effect === 'REVOKE')) return false;
+    return Boolean(byRole) || overrides.some((row) => row.effect === 'GRANT');
+  }
+
+  /** Whether the receiving side ever returned it as sent to the wrong person. */
+  async wasSentToWrongPerson(id: string): Promise<boolean> {
+    const returns = await this.prisma.requestEvent.findMany({
+      where: { requestId: id, type: 'request.returned' },
+      select: { data: true },
+    });
+    return returns.some(
+      ({ data }) =>
+        typeof data === 'object' &&
+        data !== null &&
+        !Array.isArray(data) &&
+        data.wrongReceiver === true,
+    );
+  }
+
+  /**
    * Active people of the company who sit in this unit **or anywhere under it**.
    *
    * A6 (17 ธ.ค. 2569): this used to read the unit alone, while the screen's

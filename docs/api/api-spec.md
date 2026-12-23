@@ -172,7 +172,7 @@ permissions" from "waiting for an admin".
 | `GET /requests?view=mine\|involved` | `request.read` | REQ-08 | ✅ |
 | `GET /requests/{id}` | `request.read` | masked per SCOPE-04; out of scope → 404 | ✅ |
 | `GET /requests/{id}/events` | `request.read` | REQ-07 | ✅ |
-| `POST /requests/{id}/return` | `request.return` | needs ≥1 reason code (REQ-04); pauses the clock | ✅ |
+| `POST /requests/{id}/return` | `request.return` | reason code when the type declares a list (REQ-04), else `note`; pauses the clock. `wrong_receiver: true` + `note`: clears receiver, assignee and team, and the requester must name a new one before resubmitting | ✅ |
 | `POST /requests/{id}/resubmit` | `request.create` | same number, clock resumes | ✅ |
 | `POST /requests/{id}/cancel` | `request.cancel.own` / `.any` | reason required (REQ-05) | ✅ |
 | `POST /requests/{id}/hold` | `request.hold` | §7.1 amendment; in_progress only; reason required; pauses the clock | ✅ |

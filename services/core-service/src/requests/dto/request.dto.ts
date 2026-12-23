@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { PageQueryDto } from '@request-management/share';
 import {
   ReceiveMode,
@@ -89,6 +89,18 @@ export class AssignRequestDto {
   @IsNotEmpty()
   assignee_user_id!: string;
 
+  /**
+   * The team the person was picked from (23 ธ.ค. 2569). The request's receiving
+   * team follows it, so work handed to another team is that team's to lead.
+   */
+  @ApiPropertyOptional({
+    description:
+      'ทีมที่เลือกคนนี้มา · ทีมผู้รับของคำขอเปลี่ยนตาม · ไม่ส่ง = ทีมเดิมถ้าคนนี้อยู่ในทีม ไม่งั้นใช้หน่วยที่คนนี้สังกัด',
+  })
+  @IsOptional()
+  @IsString()
+  receiver_org_unit_id?: string;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
@@ -96,11 +108,12 @@ export class AssignRequestDto {
 }
 
 /**
- * A head hands a team's request to one of the team (17 ธ.ค. 2569). Same body as
- * `assign` so a caller of both sends one shape; a class of its own so the API
- * reference names it.
+ * A head hands a team's request to one of the team (17 ธ.ค. 2569). `assign`'s
+ * body without the team: a transfer stays inside the receiving team.
  */
-export class TransferRequestDto extends AssignRequestDto {}
+export class TransferRequestDto extends OmitType(AssignRequestDto, [
+  'receiver_org_unit_id',
+] as const) {}
 
 export class UpdateRequestDto {
   @ApiPropertyOptional({ type: Object })
@@ -231,12 +244,22 @@ export class ReturnRequestDto {
 
   @ApiPropertyOptional({
     maxLength: 2000,
-    description: 'บังคับเมื่อประเภทคำขอไม่มี `return_reason_codes`',
+    description:
+      'บังคับเมื่อประเภทคำขอไม่มี `return_reason_codes` หรือเมื่อ `wrong_receiver`',
   })
   @IsOptional()
   @IsString()
   @MaxLength(2000)
   note?: string;
+
+  /** It reached the wrong person or team: the requester names a new one (23 ธ.ค. 2569). */
+  @ApiPropertyOptional({
+    description:
+      'ส่งผิดคน/ผิดทีม — ล้างผู้รับ ผู้รับผิดชอบ และทีม ผู้ขอต้องเลือกใหม่ก่อนส่ง · ไม่ต้องส่ง `reason_code`',
+  })
+  @IsOptional()
+  @IsBoolean()
+  wrong_receiver?: boolean;
 }
 
 export class CancelRequestDto {

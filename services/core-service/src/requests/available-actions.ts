@@ -233,7 +233,7 @@ export const ACTIONS: readonly ActionSpec[] = [
   {
     action: 'assign',
     // Handing the work on does not move the request; it changes who carries
-    // it. Allowed wherever the request is still open.
+    // it. Narrowed per flow by `assignableFrom`.
     from: LIVE_STATUSES,
     to: [],
     // A v2 requester step is handed on by its holder; elsewhere this is `carrier`.
@@ -622,6 +622,23 @@ const REPLACED_BY_FLOW_V2: ReadonlySet<RequestAction> = new Set([
   'return',
 ]);
 
+/**
+ * Where work can be handed on (user decision 23 ธ.ค. 2569): only while the
+ * receiving side has it. A draft, a returned request or finished work is with
+ * the requester, and one waiting for approval is with its approvers — the old
+ * holder pressing มอบหมาย there moved work nobody had.
+ *
+ * A v2 flow also has steps the requester holds, handed on by the requester.
+ * Its approval steps are handed on through delegation, not `assign`.
+ */
+export function assignableFrom(
+  schemaVersion: number | null | undefined,
+): readonly RequestStatus[] {
+  return schemaVersion === 2
+    ? LIVE_STATUSES.filter((status) => status !== 'pending_approval')
+    : ['submitted', 'in_progress', 'on_hold'];
+}
+
 /** `advance` exists only on a flow (v1: inside in_progress); a v2 flow retires the fixed verbs. */
 function offeredOnFlow(
   action: RequestAction,
@@ -633,9 +650,8 @@ function offeredOnFlow(
   if (action === 'advance') {
     return schema === 2 || (schema === 1 && request.status === 'in_progress');
   }
-  // An approval step is handed on through delegation, not `assign`.
-  if (action === 'assign' && schema === 2) {
-    return request.status !== 'pending_approval';
+  if (action === 'assign') {
+    return assignableFrom(schema).includes(request.status);
   }
   return !(schema === 2 && REPLACED_BY_FLOW_V2.has(action));
 }

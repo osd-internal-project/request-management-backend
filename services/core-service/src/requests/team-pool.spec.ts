@@ -65,6 +65,12 @@ interface Setup {
   members?: string[];
   manager?: string | null;
   kind?: string | null;
+  /** Where each person sits, for a move to another team. */
+  units?: Record<string, string>;
+  /** People whose roles cannot accept or finish work. */
+  cannotWork?: string[];
+  /** The receiving side returned it before as "ส่งผิดคน". */
+  sentToWrongPerson?: boolean;
   /** What the conditional update reports — 0 is somebody else got there first. */
   taken?: number;
 }
@@ -104,11 +110,25 @@ function serviceWith(row: RequestWithType, setup: Setup = {}) {
             : null,
         ),
       ),
-      isTeamMember: jest.fn((_c: string, _t: string, id: string) =>
-        Promise.resolve(members.includes(id)),
+      isTeamMember: jest.fn((_c: string, team: string, id: string) =>
+        Promise.resolve(
+          team === TEAM ? members.includes(id) : setup.units?.[id] === team,
+        ),
       ),
-      activeManagerOf: jest.fn(() =>
-        Promise.resolve(setup.manager === undefined ? HEAD : setup.manager),
+      activeManagerOf: jest.fn((_c: string, team: string) =>
+        Promise.resolve(
+          team !== TEAM
+            ? null
+            : setup.manager === undefined
+              ? HEAD
+              : setup.manager,
+        ),
+      ),
+      maySeeWorkThrough: jest.fn((id: string) =>
+        Promise.resolve(!(setup.cannotWork ?? []).includes(id)),
+      ),
+      wasSentToWrongPerson: jest.fn(() =>
+        Promise.resolve(setup.sentToWrongPerson ?? false),
       ),
       unitKindOf: jest.fn(() =>
         Promise.resolve(setup.kind === undefined ? 'DEPARTMENT' : setup.kind),
@@ -119,7 +139,14 @@ function serviceWith(row: RequestWithType, setup: Setup = {}) {
     {} as never,
     {} as never,
     {} as never,
-    {} as never,
+    {
+      findAssignable: jest.fn((id: string) =>
+        Promise.resolve(id.startsWith('ou-') ? { id, name: id } : null),
+      ),
+      unitOfMember: jest.fn((id: string) =>
+        Promise.resolve(setup.units?.[id] ?? null),
+      ),
+    } as never,
     {} as never,
     {} as never,
     sla as never,
@@ -722,5 +749,275 @@ describe('one person is responsible at a time (23 ธ.ค. 2569)', () => {
     await expect(asked.visibleTo(row, principal('u-nobody'))).resolves.toBe(
       false,
     );
+  });
+});
+
+describe('assign to anybody in the company (23 ธ.ค. 2569)', () => {
+  const SALES = 'ou-sales-team';
+  const held = (overrides: Record<string, unknown> = {}) =>
+    request({
+      status: 'in_progress',
+      receiverUserId: MEMBER,
+      assigneeUserId: MEMBER,
+      ...overrides,
+    });
+
+  it('outside the team: the receiving team follows the person, and the log says so', async () => {
+    const { service, updates, events } = serviceWith(held(), {
+      units: { [STRANGER]: SALES },
+    });
+
+    await service.assign(
+      'req-1',
+      { assignee_user_id: STRANGER, receiver_org_unit_id: SALES },
+      member,
+    );
+
+    expect(updates[0]).toEqual({
+      assigneeUserId: STRANGER,
+      receiverOrgUnitId: SALES,
+      updatedBy: MEMBER,
+    });
+    expect(events[0]).toMatchObject({
+      type: 'HANDOVER',
+      data: {
+        from: MEMBER,
+        to: STRANGER,
+        org_unit_from: TEAM,
+        org_unit_to: SALES,
+      },
+    });
+  });
+
+  it('no team named: takes the unit the person sits in', async () => {
+    const { service, updates } = serviceWith(held(), {
+      units: { [STRANGER]: SALES },
+    });
+
+    await service.assign('req-1', { assignee_user_id: STRANGER }, member);
+
+    expect(updates[0]).toMatchObject({ receiverOrgUnitId: SALES });
+  });
+
+  it('inside the team: the team stays as it was', async () => {
+    const { service, updates } = serviceWith(held());
+
+    await service.assign('req-1', { assignee_user_id: OTHER_MEMBER }, member);
+
+    expect(updates[0]).not.toHaveProperty('receiverOrgUnitId');
+  });
+
+  it('a request sent to no team gets the team of whoever takes it', async () => {
+    const { service, updates } = serviceWith(
+      held({ receiverOrgUnitId: null }),
+      { units: { [STRANGER]: SALES } },
+    );
+
+    await service.assign('req-1', { assignee_user_id: STRANGER }, member);
+
+    expect(updates[0]).toMatchObject({ receiverOrgUnitId: SALES });
+  });
+
+  it('v2 work follows the same rule', async () => {
+    const { service, updates } = serviceWith(
+      held({
+        flowVersionId: 'flow-2',
+        flowVersion: { schemaVersion: 2 },
+        currentStepCode: 'WORK',
+      }),
+      { units: { [STRANGER]: SALES } },
+    );
+
+    await service.assign('req-1', { assignee_user_id: STRANGER }, member);
+
+    expect(updates[0]).toMatchObject({
+      assigneeUserId: STRANGER,
+      receiverOrgUnitId: SALES,
+    });
+  });
+
+  it.each([
+    ['the person already holding it', MEMBER, 'unchanged', {}],
+    ['the requester', REQUESTER, 'requester', { members: [MEMBER, REQUESTER] }],
+    [
+      'somebody whose roles cannot do the work',
+      OTHER_MEMBER,
+      'no_permission',
+      { cannotWork: [OTHER_MEMBER] },
+    ],
+  ])('refuses %s', async (_who, target, reason, setup) => {
+    const { service, updates } = serviceWith(held(), setup as Setup);
+
+    expect(
+      reasonOf(
+        await refused(
+          service.assign('req-1', { assignee_user_id: target }, member),
+        ),
+      ),
+    ).toBe(reason);
+    expect(updates).toHaveLength(0);
+  });
+
+  it('refuses a person who is not in the team named with them', async () => {
+    const { service } = serviceWith(held(), { units: { [STRANGER]: SALES } });
+
+    expect(
+      reasonOf(
+        await refused(
+          service.assign(
+            'req-1',
+            { assignee_user_id: STRANGER, receiver_org_unit_id: 'ou-hr' },
+            member,
+          ),
+        ),
+      ),
+    ).toBe('not_in_team');
+  });
+
+  it.each(['draft', 'returned', 'pending_approval', 'completed', 'approved'])(
+    'not while %s, when the work is not with the receiving side',
+    async (status) => {
+      const { service, updates } = serviceWith(held({ status }));
+
+      expect(
+        (
+          await refused(
+            service.assign('req-1', { assignee_user_id: OTHER_MEMBER }, member),
+          )
+        ).code,
+      ).toBe('REQ_STATE_INVALID');
+      expect(updates).toHaveLength(0);
+    },
+  );
+
+  it('the head’s transfer still stays inside the team', async () => {
+    const { service } = serviceWith(held(), { units: { [STRANGER]: SALES } });
+
+    expect(
+      reasonOf(
+        await refused(
+          service.transfer('req-1', { assignee_user_id: STRANGER }, head),
+        ),
+      ),
+    ).toBe('not_in_team');
+  });
+});
+
+describe('returned as sent to the wrong person (23 ธ.ค. 2569)', () => {
+  const wrong = { wrong_receiver: true, note: 'งานนี้ของฝ่ายขาย' } as never;
+
+  it('clears who held it and the team, and keeps them in the log', async () => {
+    const { service, updates, events } = serviceWith(
+      request({
+        status: 'in_progress',
+        receiverUserId: OTHER_MEMBER,
+        assigneeUserId: MEMBER,
+      }),
+    );
+
+    await service.returnToRequester('req-1', wrong, member);
+
+    expect(updates[0]).toEqual({
+      status: 'returned',
+      receiverUserId: null,
+      assigneeUserId: null,
+      receiverOrgUnitId: null,
+      updatedBy: MEMBER,
+    });
+    expect(events[0]).toMatchObject({
+      type: 'request.returned',
+      data: {
+        wrongReceiver: true,
+        receiver_user_id: OTHER_MEMBER,
+        assignee_user_id: MEMBER,
+        org_unit_id: TEAM,
+        note: 'งานนี้ของฝ่ายขาย',
+      },
+    });
+  });
+
+  it('needs the remark, and no coded reason even when the type has a list', async () => {
+    const row = request({
+      receiverUserId: MEMBER,
+      requestType: {
+        receiverUserId: null,
+        receiveMode: 'POOL',
+        returnReasonCodes: [{ code: 'DOC', name: 'เอกสารไม่ครบ' }],
+      },
+    });
+
+    await expect(
+      serviceWith(row).service.returnToRequester('req-1', wrong, member),
+    ).resolves.toBeDefined();
+    expect(
+      reasonOf(
+        await refused(
+          serviceWith(row).service.returnToRequester(
+            'req-1',
+            { wrong_receiver: true, note: ' ' } as never,
+            member,
+          ),
+        ),
+      ),
+    ).toBe('required');
+  });
+
+  it('an ordinary return keeps who was responsible', async () => {
+    const { service, updates } = serviceWith(
+      request({ status: 'in_progress', receiverUserId: MEMBER }),
+    );
+
+    await service.returnToRequester(
+      'req-1',
+      { note: 'ข้อมูลไม่ครบ' } as never,
+      member,
+    );
+
+    expect(updates[0]).toEqual({ status: 'returned', updatedBy: MEMBER });
+  });
+
+  it('cannot be sent again until the requester chooses', async () => {
+    const row = request({
+      status: 'returned',
+      receiverUserId: null,
+      receiverOrgUnitId: null,
+    });
+
+    expect(
+      reasonOf(await refused(serviceWith(row).internals.assertReceivable(row))),
+    ).toBe('required_or_team');
+  });
+
+  describe('a type with a fixed receiver', () => {
+    const fixed = request({
+      status: 'returned',
+      requestType: { receiverUserId: MEMBER, receiveMode: 'AUTO' },
+    });
+    const open = (setup: Setup, row = fixed) =>
+      (
+        serviceWith(row, setup).service as unknown as {
+          withOpenReceiver(r: RequestWithType): Promise<RequestWithType>;
+        }
+      ).withOpenReceiver(row);
+
+    it('lets the requester name somebody else once it was sent back as not theirs', async () => {
+      expect(
+        (await open({ sentToWrongPerson: true })).requestType.receiverUserId,
+      ).toBeNull();
+    });
+
+    it('stays fixed after an ordinary return, and for a first submit', async () => {
+      expect(
+        (await open({ sentToWrongPerson: false })).requestType.receiverUserId,
+      ).toBe(MEMBER);
+      expect(
+        (
+          await open(
+            { sentToWrongPerson: true },
+            request({ status: 'draft', requestType: fixed.requestType }),
+          )
+        ).requestType.receiverUserId,
+      ).toBe(MEMBER);
+    });
   });
 });

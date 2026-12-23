@@ -11,6 +11,9 @@ const clientOf = () => ({
       Promise.resolve(people.filter((p) => where.id.in.includes(p.id))),
     ),
   },
+  orgUnit: {
+    findMany: jest.fn(() => Promise.resolve([{ id: 'ou-crm', name: 'CRM' }])),
+  },
 });
 
 const event = (type: string, data: unknown) => ({ type, data }) as never;
@@ -35,6 +38,25 @@ describe('who the work moved from and to, on the timeline (23 ธ.ค. 2569)', (
     ]);
 
     expect(moved).toMatchObject({ moved: { from: null, to: people[1] } });
+  });
+
+  it('names the receiving team when it moved too, and asks for none otherwise', async () => {
+    const client = clientOf();
+    const [moved] = await withMovedPeople(client, [
+      event('HANDOVER', {
+        from: 'u-a',
+        to: 'u-b',
+        org_unit_from: null,
+        org_unit_to: 'ou-crm',
+      }),
+    ]);
+    expect(moved.moved?.team).toEqual({ from: null, to: 'CRM' });
+
+    const quiet = clientOf();
+    await withMovedPeople(quiet, [
+      event('HANDOVER', { from: 'u-a', to: 'u-b' }),
+    ]);
+    expect(quiet.orgUnit.findMany).not.toHaveBeenCalled();
   });
 
   it('keeps an id it cannot name rather than dropping the move', async () => {
