@@ -74,6 +74,8 @@ import type {
   NewSolutionVersionDto,
   UpdateSolutionDraftDto,
 } from './dto/solution.dto';
+import { DocumentNumbersService } from '../run-number/document-numbers.service';
+import { FileRegistry } from '../files/file-registry.service';
 
 /** A design document or diagram; drawings exported to PDF are the big ones. */
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
@@ -91,6 +93,7 @@ interface UploadedFile {
 
 interface SolutionRow {
   id: string;
+  runNo: string | null;
   companyId: string;
   opportunityId: string;
   requestId: string;
@@ -150,7 +153,19 @@ const FILE_SELECT = {
   sizeBytes: true,
   uploadedBy: true,
   uploadedAt: true,
+  storageKey: true,
 } as const;
+
+/** `FILE_SELECT` — `storageKey` ใช้หาเลขไฟล์ ไม่ส่งออกหน้าจอ. */
+interface FileRow {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedBy: string;
+  uploadedAt: Date;
+  storageKey: string;
+}
 
 /**
  * CD-132 — ออกแบบ Solution (user decisions 29 ก.ย. 2569):
@@ -193,6 +208,8 @@ export class SolutionsService {
     private readonly transactions: PrismaTransactionService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly hr: HrRatesService,
+    private readonly numbers: DocumentNumbersService,
+    private readonly registry: FileRegistry,
   ) {}
 
   // --- starting ----------------------------------------------------------------
@@ -257,11 +274,13 @@ export class SolutionsService {
     })) as DealRow | null;
     if (!deal) throw new AppError('NOT_FOUND', 'ไม่พบโอกาสการขายที่คำขออ้าง');
 
+    const runNo = await this.numbers.next('SOLUTION', request.companyId);
     const created = await this.transactions.execute(async (prisma) => {
       const solution = (await this.solutions.create(
         {
           data: {
             companyId: request.companyId,
+            runNo,
             opportunityId: deal.id,
             requestId,
             title: deal.title,
@@ -321,6 +340,7 @@ export class SolutionsService {
       orderBy: { createdAt: 'desc' },
       select: {
         id: true,
+        runNo: true,
         title: true,
         requestId: true,
         currentVersionNo: true,
@@ -473,7 +493,7 @@ export class SolutionsService {
           where: { versionId: version.id, deletedAt: null },
           orderBy: { uploadedAt: 'asc' },
           select: FILE_SELECT,
-        }),
+        }) as Promise<FileRow[]>,
         this.activeRequirements(id),
         this.configs.findFirst({
           where: { companyId: solution.companyId },
@@ -509,6 +529,8 @@ export class SolutionsService {
     const demoTotals = demoCounts(demos);
     const tor = await this.activeTor(id);
     const torTotals = torCounts(tor.clauses);
+    const numbered = <T extends { storageKey: string | null }>(rows: T[]) =>
+      this.registry.numbered(solution.companyId, rows);
     return {
       ...solution,
       can_manage: this.canManage(actor),
@@ -534,7 +556,7 @@ export class SolutionsService {
       })),
       demo_counts: demoTotals,
       // CD-138 — the TOR's facts, files and clauses.
-      tor,
+      tor: { ...tor, files: await numbered(tor.files) },
       tor_counts: torTotals,
       deal: deal
         ? {
@@ -560,14 +582,14 @@ export class SolutionsService {
         outOfScope: readLines(version.outOfScope),
         deliverables: readDeliverables(version.deliverables),
         boq: readBoq(version.boq),
-        files,
+        files: await numbered(files),
       },
       // CD-135 — lines, those without a code or a reference cost, and the total.
       boq_summary: boqSummary(version.boq),
       // CD-135 — handoff 3: the latest approved version is what Pricing gets.
       // CD-136 — the estimate of the version shown, and its partner quotes.
       cost: estimate && !ratesVisible ? withoutLaborCost(estimate) : estimate,
-      partner_quotes: await this.activeQuotes(version.id),
+      partner_quotes: await numbered(await this.activeQuotes(version.id)),
       // CD-136 — what the estimate's forms offer: roles and whether VQ is set.
       cost_settings: {
         // CD-207 — HR's levels and work types to pick from (no money).
@@ -1003,12 +1025,19 @@ export class SolutionsService {
     const fileId = randomUUID();
     const fileName = safeFileName(file.originalname);
     const storageKey = `solutions/${id}/${fileId}/${fileName}`;
-    await this.storage.put(storageKey, file.buffer, {
-      contentType: file.mimetype || 'application/octet-stream',
-      size: file.size,
+    const stored = await this.registry.store(this.storage, {
+      companyId: solution.companyId,
+      group: 'SOLUTION',
+      sourceId: id,
+      storageKey,
+      fileName,
+      mimeType: file.mimetype || 'application/octet-stream',
+      content: file.buffer,
+      uploadedBy: actor.userId,
     });
     try {
       await this.transactions.execute(async (prisma) => {
+        await this.registry.register(stored, { prisma });
         await this.files.create(
           {
             data: {
@@ -1031,7 +1060,13 @@ export class SolutionsService {
             ...auditActor(actor),
             resourceType: 'solution',
             resourceId: id,
-            after: { versionNo, fileId, fileName, sizeBytes: file.size },
+            after: {
+              versionNo,
+              fileId,
+              fileName,
+              fileNo: stored.fileNo,
+              sizeBytes: file.size,
+            },
           },
           { prisma },
         );
@@ -1081,13 +1116,21 @@ export class SolutionsService {
     const version = await this.requireDraft(id, versionNo);
     const file = (await this.files.findFirst({
       where: { id: fileId, versionId: version.id, deletedAt: null },
-      select: { id: true, fileName: true },
-    })) as { id: string; fileName: string } | null;
+      select: { id: true, fileName: true, storageKey: true },
+    })) as { id: string; fileName: string; storageKey: string } | null;
     if (!file) throw new AppError('NOT_FOUND', 'ไม่พบไฟล์ที่ระบุ');
     await this.transactions.execute(async (prisma) => {
       await this.files.update(
         { where: { id: fileId }, data: { deletedAt: new Date() } },
         { prisma },
+      );
+      const fileNo = await this.registry.markDeleted(
+        solution.companyId,
+        file.storageKey,
+        {
+          prisma,
+          sharedIn: 'solutionFile',
+        },
       );
       await this.audit.record(
         {
@@ -1096,7 +1139,7 @@ export class SolutionsService {
           ...auditActor(actor),
           resourceType: 'solution',
           resourceId: id,
-          before: { versionNo, fileId, fileName: file.fileName },
+          before: { versionNo, fileId, fileName: file.fileName, fileNo },
         },
         { prisma },
       );
@@ -1163,6 +1206,7 @@ export class SolutionsService {
         lines: true,
         fileName: true,
         sizeBytes: true,
+        storageKey: true,
         createdAt: true,
       },
     }) as unknown as Promise<
@@ -1172,6 +1216,7 @@ export class SolutionsService {
         requestId: string | null;
         fileName: string | null;
         sizeBytes: number | null;
+        storageKey: string | null;
       })[]
     >;
   }
@@ -1206,7 +1251,7 @@ export class SolutionsService {
         where: { solutionId, deletedAt: null },
         orderBy: { uploadedAt: 'asc' },
         select: FILE_SELECT,
-      }),
+      }) as Promise<FileRow[]>,
       this.torClauses.findMany({
         where: { solutionId, deletedAt: null },
         orderBy: { seq: 'asc' },

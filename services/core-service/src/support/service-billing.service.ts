@@ -35,6 +35,7 @@ import {
   ServiceBillingRepository,
   ServiceWorkOrderRepository,
 } from './support.repositories';
+import { DocumentNumbersService } from '../run-number/document-numbers.service';
 
 interface LineRow {
   lineNo: number;
@@ -54,6 +55,7 @@ interface BillingRow {
   workOrderId: string;
   requestId: string;
   customerId: string;
+  runNo: string | null;
   reference: string;
   status: string;
   currency: string;
@@ -128,6 +130,7 @@ export class ServiceBillingService {
     private readonly transactions: PrismaTransactionService,
     // CD-228 — out-of-contract work the customer agreed to
     private readonly extraWorks: ExtraWorksService,
+    private readonly numbers: DocumentNumbersService,
   ) {}
 
   async list(actor: Principal, query: ListServiceBillingsQueryDto) {
@@ -198,10 +201,12 @@ export class ServiceBillingService {
           : []),
       ...extras,
     ];
+    const runNo = await this.numbers.next('SERVICE_BILLING', companyId);
     const created = await this.transactions.execute(async (prisma) => {
       const row = await prisma.serviceBilling.create({
         data: {
           companyId,
+          runNo,
           workOrderId,
           requestId: order.requestId,
           customerId: order.customerId!,
@@ -498,6 +503,7 @@ export class ServiceBillingService {
         id: row.id,
         workOrderId: row.workOrderId,
         requestId: row.requestId,
+        runNo: row.runNo,
         reference: row.reference,
         status: row.status,
         currency: row.currency,

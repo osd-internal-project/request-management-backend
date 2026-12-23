@@ -29,6 +29,10 @@ import {
   WORK_STATUSES,
   type WorkStatus,
 } from './task-rules';
+import {
+  FileRegistry,
+  type StoredUpload,
+} from '../files/file-registry.service';
 
 export const MAX_TASK_FILE_BYTES = 25 * 1024 * 1024;
 export const TASK_FILE_TYPES = [
@@ -89,6 +93,7 @@ export class TaskWorkService {
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly changes: ChangeRequestsService,
     private readonly techPlan: TechPlanService,
+    private readonly registry: FileRegistry,
   ) {}
 
   /** The tasks handed to me that are still to do, soonest due first. */
@@ -185,6 +190,7 @@ export class TaskWorkService {
           fileName: true,
           mimeType: true,
           sizeBytes: true,
+          storageKey: true,
           uploadedBy: true,
           uploadedAt: true,
         },
@@ -195,6 +201,7 @@ export class TaskWorkService {
           fileName: string;
           mimeType: string;
           sizeBytes: number;
+          storageKey: string;
           uploadedBy: string;
           uploadedAt: Date;
         }[]
@@ -205,6 +212,7 @@ export class TaskWorkService {
       ...updates.map((row) => row.authorId),
       ...files.map((row) => row.uploadedBy),
     ]);
+    const numbered = await this.registry.numbered(task.companyId, files);
     return {
       task: {
         id: task.id,
@@ -237,7 +245,7 @@ export class TaskWorkService {
           .filter((file) => file.updateId === row.id)
           .map((file) => file.id),
       })),
-      files: files.map((row) => ({
+      files: numbered.map((row) => ({
         ...row,
         uploadedByName: names.get(row.uploadedBy) ?? row.uploadedBy,
       })),
@@ -319,16 +327,23 @@ export class TaskWorkService {
       key: string;
       file: UploadedTaskFile;
       name: string;
+      upload: StoredUpload;
     }[] = [];
     for (const file of uploads) {
       const id = randomUUID();
       const name = safeFileName(file.originalname);
       const key = `projects/${projectId}/tasks/${taskId}/${id}/${name}`;
-      await this.storage.put(key, file.buffer, {
-        contentType: file.mimetype,
-        size: file.size,
+      const upload = await this.registry.store(this.storage, {
+        companyId: task.companyId,
+        group: 'PROJECT',
+        sourceId: projectId,
+        storageKey: key,
+        fileName: name,
+        mimeType: file.mimetype,
+        content: file.buffer,
+        uploadedBy: actor.userId,
       });
-      stored.push({ id, key, file, name });
+      stored.push({ id, key, file, name, upload });
     }
     const updateId = randomUUID();
     try {
@@ -349,6 +364,7 @@ export class TaskWorkService {
           { prisma },
         );
         for (const item of stored) {
+          await this.registry.register(item.upload, { prisma });
           await this.files.create(
             {
               data: {
@@ -388,6 +404,7 @@ export class TaskWorkService {
               statusFrom: stamps ? task.status : null,
               statusTo: stamps?.status ?? null,
               files: stored.map((item) => item.name),
+              fileNos: stored.map((item) => item.upload.fileNo),
             },
           },
           { prisma },

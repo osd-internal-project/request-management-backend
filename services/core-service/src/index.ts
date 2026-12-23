@@ -84,6 +84,7 @@ export { LeadsService } from './crm/leads.service';
 export { LeadImportService } from './crm/lead-import.service';
 export { LeadContactsService } from './crm/lead-contacts.service';
 export { LeadStatusService } from './crm/lead-status.service';
+export { OpportunityStagesService } from './crm/opportunity-stages.service';
 export { LeadIntakeService } from './crm/lead-intake.service';
 // CD-269 — a campaign's public form and the Lead Ads webhook
 export { CampaignLeadIntakeService } from './crm/campaign-lead-intake.service';
@@ -249,3 +250,7 @@ export { DocumentsService } from './documents/documents.service';
 export { DocumentFilesService } from './documents/document-files.service';
 export { DocumentsQueryDto } from './documents/documents.dto';
 export { documentStream } from './documents/document-stream';
+export { RunNumberClientModule } from './run-number/run-number-client.module';
+export { FilesModule } from './files/files.module';
+export { DocumentNumbersService } from './run-number/document-numbers.service';
+export { RunNumberClient } from './run-number/run-number.client';

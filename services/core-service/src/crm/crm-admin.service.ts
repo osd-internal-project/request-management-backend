@@ -33,6 +33,11 @@ import {
 } from './lead-product-groups';
 import { cleanLeadSources, leadSourcesOf } from './lead-sources';
 import {
+  cleanOpportunityStages,
+  opportunityStagesOf,
+} from './opportunity-stages';
+import { OpportunityRepository } from './sales.repositories';
+import {
   cleanDocumentsSetting,
   documentsByType,
 } from '../delivery/delivery-docs-rules';
@@ -55,6 +60,7 @@ export class CrmAdminService {
     private readonly kycProducts: KycProductRuleRepository,
     private readonly catalog: ProductCatalogService,
     private readonly approval: CustomerApprovalService,
+    private readonly opportunities: OpportunityRepository,
   ) {}
 
   // --- segmentation (CM-07) ------------------------------------------------
@@ -208,6 +214,7 @@ export class CrmAdminService {
       deliveryDocuments: documentsByType(saved.deliveryDocuments),
       leadSources: leadSourcesOf(saved.leadSources),
       leadProductGroups: leadProductGroupsOf(saved.leadProductGroups),
+      opportunityStages: opportunityStagesOf(saved.opportunityStages),
     };
 
     // Defaults are visible before the first save, so the admin screen never
@@ -291,6 +298,7 @@ export class CrmAdminService {
         healthNoContactDays: 60,
         leadSources: leadSourcesOf([]),
         leadProductGroups: leadProductGroupsOf([]),
+        opportunityStages: opportunityStagesOf([]),
         ...EMPTY_LETTERHEAD,
       }
     );
@@ -412,6 +420,14 @@ export class CrmAdminService {
         : (cleanLeadProductGroups(
             dto.product_groups,
           ) as unknown as Prisma.InputJsonValue);
+    // ขั้นของโอกาสการขาย — the whole list; a stage deals still sit at cannot go.
+    const opportunityStages =
+      dto.opportunity_stages === undefined
+        ? undefined
+        : await this.checkedOpportunityStages(
+            actor.activeCompanyId,
+            dto.opportunity_stages,
+          );
     const approvalTypes =
       dto.customer_approval_types === undefined
         ? undefined
@@ -505,6 +521,7 @@ export class CrmAdminService {
               healthNoContactDays: dto.health_no_contact_days ?? 60,
               leadSources: leadSources ?? [],
               leadProductGroups: leadProductGroups ?? [],
+              opportunityStages: opportunityStages ?? [],
               ...letterheadColumns(dto),
               updatedBy: actor.userId,
             },
@@ -643,6 +660,7 @@ export class CrmAdminService {
               healthNoContactDays: dto.health_no_contact_days,
               leadSources,
               leadProductGroups,
+              opportunityStages,
               ...letterheadColumns(dto),
               updatedBy: actor.userId,
             },
@@ -680,6 +698,37 @@ export class CrmAdminService {
     });
 
     if (!found) throw new AppError('NOT_FOUND', 'ไม่พบกลุ่มที่ระบุ');
+  }
+
+  /**
+   * รายการขั้นของโอกาสการขายที่จะบันทึก — ขั้นที่ยังมีดีลค้างอยู่ต้องอยู่ในรายการ
+   * (ปิดใช้งานได้ ลบไม่ได้) ไม่งั้นดีลนั้นจะหายจากกระดานและไม่มีชื่อให้แสดง.
+   */
+  private async checkedOpportunityStages(
+    companyId: string,
+    input: NonNullable<UpdateCrmConfigDto['opportunity_stages']>,
+  ): Promise<Prisma.InputJsonValue> {
+    // [] = กลับไปใช้ชุดตั้งต้น — ตรวจกับชุดตั้งต้นแทน
+    const stages =
+      input.length === 0
+        ? opportunityStagesOf([])
+        : cleanOpportunityStages(input);
+    const orphaned = (await this.opportunities.findFirst({
+      where: { companyId, stage: { notIn: stages.map((row) => row.code) } },
+      select: { stage: true },
+    })) as { stage: string } | null;
+
+    if (orphaned) {
+      throw new AppError(
+        'CONFLICT',
+        `สถานะ ${orphaned.stage} ยังมีโอกาสการขายใช้อยู่ — ปิดใช้งานแทนการลบ`,
+        [{ field: 'opportunity_stages', reason: orphaned.stage }],
+      );
+    }
+
+    return (input.length === 0
+      ? []
+      : stages) as unknown as Prisma.InputJsonValue;
   }
 
   /** Wraps a config write with its audit entry in one transaction. */

@@ -27,7 +27,7 @@ const group = (key: string | null, count: number, amount: number) => ({
 
 interface Where {
   AND: unknown[];
-  stage?: string | { in: string[] };
+  stage?: string | { notIn: string[] };
   [field: string]: unknown;
 }
 
@@ -243,9 +243,7 @@ describe('CD-83 SalesReportService', () => {
     // Pipeline is a snapshot — no date filter.
     const open = call('open').where;
     expect(Object.keys(open).sort()).toEqual(['AND', 'stage']);
-    expect(open.stage).toEqual({
-      in: ['qualifying', 'proposing', 'negotiating'],
-    });
+    expect(open.stage).toEqual({ notIn: ['won', 'lost'] });
   });
 
   it('CD-83: owner filter narrows inside the scope, never widens it', async () => {

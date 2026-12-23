@@ -73,7 +73,7 @@ export class PaymentsService {
     })) as { contract: { signedOn: Date | null } } | null;
     const [schedule, billing, planned] = await Promise.all([
       this.installments.findMany({
-        where: { contractId: project.contractId },
+        where: { contractId: project.contractId ?? '' },
         orderBy: { seq: 'asc' },
         select: {
           seq: true,
@@ -101,7 +101,7 @@ export class PaymentsService {
         }[]
       >,
       this.billings.findMany({
-        where: { contractId: project.contractId },
+        where: { contractId: project.contractId ?? '' },
       }) as Promise<BillingRow[]>,
       this.plan.view(projectId, actor),
     ]);
@@ -134,7 +134,7 @@ export class PaymentsService {
               }
             : null,
         },
-        { signed: Boolean(contract?.contract.signedOn), today },
+        { signed: Boolean(contract?.contract?.signedOn), today },
       );
       return {
         seq: row.seq,
@@ -211,8 +211,10 @@ export class PaymentsService {
         'บันทึกการวางบิลได้เฉพาะผู้จัดการโครงการ หรือผู้มีสิทธิ์จัดการโครงการ',
       );
     }
+    const contractId = project.contractId;
+    if (!contractId) throw new AppError('NOT_FOUND', 'ไม่พบงวดนี้ในสัญญา');
     const installment = await this.installments.count({
-      where: { contractId: project.contractId, seq },
+      where: { contractId, seq },
     });
     if (!installment) throw new AppError('NOT_FOUND', 'ไม่พบงวดนี้ในสัญญา');
     const input = {
@@ -242,10 +244,10 @@ export class PaymentsService {
     };
     await this.transactions.execute(async (prisma) => {
       await prisma.contractInstallmentBilling.upsert({
-        where: { contractId_seq: { contractId: project.contractId, seq } },
+        where: { contractId_seq: { contractId, seq } },
         create: {
           companyId: project.companyId,
-          contractId: project.contractId,
+          contractId,
           seq,
           ...data,
         },
@@ -257,7 +259,7 @@ export class PaymentsService {
           companyId: project.companyId,
           ...auditActor(actor),
           resourceType: 'customer_contract',
-          resourceId: project.contractId,
+          resourceId: contractId,
           after: { seq, ...input, invoiceNo: data.invoiceNo },
         },
         { prisma },

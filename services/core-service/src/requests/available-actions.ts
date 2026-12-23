@@ -42,6 +42,7 @@ export type RequestAction =
   | 'receive'
   | 'assign'
   | 'transfer'
+  | 'change_receiver'
   | 'comment'
   | 'hold'
   | 'resume'
@@ -77,7 +78,10 @@ export type Authority =
   | 'receiver_or_team'
   /** A head over the receiving team — `ledUnitIds` covers the team (17 ธ.ค. 2569). */
   | 'team_lead'
-  /** Whoever is carrying the work: the receiver, or the assignee. */
+  /**
+   * Whoever is responsible for the work now — one person ({@link holderUserIdOf}).
+   * Handing it on ends the previous holder's say over it (23 ธ.ค. 2569).
+   */
   | 'carrier'
   | 'carrier_or_lead'
   | 'requester_or_lead'
@@ -101,6 +105,19 @@ export interface ActionableRequest {
   readonly flowVersionId?: string | null;
   /** The pinned flow's schema: 1 moves only inside in_progress, 2 owns the whole path. */
   readonly flowVersion?: { readonly schemaVersion: number } | null;
+}
+
+/**
+ * The one person responsible for the work: the assignee, or the named receiver
+ * while nobody has been made responsible yet (user decision 23 ธ.ค. 2569).
+ *
+ * Until then the receiver kept every right of the holder after handing the work
+ * on, so one request had two people who could finish, park or return it.
+ */
+export function holderUserIdOf(
+  request: Pick<ActionableRequest, 'receiverUserId' | 'assigneeUserId'>,
+): string | null {
+  return request.assigneeUserId ?? request.receiverUserId;
 }
 
 /** One input an action needs, for a caller with no form to render. */
@@ -217,7 +234,7 @@ export const ACTIONS: readonly ActionSpec[] = [
   {
     action: 'assign',
     // Handing the work on does not move the request; it changes who carries
-    // it. Allowed wherever the request is still open.
+    // it. Narrowed per flow by `assignableFrom`.
     from: LIVE_STATUSES,
     to: [],
     // A v2 requester step is handed on by its holder; elsewhere this is `carrier`.
@@ -240,6 +257,25 @@ export const ACTIONS: readonly ActionSpec[] = [
     scopePermission: null,
     fields: [
       { name: 'assignee_user_id', required: true },
+      { name: 'note', required: false },
+    ],
+  },
+  {
+    action: 'change_receiver',
+    /*
+      The requester sends it to somebody else (user decision 23 ธ.ค. 2569): while
+      nobody has accepted it, or once it is back with them. Decided by the
+      status alone — whatever the reason it came back, and whether or not the
+      type fixes a receiver. Once accepted, moving it is the holder's or head's.
+    */
+    from: ['submitted', 'returned'],
+    to: [],
+    authority: 'requester',
+    scopePermission: null,
+    // One of the two: a team alone waits in its queue, as at the first submit.
+    fields: [
+      { name: 'receiver_user_id', required: false },
+      { name: 'receiver_org_unit_id', required: false },
       { name: 'note', required: false },
     ],
   },
@@ -395,7 +431,7 @@ export function hasAuthority(
 ): boolean {
   const isRequester = request.requesterId === actor.userId;
   const isReceiver = request.receiverUserId === actor.userId;
-  const isCarrier = isReceiver || request.assigneeUserId === actor.userId;
+  const isCarrier = holderUserIdOf(request) === actor.userId;
   const granted = scopeGrants(request, actor, scopePermission);
 
   switch (authority) {
@@ -484,9 +520,9 @@ export function waitsForTeamOf(
  * own roles already hold *and* one the grant names — a grant that handed out a
  * permission on its own would be a second, unaudited way to give someone a right.
  *
- * The grant is matched against the same four columns the read rules use, so
- * "may act on RND's work" means the requests RND raised or receives, and a
- * grant written to one person follows that person's work wherever it sits.
+ * The grant is matched against the units the read rules use, so "may act on
+ * RND's work" means the requests RND raised or receives; a grant written to one
+ * person follows the requests they raised and the work they hold now.
  */
 function scopeGrants(
   request: ActionableRequest,
@@ -507,12 +543,12 @@ function scopeGrants(
 
   if (byUnit) return true;
 
+  // A grant over a person reaches the work they hold, not work they handed on.
+  const holder = holderUserIdOf(request);
+
   return (
     reach.userIds.includes(request.requesterId) ||
-    (request.receiverUserId !== null &&
-      reach.userIds.includes(request.receiverUserId)) ||
-    (request.assigneeUserId !== null &&
-      reach.userIds.includes(request.assigneeUserId))
+    (holder !== null && reach.userIds.includes(holder))
   );
 }
 
@@ -606,6 +642,23 @@ const REPLACED_BY_FLOW_V2: ReadonlySet<RequestAction> = new Set([
   'return',
 ]);
 
+/**
+ * Where work can be handed on (user decision 23 ธ.ค. 2569): only while the
+ * receiving side has it. A draft, a returned request or finished work is with
+ * the requester, and one waiting for approval is with its approvers — the old
+ * holder pressing มอบหมาย there moved work nobody had.
+ *
+ * A v2 flow also has steps the requester holds, handed on by the requester.
+ * Its approval steps are handed on through delegation, not `assign`.
+ */
+export function assignableFrom(
+  schemaVersion: number | null | undefined,
+): readonly RequestStatus[] {
+  return schemaVersion === 2
+    ? LIVE_STATUSES.filter((status) => status !== 'pending_approval')
+    : ['submitted', 'in_progress', 'on_hold'];
+}
+
 /** `advance` exists only on a flow (v1: inside in_progress); a v2 flow retires the fixed verbs. */
 function offeredOnFlow(
   action: RequestAction,
@@ -617,9 +670,8 @@ function offeredOnFlow(
   if (action === 'advance') {
     return schema === 2 || (schema === 1 && request.status === 'in_progress');
   }
-  // An approval step is handed on through delegation, not `assign`.
-  if (action === 'assign' && schema === 2) {
-    return request.status !== 'pending_approval';
+  if (action === 'assign') {
+    return assignableFrom(schema).includes(request.status);
   }
   return !(schema === 2 && REPLACED_BY_FLOW_V2.has(action));
 }
@@ -678,6 +730,7 @@ export const ACTION_PERMISSIONS: Readonly<Record<RequestAction, Permission>> = {
   receive: 'request.complete',
   assign: 'request.complete',
   transfer: 'request.transfer',
+  change_receiver: 'request.create',
   comment: 'request.read',
   hold: 'request.hold',
   resume: 'request.hold',

@@ -32,6 +32,7 @@ import type {
   ReplaceHandoverItemsDto,
   SaveHandoverDto,
 } from './dto/sales.dto';
+import { DocumentNumbersService } from '../run-number/document-numbers.service';
 
 type HandoverStatus = 'draft' | 'submitted' | 'accepted' | 'returned';
 
@@ -50,6 +51,7 @@ interface DealForHandover {
 
 interface HandoverRow {
   id: string;
+  runNo: string | null;
   companyId: string;
   opportunityId: string;
   status: HandoverStatus;
@@ -117,6 +119,7 @@ export class HandoversService {
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
     private readonly technical: HandoverTechnicalService,
+    private readonly numbers: DocumentNumbersService,
   ) {}
 
   // --- the deal's side -----------------------------------------------------
@@ -156,9 +159,10 @@ export class HandoversService {
     const row = await this.findByDeal(opportunityId);
     this.assertEditable(row);
     const draft = await this.compose(deal, row, dto);
+    const runNo = await this.runNoFor(deal, row);
 
     await this.transactions.execute(async (prisma) => {
-      await this.write(deal, row, draft, actor, prisma, {});
+      await this.write(deal, row, draft, runNo, actor, prisma, {});
       await this.audit.record(
         {
           eventType: 'crm.handover.saved',
@@ -203,8 +207,9 @@ export class HandoversService {
 
     const round = (row?.round ?? 0) + 1;
     const now = new Date();
+    const runNo = await this.runNoFor(deal, row);
     const saved = await this.transactions.execute(async (prisma) => {
-      const written = await this.write(deal, row, draft, actor, prisma, {
+      const written = await this.write(deal, row, draft, runNo, actor, prisma, {
         status: 'submitted',
         round,
         submittedBy: actor.userId,
@@ -518,6 +523,11 @@ export class HandoversService {
     };
   }
 
+  /** Issued once, when the handover is first saved. */
+  private async runNoFor(deal: DealForHandover, row: HandoverRow | null) {
+    return row ? null : this.numbers.next('SALES_HANDOVER', deal.companyId);
+  }
+
   private async write(
     deal: DealForHandover,
     row: HandoverRow | null,
@@ -526,6 +536,7 @@ export class HandoversService {
       toOrgUnitId: string | null;
       note: string | null;
     },
+    runNo: string | null,
     actor: Principal,
     prisma: Prisma.TransactionClient,
     extra: Record<string, unknown>,
@@ -542,6 +553,7 @@ export class HandoversService {
         {
           data: {
             companyId: deal.companyId,
+            runNo,
             opportunityId: deal.id,
             createdBy: actor.userId,
             ...fields,

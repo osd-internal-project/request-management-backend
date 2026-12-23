@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { OPEN_OPPORTUNITY_STAGE_FILTER } from './opportunity-stages';
 import { Prisma } from '@prisma/client';
 import {
   AppError,
@@ -11,11 +12,7 @@ import type { Principal } from '@request-management/share';
 import { CompanyMemberRepository } from '../access/company-member.repository';
 import { OrgUnitRepository } from '../access/org-unit.repository';
 import { RequestsService } from '../requests/requests.service';
-import {
-  ListSalesTargetsQueryDto,
-  OPEN_OPPORTUNITY_STAGES,
-  SetSalesTargetDto,
-} from './dto/sales.dto';
+import { ListSalesTargetsQueryDto, SetSalesTargetDto } from './dto/sales.dto';
 import { CrmConfigRepository } from './segment.repositories';
 import {
   AmountGroup,
@@ -508,7 +505,7 @@ export class SalesTargetsService {
           : (this.opportunities.findMany({
               where: {
                 companyId,
-                stage: { in: [...OPEN_OPPORTUNITY_STAGES] },
+                stage: OPEN_OPPORTUNITY_STAGE_FILTER,
                 expectedCloseAt: inPeriod,
               },
               select: {

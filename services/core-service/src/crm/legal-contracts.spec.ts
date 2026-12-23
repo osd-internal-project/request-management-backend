@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import type { Principal } from '@request-management/share';
 import { extractContractText, normalizeText } from './contract-text';
 import { LegalContractsService } from './legal-contracts.service';
+import { documentNumbersStub } from '../run-number/document-numbers.stub';
+import { fileRegistryStub } from '../files/file-registry.stub';
 
 /** Printed from plain text by macOS cupsfilter: Thai and English lines. */
 const SAMPLE_PDF = readFileSync(
@@ -66,6 +68,8 @@ describe('CD-161 LegalContractsService', () => {
       } as never,
       {} as never,
       { changed: jest.fn(() => Promise.resolve(0)) } as never,
+      documentNumbersStub(),
+      fileRegistryStub(),
     );
     return { service, contracts };
   }

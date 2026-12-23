@@ -1,3 +1,4 @@
+import { DEFAULT_OPPORTUNITY_STAGES } from './opportunity-stages';
 import type { Principal } from '@request-management/share';
 import { CrmDashboardService } from './crm-dashboard.service';
 
@@ -115,6 +116,9 @@ function harness(
     opportunities as never,
     leadActivities as never,
     opportunityActivities as never,
+    {
+      list: jest.fn(() => Promise.resolve(DEFAULT_OPPORTUNITY_STAGES)),
+    } as never,
   );
   return { service, counts };
 }
@@ -163,13 +167,17 @@ describe('CD-73 CrmDashboardService', () => {
       weighted_amount: 120000,
       stale_count: 1,
       won_this_month: { count: 3, amount: 200000 },
+      // the company's open stages, in its order — empty ones included
       by_stage: [
+        { stage: 'new', count: 0, amount: 0, weighted_amount: 0 },
         {
           stage: 'qualifying',
           count: 1,
           amount: 100000,
           weighted_amount: 20000,
         },
+        { stage: 'assign_presales', count: 0, amount: 0, weighted_amount: 0 },
+        { stage: 'value_proposition', count: 0, amount: 0, weighted_amount: 0 },
         {
           stage: 'proposing',
           count: 2,

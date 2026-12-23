@@ -17,6 +17,8 @@ import {
 } from './document-rules';
 import { CreateDocumentDto } from './documents.dto';
 import { DocumentsService } from './documents.service';
+import { DocumentNumbersService } from '../run-number/document-numbers.service';
+import { FileRegistry } from '../files/file-registry.service';
 
 type Upload =
   | { originalname: string; mimetype: string; size: number; buffer: Buffer }
@@ -34,6 +36,8 @@ export class DocumentFilesService {
     private readonly transactions: PrismaTransactionService,
     private readonly audit: AuditWriter,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
+    private readonly numbers: DocumentNumbersService,
+    private readonly registry: FileRegistry,
   ) {}
 
   async upload(actor: Principal, dto: CreateDocumentDto, file: Upload) {
@@ -44,19 +48,31 @@ export class DocumentFilesService {
       ]);
     }
     const upload = this.check(file);
+    const runNo = await this.numbers.next(
+      'COMPANY_DOCUMENT',
+      actor.activeCompanyId,
+    );
     const id = randomUUID();
     const fileName = safeFileName(upload.originalname);
     const storageKey = `company-documents/${actor.activeCompanyId}/${id}/${randomUUID()}/${fileName}`;
-    await this.storage.put(storageKey, upload.buffer, {
-      contentType: upload.mimetype,
-      size: upload.size,
+    const stored = await this.registry.store(this.storage, {
+      companyId: actor.activeCompanyId,
+      group: 'COMPANY_DOCUMENT',
+      sourceId: id,
+      storageKey,
+      fileName,
+      mimeType: upload.mimetype,
+      content: upload.buffer,
+      uploadedBy: actor.userId,
     });
     try {
       await this.transactions.execute(async (prisma) => {
+        await this.registry.register(stored, { prisma });
         await prisma.companyDocument.create({
           data: {
             id,
             companyId: actor.activeCompanyId,
+            runNo,
             kind: dto.kind,
             title: dto.title.trim(),
             description: dto.description?.trim() || null,
@@ -80,6 +96,7 @@ export class DocumentFilesService {
               title: dto.title,
               issue_date: dto.issue_date ?? null,
               file_name: fileName,
+              file_no: stored.fileNo,
             },
           },
           { prisma },

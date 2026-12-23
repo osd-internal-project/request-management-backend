@@ -386,7 +386,9 @@ export class OpportunitiesController {
 
   @ApiOperation({
     summary: 'ค้นโอกาสการขาย',
-    description: 'stage: qualifying · proposing · negotiating · won · lost',
+    description:
+      'stage: รหัสจาก GET /opportunities/stages (ชุดตั้งต้น new · qualifying · ' +
+      'assign_presales · value_proposition · proposing · negotiating · won · lost)',
   })
   @Get()
   @Permissions('crm.deal.read')
@@ -395,6 +397,22 @@ export class OpportunitiesController {
     @Query() query: ListOpportunitiesQueryDto,
   ) {
     return this.opportunities.list(principal, query);
+  }
+
+  /**
+   * ขั้นของโอกาสการขายที่บริษัทตั้งไว้ (หน้าตั้งค่าสถานะโอกาสการขาย) ตามลำดับที่
+   * แสดง. ส่งรวมที่ปิดใช้งาน เพราะดีลเดิมยังต้องมีชื่อให้แสดง. ประกาศก่อน `:id`.
+   */
+  @ApiOperation({
+    summary: 'ขั้น (สถานะ) ของโอกาสการขาย',
+    description:
+      'code คือค่าที่ลง stage; won / lost เป็นขั้นปิด ที่เหลือเป็นขั้นเปิด. ' +
+      'ส่งรวมที่ปิดใช้งาน — หน้าจอกรอง active เอง',
+  })
+  @Get('stages')
+  @Permissions('crm.deal.read')
+  listStages(@CurrentPrincipal() principal: Principal) {
+    return this.opportunities.listStages(principal);
   }
 
   /** CD-74 ยอดต่อขั้นของกระดาน — declared before `:id`. */
@@ -549,7 +567,7 @@ export class OpportunitiesController {
     summary: 'เลขหมายที่จองให้โอกาสการขาย (Reserve-phone)',
   })
   @Get(':id/phone-numbers')
-  @Permissions('crm.deal.read')
+  @Permissions('crm.deal.read', 'crm.phonenumber.read')
   listPhoneNumbers(
     @Param('id') id: string,
     @CurrentPrincipal() principal: Principal,
@@ -560,7 +578,7 @@ export class OpportunitiesController {
   /** CD-78 ค้นเบอร์ว่างจาก Reserve-phone (ถามสด ไม่เก็บคลังเบอร์). */
   @ApiOperation({ summary: 'ค้นเบอร์ว่างจาก Reserve-phone' })
   @Get(':id/phone-numbers/available')
-  @Permissions('crm.deal.manage')
+  @Permissions('crm.deal.manage', 'crm.phonenumber.read')
   searchPhoneNumbers(
     @Param('id') id: string,
     @Query() query: SearchPhoneNumbersQueryDto,
@@ -575,7 +593,7 @@ export class OpportunitiesController {
    */
   @ApiOperation({ summary: 'จองเบอร์ให้โอกาสการขาย' })
   @Post(':id/phone-numbers')
-  @Permissions('crm.deal.manage')
+  @Permissions('crm.deal.manage', 'crm.phonenumber.read')
   reservePhoneNumbers(
     @Param('id') id: string,
     @Body() dto: ReservePhoneNumbersDto,
@@ -586,7 +604,7 @@ export class OpportunitiesController {
 
   @ApiOperation({ summary: 'ต่ออายุการจองเบอร์ (นับจากวันนี้)' })
   @Post(':id/phone-numbers/:reservationId/extend')
-  @Permissions('crm.deal.manage')
+  @Permissions('crm.deal.manage', 'crm.phonenumber.read')
   extendPhoneReservation(
     @Param('id') id: string,
     @Param('reservationId') reservationId: string,
@@ -598,7 +616,7 @@ export class OpportunitiesController {
 
   @ApiOperation({ summary: 'ปล่อยเบอร์ที่จองคืน Reserve-phone' })
   @Post(':id/phone-numbers/:reservationId/release')
-  @Permissions('crm.deal.manage')
+  @Permissions('crm.deal.manage', 'crm.phonenumber.read')
   releasePhoneReservation(
     @Param('id') id: string,
     @Param('reservationId') reservationId: string,

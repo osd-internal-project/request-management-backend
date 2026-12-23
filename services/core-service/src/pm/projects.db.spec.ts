@@ -123,6 +123,8 @@ import {
   ContractTermsService,
 } from '../crm/contract-terms.service';
 import { Readable } from 'node:stream';
+import { documentNumbersStub } from '../run-number/document-numbers.stub';
+import { fileRegistryStub } from '../files/file-registry.stub';
 
 /**
  * CD-175 — opening a project runs on a relation filter (`project: null`),
@@ -241,6 +243,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
             return Promise.resolve();
           },
         },
+        fileRegistryStub(),
       );
       schedule = new ContractInstallmentsService(
         new ContractInstallmentRepository(client),
@@ -258,6 +261,8 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
         transactions,
         {} as never,
         { changed: () => Promise.resolve(0) } as never,
+        documentNumbersStub(),
+        fileRegistryStub(),
       );
 
       const contract = await prisma.customerContract.create({
@@ -1004,6 +1009,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
         },
         { workMayStart: () => Promise.resolve(null) } as never,
         { handoffBlockers: () => Promise.resolve([]) } as never,
+        fileRegistryStub(),
       );
       const managerNow = as(engineer, ['notification.read']);
       const crew = as(outsider, ['notification.read']);
@@ -1346,6 +1352,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
         {} as never,
         changes,
         { handoffBlockers: () => Promise.resolve([]) } as never,
+        fileRegistryStub(),
       );
       const managerNow = as(engineer, ['notification.read']);
 
@@ -2015,6 +2022,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
           syncSow: () => Promise.resolve(),
           assertTask: () => Promise.resolve(),
         } as never,
+        fileRegistryStub(),
       );
       const managerNow = as(engineer, ['notification.read']);
       const crew = as(outsider, ['notification.read']);
@@ -2179,6 +2187,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
           syncSow: () => Promise.resolve(),
           assertTask: () => Promise.resolve(),
         } as never,
+        fileRegistryStub(),
       );
       const asBuilt = new AsBuiltService(
         projects,
@@ -2195,6 +2204,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
         storage,
         audit,
         transactions,
+        fileRegistryStub(),
       );
       const managerNow = as(engineer, ['notification.read']);
       const crew = as(outsider, ['notification.read']);
@@ -2380,6 +2390,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
         audit,
         transactions,
         evidence,
+        fileRegistryStub(),
       );
       const tests = new TestsService(
         projects,
@@ -2393,6 +2404,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
         audit,
         transactions,
         evidence,
+        fileRegistryStub(),
       );
       const managerNow = as(engineer, ['notification.read']);
       const crew = as(outsider, ['notification.read']);
@@ -2589,6 +2601,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
         storage,
         audit,
         transactions,
+        fileRegistryStub(),
       );
       const managerNow = as(engineer, ['notification.read']);
       const crew = as(outsider, ['notification.read']);
@@ -2739,6 +2752,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
         {} as never,
         { workMayStart: () => Promise.resolve(null) } as never,
         techPlan,
+        fileRegistryStub(),
       );
       const managerNow = as(engineer, ['notification.read']);
       const crew = as(outsider, ['notification.read']);
@@ -3483,6 +3497,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
         storage,
         audit,
         transactions,
+        fileRegistryStub(),
       );
       const managerNow = as(engineer, ['notification.read']);
       const crew = as(outsider, ['notification.read']);
@@ -4297,6 +4312,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
         audit,
         transactions,
         { get: () => 0 } as never,
+        fileRegistryStub(),
       );
       const managerNow = as(engineer, ['notification.read']);
       const crew = as(outsider, ['notification.read']);
@@ -4818,6 +4834,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
         storage,
         audit,
         transactions,
+        fileRegistryStub(),
       );
       const managerNow = as(engineer, ['notification.read']);
       const crew = as(outsider, ['notification.read']);
@@ -5051,6 +5068,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
         },
         audit,
         transactions,
+        fileRegistryStub(),
       );
       const managerNow = as(engineer, ['notification.read']);
       const crew = as(outsider, ['notification.read']);
@@ -5333,6 +5351,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
           syncSow: () => Promise.resolve(),
           assertTask: () => Promise.resolve(),
         } as never,
+        fileRegistryStub(),
       );
       const named: string[] = [];
       const ready = new ReadinessService(
@@ -5356,6 +5375,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
           {} as never,
           audit,
           transactions,
+          fileRegistryStub(),
         ),
         new UatService(
           projects,
@@ -5527,6 +5547,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
           syncSow: () => Promise.resolve(),
           assertTask: () => Promise.resolve(),
         } as never,
+        fileRegistryStub(),
       );
       const readiness = new ReadinessService(
         projects,
@@ -5549,6 +5570,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
           {} as never,
           audit,
           transactions,
+          fileRegistryStub(),
         ),
         new UatService(
           projects,
@@ -5629,6 +5651,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
         audit,
         transactions,
         assetsService,
+        fileRegistryStub(),
       );
       const managerNow = as(engineer, ['notification.read']);
       const crew = as(outsider, ['notification.read']);
@@ -6069,7 +6092,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
         ),
       );
       const contract = await prisma.customerContract.findUniqueOrThrow({
-        where: { id: project.contractId },
+        where: { id: project.contractId ?? undefined },
         select: { id: true, customerId: true },
       });
       const termsBefore = await prisma.contractTerms.findUnique({
@@ -6510,6 +6533,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
         },
         audit,
         transactions,
+        fileRegistryStub(),
       );
       const managerNow = as(engineer, ['notification.read']);
       const crew = as(outsider, ['notification.read']);

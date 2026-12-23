@@ -312,16 +312,6 @@ enum CustomerTouchType {
   social
 }
 
-/// CRM — ขั้นของโอกาสการขาย. `won`/`lost` เป็นสถานะปิด; ปิดแพ้ต้องมีเหตุผลมาตรฐาน
-/// (spec: "ปิดแพ้ต้องระบุเหตุผลจากรายการมาตรฐานเพื่อนำมาวิเคราะห์ได้").
-enum OpportunityStage {
-  qualifying
-  proposing
-  negotiating
-  won
-  lost
-}
-
 /// CRM — สถานะใบสั่งขาย (Sale Order). PO 10 ก.ย. 2569: ลูกค้าในทะเบียน "เกิด"
 /// ที่จุดเปิดใบสั่งขายเท่านั้น — ขั้นตอนก่อนหน้า (Lead, โอกาสการขาย) เป็นผู้มุ่งหวัง.
 enum SaleOrderStatus {
@@ -425,6 +415,7 @@ model Company {
   docNumberCounter        DocNumberCounter[]
   runNumberSettings       RunNumberSetting[]
   runNumberCounters       RunNumberCounter[]
+  storedFiles             StoredFile[]
   approvalMatrices        ApprovalMatrix[]
   requestFlowVersions     RequestFlowVersion[]
   approvalCases           ApprovalCase[]
@@ -1526,6 +1517,35 @@ model RunNumberCounter {
 
   @@unique([companyId, docType, scopeKey, periodKey])
   @@map("run_number_counters")
+}
+
+/// ทะเบียนเลขไฟล์ — ไฟล์จริงหนึ่งไฟล์มีหนึ่งแถว จับคู่กับตารางไฟล์เดิมด้วย `storageKey`.
+/// ไฟล์เดียวอาจถูกหลายแถวใช้ร่วม (แบบ/Solution เวอร์ชันใหม่) เลขจึงอยู่ที่นี่ ไม่ใช่ที่ตารางไฟล์.
+model StoredFile {
+  id         String @id @default(uuid())
+  companyId  String
+  fileNo     String
+  storageKey String @unique
+
+  fileName  String
+  mimeType  String?
+  sizeBytes Int?
+
+  /// รหัสกลุ่มใน `RUN_NUMBER_GROUPS` — ค่าเดียวกับ `scopeKey` ของเลขไฟล์
+  sourceType String
+  sourceId   String
+
+  uploadedBy String?
+  uploadedAt DateTime
+  /// ไฟล์ถูกลบแล้ว แถวยังอยู่ เลขจึงไม่ถูกใช้ซ้ำ
+  deletedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  company Company @relation(fields: [companyId], references: [id])
+
+  @@unique([companyId, fileNo])
+  @@index([companyId, sourceType, sourceId])
+  @@map("stored_files")
 }
 
 // ---------------------------------------------------------------------------
@@ -2743,6 +2763,10 @@ model CrmCompanyConfig {
   /// ตั้งค่า Product Group. `[]` = ชุดตั้งต้น (`DEFAULT_LEAD_PRODUCT_GROUPS`).
   leadProductGroups Json @default("[]")
 
+  /// ขั้นของโอกาสการขาย `[{code, label, color, active}]` ตามลำดับที่แสดง — แก้จาก
+  /// หน้าตั้งค่าสถานะโอกาสการขาย. `[]` = ชุดตั้งต้น (`DEFAULT_OPPORTUNITY_STAGES`).
+  opportunityStages Json @default("[]")
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   updatedBy String?
@@ -3159,7 +3183,9 @@ model Opportunity {
 
   title String
 
-  stage           OpportunityStage    @default(qualifying)
+  /// รหัสขั้นจากรายการของบริษัท (`crm_company_configs.opportunityStages`, หน้า
+  /// ตั้งค่าสถานะโอกาสการขาย). `won`/`lost` เป็นขั้นปิดที่โค้ดยึด — ที่เหลือคือขั้นเปิด.
+  stage           String              @default("qualifying")
   /// CD-86 — ลูกค้าใหม่ / ขายเพิ่ม / ขายข้าม / ต่ออายุ.
   dealType        OpportunityDealType @default(new_business)
   amount          Decimal?            @db.Decimal(14, 2)
@@ -3286,6 +3312,8 @@ model HandoverChecklistItem {
 model SalesHandover {
   id                String              @id @default(uuid())
   companyId         String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   opportunityId     String              @unique
   status            SalesHandoverStatus @default(draft)
   toOrgUnitId       String?
@@ -3314,6 +3342,7 @@ model SalesHandover {
   solutionVersion SolutionVersion? @relation(fields: [solutionVersionId], references: [id])
 
   @@index([companyId, toOrgUnitId, status])
+  @@unique([companyId, runNo])
   @@map("sales_handovers")
 }
 
@@ -3821,6 +3850,8 @@ model SalesTargetRevision {
 model Campaign {
   id        String    @id @default(uuid())
   companyId String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   /// รหัสที่เว็บฟอร์ม/ไฟล์นำเข้าอ้าง — ตั้งครั้งเดียว แก้ไม่ได้.
   code      String
   name      String
@@ -3870,6 +3901,7 @@ model Campaign {
   contents      ContentItem[]
 
   @@unique([companyId, code])
+  @@unique([companyId, runNo])
   @@map("campaigns")
 }
 
@@ -4037,6 +4069,8 @@ model SoftphoneExtension {
 model BrandAsset {
   id               String    @id @default(uuid())
   companyId        String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   /// logo | proposal_template | presentation | guideline | graphic | other
   category         String
   name             String
@@ -4055,6 +4089,7 @@ model BrandAsset {
   versions BrandAssetVersion[]
 
   @@index([companyId, category])
+  @@unique([companyId, runNo])
   @@map("brand_assets")
 }
 
@@ -4089,6 +4124,8 @@ model BrandAssetVersion {
 model ContentItem {
   id            String    @id @default(uuid())
   companyId     String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   campaignId    String?
   /// line_oa | facebook | tiktok | instagram | website | email
   channel       String
@@ -4126,6 +4163,7 @@ model ContentItem {
 
   @@index([companyId, plannedAt])
   @@index([companyId, status])
+  @@unique([companyId, runNo])
   @@map("content_items")
 }
 
@@ -4335,6 +4373,8 @@ enum CustomerContractStatus {
 model CustomerContract {
   id         String  @id @default(uuid())
   companyId  String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   /// CD-161 — NULL for a contract with someone not in the customer register
   /// (a partner, a vendor, a prospect's NDA): `counterpartyName` then names
   /// them. A DB CHECK requires one or the other.
@@ -4416,6 +4456,7 @@ model CustomerContract {
   @@index([customerId])
   @@index([masterContractId])
   @@index([status, endOn])
+  @@unique([companyId, runNo])
   @@map("customer_contracts")
 }
 
@@ -4990,6 +5031,8 @@ enum SolutionVersionStatus {
 model Solution {
   id               String @id @default(uuid())
   companyId        String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   opportunityId    String
   /// คำขอ "ขอ Solution และประเมินต้นทุน" (CD-130) ที่เป็นโจทย์ของ Solution นี้.
   requestId        String @unique
@@ -5018,6 +5061,7 @@ model Solution {
   torClauses     SolutionTorClause[]
 
   @@index([companyId, opportunityId])
+  @@unique([companyId, runNo])
   @@map("solutions")
 }
 
@@ -5596,6 +5640,8 @@ model SolutionPartnerQuote {
 model PresalesPartner {
   id             String @id @default(uuid())
   companyId      String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   /// รหัสผู้ขายใน SAP (BP CardCode).
   vendorCode     String
   /// ชื่อตอนบันทึกล่าสุด — ใช้แสดงเมื่ออ่าน SAP ไม่ได้เท่านั้น.
@@ -5618,6 +5664,7 @@ model PresalesPartner {
   files PresalesPartnerFile[]
 
   @@unique([companyId, vendorCode])
+  @@unique([companyId, runNo])
   @@map("presales_partners")
 }
 
@@ -5741,7 +5788,8 @@ model Project {
   companyId         String
   projectNo         String
   name              String
-  contractId        String        @unique
+  /// ว่างได้เฉพาะโครงการที่ย้ายมาจากระบบเดิม (14 ธ.ค. 2569) — โครงการที่เปิดในระบบนี้มีสัญญาเสมอ.
+  contractId        String?       @unique
   customerId        String?
   opportunityId     String?
   /// The approved Solution version the baseline came from, if there was one.
@@ -5761,7 +5809,7 @@ model Project {
   updatedAt         DateTime      @updatedAt
   updatedBy         String?
 
-  contract   CustomerContract   @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  contract   CustomerContract?  @relation(fields: [contractId], references: [id], onDelete: Restrict)
   members    ProjectMember[]
   /// CD-182 — หมุดหมายของโครงการ.
   milestones ProjectMilestone[]
@@ -7415,6 +7463,8 @@ model ProjectTechChange {
 model HrTimesheet {
   id           String    @id @default(uuid())
   companyId    String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   userId       String
   /// วันจันทร์ของสัปดาห์
   weekStart    DateTime  @db.Date
@@ -7431,6 +7481,7 @@ model HrTimesheet {
 
   @@unique([companyId, userId, weekStart])
   @@index([companyId, status])
+  @@unique([companyId, runNo])
   @@map("hr_timesheets")
 }
 
@@ -7516,6 +7567,8 @@ model HrLeaveEntitlement {
 model HrLeave {
   id           String    @id @default(uuid())
   companyId    String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   userId       String
   leaveTypeId  String
   startDate    DateTime  @db.Date
@@ -7537,6 +7590,7 @@ model HrLeave {
 
   @@index([companyId, userId, startDate])
   @@index([companyId, status])
+  @@unique([companyId, runNo])
   @@map("hr_leaves")
 }
 
@@ -7918,6 +7972,8 @@ model AcceptanceCertificate {
 model InstallmentInvoice {
   id                 String    @id @default(uuid())
   companyId          String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   projectId          String
   contractId         String
   seq                Int
@@ -7957,6 +8013,7 @@ model InstallmentInvoice {
   @@unique([companyId, reference])
   @@index([projectId])
   @@index([erpStatus, erpCheckedAt])
+  @@unique([companyId, runNo])
   @@map("installment_invoices")
 }
 
@@ -7979,6 +8036,8 @@ model RetentionReminder {
 model ServiceHandover {
   id             String    @id @default(uuid())
   companyId      String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   projectId      String
   acceptanceId   String    @unique
   milestoneId    String?
@@ -8000,6 +8059,7 @@ model ServiceHandover {
 
   @@index([companyId, status])
   @@index([projectId])
+  @@unique([companyId, runNo])
   @@map("service_handovers")
 }
 
@@ -8498,6 +8558,8 @@ model ServiceOnCallDispatch {
 model ServiceBilling {
   id               String    @id @default(uuid())
   companyId        String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   workOrderId      String    @unique
   requestId        String
   customerId       String
@@ -8534,6 +8596,7 @@ model ServiceBilling {
   @@unique([companyId, reference])
   @@index([companyId, status])
   @@index([erpStatus, erpCheckedAt])
+  @@unique([companyId, runNo])
   @@map("service_billings")
 }
 
@@ -8690,6 +8753,8 @@ model ServiceMaOffer {
 model ServiceClaim {
   id                String    @id @default(uuid())
   companyId         String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   workOrderId       String?
   requestId         String?
   assetId           String?
@@ -8715,6 +8780,7 @@ model ServiceClaim {
 
   @@index([companyId, status])
   @@index([workOrderId])
+  @@unique([companyId, runNo])
   @@map("service_claims")
 }
 
@@ -9234,6 +9300,8 @@ model SmartProspect {
 model CareConversation {
   id             String    @id @default(uuid())
   companyId      String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   channel        String
   senderRef      String
   senderName     String?
@@ -9283,6 +9351,7 @@ model CareConversation {
   @@index([customerId])
   @@index([status, timelineAt])
   @@index([agentUserId])
+  @@unique([companyId, runNo])
   @@map("care_conversations")
 }
 
@@ -9675,6 +9744,8 @@ model OutboundConnection {
 model CompanyDocument {
   id          String    @id @default(uuid())
   companyId   String
+  /// เลขรันของระบบ — docs/architecture/run-number.md
+  runNo String?
   kind        String
   title       String
   description String?
@@ -9691,6 +9762,7 @@ model CompanyDocument {
   archivedBy  String?
 
   @@index([companyId, kind, archivedAt])
+  @@unique([companyId, runNo])
   @@map("company_documents")
 }
 
@@ -9874,6 +9946,83 @@ model UserLineAccount {
   @@unique([userId, companyId])
   @@unique([companyId, lineUserId])
   @@map("user_line_accounts")
+}
+
+/// หน้า migrate ข้อมูลเดิม (14 ธ.ค. 2569) — งาน import หนึ่งงานต่อหนึ่งไฟล์.
+/// เบราว์เซอร์ส่งแถวเข้า `MigrationJobRow` เป็นชุด, ตัวประมวลผลเบื้องหลังตรวจ (dry_run)
+/// แล้วเขียนจริง (commit) จากแถวชุดเดิม. docs/features/data-migration.md
+model MigrationJob {
+  id        String @id @default(uuid())
+  companyId String
+  /// customers | customer_contacts | customer_locations | contracts | opportunities | quotations
+  /// | quotation_lines | sale_orders | sale_order_lines | projects | assets | leads | activities
+  kind      String
+  fileName  String
+  /// uploading | queued | running | checked | committed | failed | cancelled
+  status    String @default("uploading")
+  /// dry_run | commit — รอบที่กำลังรอ กำลังทำ หรือเพิ่งทำเสร็จ
+  mode      String @default("dry_run")
+  /// ผู้รับแทนเมื่อจับคู่เจ้าของ/PM ในไฟล์ไม่ได้
+  fallbackOwnerUserId String?
+
+  totalRows     Int @default(0)
+  processedRows Int @default(0)
+  createCount   Int @default(0)
+  skipCount     Int @default(0)
+  errorCount    Int @default(0)
+  warningCount  Int @default(0)
+  error         String?
+
+  createdAt   DateTime  @default(now())
+  createdBy   String
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  committedAt DateTime?
+  committedBy String?
+  updatedAt   DateTime  @updatedAt
+
+  rows MigrationJobRow[]
+
+  @@index([companyId, createdAt])
+  @@index([status])
+  @@map("migration_jobs")
+}
+
+/// แถวที่พักไว้ของงาน + ผลรายแถว. commit เขียนทับผลของ dry run.
+model MigrationJobRow {
+  id    String @id @default(uuid())
+  jobId String
+  rowNo Int
+  data  Json
+  /// create | skip_duplicate | error ; null = ยังไม่ประมวลผลในรอบนี้
+  action   String?
+  reasons  String[] @default([])
+  warnings String[] @default([])
+  recordId String?
+
+  job MigrationJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, rowNo])
+  @@index([jobId, action])
+  @@map("migration_job_rows")
+}
+
+/// รหัสระบบเดิม → เรคคอร์ดในระบบนี้. กันซ้ำเมื่อรันไฟล์เดิมอีกรอบ และให้ไฟล์ถัดไปอ้างถึง.
+model MigrationRef {
+  id        String @id @default(uuid())
+  companyId String
+  /// customer | customer_contact | customer_location | contract | opportunity | quotation
+  /// | sale_order | project | asset | lead | activity
+  entity    String
+  legacyRef String
+  recordId  String
+  jobId     String
+  createdAt DateTime @default(now())
+
+  @@unique([companyId, entity, legacyRef])
+  @@index([jobId])
+  @@index([entity, recordId])
+  @@map("migration_refs")
 }
 
 /// A person's profile picture. One per person, shared by every company they

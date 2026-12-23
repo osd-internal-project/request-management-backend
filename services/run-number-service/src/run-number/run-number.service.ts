@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client';
 import {
   AppError,
   PrismaTransactionService,
-  RUN_NUMBER_FALLBACK,
+  fallbackFormatOf,
   formatRunNumber,
   periodKeyOf,
   unresolvedTokens,
@@ -94,6 +94,7 @@ export class RunNumberService {
   /**
    * รูปแบบที่ใช้กับ context นี้: ของ scope นั้นก่อน แล้วค่อยของทั้งชนิด แล้วค่อย
    * ค่าสำรองในโค้ด. แถวที่ปิดการใช้งานไว้ถูกข้าม เหมือนไม่มีแถวนั้น.
+   * `FILE` ไม่มีค่าสำรอง — ยังไม่ตั้งคือ `RUN_NUMBER_NOT_CONFIGURED`.
    */
   private async resolve(
     docType: RunNumberDocType,
@@ -112,7 +113,16 @@ export class RunNumberService {
     const exact = rows.find((row) => row.scopeKey === scopeKey);
     const fallback = rows.find((row) => row.scopeKey === '*');
 
-    return exact ?? fallback ?? RUN_NUMBER_FALLBACK[docType];
+    const format = exact ?? fallback ?? fallbackFormatOf(docType);
+    if (!format) {
+      throw new AppError(
+        'RUN_NUMBER_NOT_CONFIGURED',
+        'ยังไม่ได้ตั้งรูปแบบเลขของไฟล์กลุ่มนี้',
+        [{ field: 'scope_key', reason: scopeKey }],
+      );
+    }
+
+    return format;
   }
 
   /**

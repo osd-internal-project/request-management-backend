@@ -13,6 +13,8 @@ import type {
   RequestStatus,
   RequestType,
 } from '@prisma/client';
+import { withFileNumbers } from '../files/stored-files';
+import { withMovedPeople, type MovedPeople } from './request-moves';
 
 /** Statuses that still sit in somebody's queue — what auto-receive balances on. */
 const OPEN_FOR_LOAD: readonly RequestStatus[] = [
@@ -259,9 +261,15 @@ export const REQUEST_DETAIL_INCLUDE = {
   },
 } satisfies Prisma.RequestInclude;
 
-export type RequestDetail = Prisma.RequestGetPayload<{
+type RequestDetailRow = Prisma.RequestGetPayload<{
   include: typeof REQUEST_DETAIL_INCLUDE;
 }>;
+
+export type RequestDetail = Omit<RequestDetailRow, 'attachments' | 'events'> & {
+  attachments: (RequestAttachment & { fileNo: string | null })[];
+  /** `moved` names who a hand-over event took the work from and gave it to. */
+  events: (RequestDetailRow['events'][number] & MovedPeople)[];
+};
 
 @Injectable()
 export class RequestRepository extends BaseRepository<
@@ -324,13 +332,27 @@ export class RequestRepository extends BaseRepository<
     return row?.id ?? null;
   }
 
-  findDetail(id: string, option?: TxOption): Promise<RequestDetail | null> {
+  async findDetail(
+    id: string,
+    option?: TxOption,
+  ): Promise<RequestDetail | null> {
     const client = option?.prisma ?? this.prisma;
 
-    return client.request.findUnique({
+    const found = await client.request.findUnique({
       where: { id },
       include: REQUEST_DETAIL_INCLUDE,
     });
+    return (
+      found && {
+        ...found,
+        attachments: await withFileNumbers(
+          client,
+          found.companyId,
+          found.attachments,
+        ),
+        events: await withMovedPeople(client, found.events),
+      }
+    );
   }
 
   /**
@@ -356,6 +378,44 @@ export class RequestRepository extends BaseRepository<
       },
       select: { id: true },
     });
+  }
+
+  /**
+   * Whether this person's roles here let them do the work: accept, finish, hand
+   * on. The same answer their own session gets — an active role's permissions,
+   * with a live per-person override on top.
+   */
+  async maySeeWorkThrough(
+    userId: string,
+    companyId: string,
+    at = new Date(),
+  ): Promise<boolean> {
+    const permissionCode = 'request.complete';
+    const [byRole, overrides] = await Promise.all([
+      this.prisma.userRole.findFirst({
+        where: {
+          userId,
+          companyId,
+          role: {
+            active: true,
+            permissions: { some: { permissionCode } },
+          },
+        },
+        select: { userId: true },
+      }),
+      this.prisma.userPermissionOverride.findMany({
+        where: {
+          userId,
+          companyId,
+          permissionCode,
+          revokedAt: null,
+          OR: [{ expiresAt: null }, { expiresAt: { gt: at } }],
+        },
+        select: { effect: true },
+      }),
+    ]);
+    if (overrides.some((row) => row.effect === 'REVOKE')) return false;
+    return Boolean(byRole) || overrides.some((row) => row.effect === 'GRANT');
   }
 
   /**

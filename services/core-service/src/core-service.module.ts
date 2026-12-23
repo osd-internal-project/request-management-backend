@@ -40,6 +40,7 @@ import { MailHttpModule } from './mail/mail-http.module';
 import { LineHttpModule } from './line/line-http.module';
 import { ProfileHttpModule } from './profile/profile-http.module';
 import { LeadFilesHttpModule } from './crm/lead-files-http.module';
+import { MigrationHttpModule } from './migration/migration-http.module';
 import { AssignmentHttpModule } from './assignment/assignment-http.module';
 import { CareHttpModule } from './care/care-http.module';
 import { DeliveryHttpModule } from './delivery/delivery-http.module';
@@ -75,6 +76,7 @@ import configs from './configs';
     LineHttpModule,
     ProfileHttpModule,
     LeadFilesHttpModule,
+    MigrationHttpModule,
     // ตารางทีม — ใครได้งานของแต่ละบทบาท (เส้นทาง Lead ถึงบริการ Phase 0)
     AssignmentHttpModule,
     ConfigModule.forRoot({

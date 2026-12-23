@@ -110,7 +110,10 @@ function harness(
   const service = new DisbursementsService(
     disbursements as never,
     movements as never,
-    { findMany: jest.fn(() => Promise.resolve(evidence)) } as never,
+    {
+      findMany: jest.fn(() => Promise.resolve(evidence)),
+      listNumbered: jest.fn(() => Promise.resolve(evidence)),
+    } as never,
     requestRows as never,
     requests as never,
     sync as never,
@@ -191,6 +194,16 @@ describe('disbursement — verify moves the ticket to the executive', () => {
 
   it('only whoever holds the ticket may verify it', async () => {
     const { service } = harness(row(), { assigneeUserId: 'someone-else' });
+    await expect(
+      service.verify(accountant, 'ADV-OSD-2026-00007', CHECKS, 't'),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('not the receiver who handed it on (23 ธ.ค. 2569)', async () => {
+    const { service } = harness(row(), {
+      receiverUserId: 'acc-1',
+      assigneeUserId: 'someone-else',
+    });
     await expect(
       service.verify(accountant, 'ADV-OSD-2026-00007', CHECKS, 't'),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });

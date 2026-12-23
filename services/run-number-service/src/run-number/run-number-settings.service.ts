@@ -4,8 +4,11 @@ import {
   AuditWriter,
   Principal,
   PrismaTransactionService,
+  FILE_DOC_TYPE,
   auditActor,
+  fileEntryOf,
   isRunNumberDocType,
+  sameNumbers,
   tokensFor,
   validatePattern,
   type RunNumberDocType,
@@ -70,6 +73,10 @@ export class RunNumberSettingsService {
     };
 
     this.assertPattern(dto.doc_type, next);
+    if (dto.doc_type === FILE_DOC_TYPE) {
+      this.assertFileGroup(scopeKey);
+      await this.assertFilePatternFree(scopeKey, next.pattern, actor);
+    }
 
     const existing = await this.settings.findFirst({
       where: {
@@ -135,6 +142,9 @@ export class RunNumberSettingsService {
     };
 
     this.assertPattern(found.docType, next);
+    if (found.docType === FILE_DOC_TYPE) {
+      await this.assertFilePatternFree(found.scopeKey, next.pattern, actor);
+    }
 
     const active = dto.active ?? found.active;
     if (!active && found.active) await this.assertNotLastActive(found, actor);
@@ -228,6 +238,40 @@ export class RunNumberSettingsService {
         reasons.map((reason) => ({ field: 'pattern', reason })),
       );
     }
+  }
+
+  /** ไฟล์ตั้งได้เฉพาะกลุ่มที่มีที่แนบไฟล์จริง — รหัสอื่นบันทึกได้แต่ไม่มีใครใช้. */
+  private assertFileGroup(scopeKey: string): void {
+    if (fileEntryOf(scopeKey)) return;
+
+    throw new AppError('VALIDATION_FAILED', 'กลุ่มนี้ไม่มีไฟล์ให้ออกเลข', [
+      { field: 'scope_key', reason: scopeKey },
+    ]);
+  }
+
+  /**
+   * แต่ละกลุ่มนับลำดับของตัวเอง สองกลุ่มที่ใช้รูปแบบเดียวกันจึงได้เลขชนกัน.
+   */
+  private async assertFilePatternFree(
+    scopeKey: string,
+    pattern: string,
+    actor: Principal,
+  ): Promise<void> {
+    const rows = (await this.settings.findMany({
+      where: { companyId: actor.activeCompanyId, docType: FILE_DOC_TYPE },
+    })) as RunNumberSettingRow[];
+    const clash = rows.find(
+      (row) =>
+        row.docType === FILE_DOC_TYPE &&
+        row.scopeKey !== scopeKey &&
+        sameNumbers(row.pattern, pattern),
+    );
+    if (!clash) return;
+
+    const label = fileEntryOf(clash.scopeKey)?.label ?? clash.scopeKey;
+    throw new AppError('VALIDATION_FAILED', `รูปแบบนี้ซ้ำกับ${label}`, [
+      { field: 'pattern', reason: `รูปแบบนี้ซ้ำกับ${label}` },
+    ]);
   }
 
   /**

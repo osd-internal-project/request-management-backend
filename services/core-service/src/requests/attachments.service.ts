@@ -10,6 +10,7 @@ import type { ObjectStorage, Principal } from '@request-management/share';
 import type { RequestAttachment } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
+import { FileRegistry } from '../files/file-registry.service';
 import { AttachmentRepository } from './attachment.repository';
 import { RequestsService } from './requests.service';
 import { REQUESTER_LIVE_EDIT, type EditSide } from './request-edits';
@@ -25,6 +26,11 @@ export interface UploadedFile {
   readonly size: number;
   readonly buffer: Buffer;
 }
+
+/** เอกสารที่เพิ่งแนบ พร้อมเลขไฟล์ — `null` เมื่อยังไม่ตั้งรูปแบบเลข. */
+export type NumberedAttachment = RequestAttachment & {
+  readonly fileNo: string | null;
+};
 
 export interface AttachmentDownload {
   readonly attachment: RequestAttachment;
@@ -42,6 +48,7 @@ export class AttachmentsService {
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
+    private readonly registry: FileRegistry,
   ) {}
 
   /** REQ-03 — the requester's document, filed under one of the type's codes. */
@@ -50,7 +57,7 @@ export class AttachmentsService {
     file: UploadedFile | undefined,
     docCode: string | undefined,
     actor: Principal,
-  ): Promise<RequestAttachment> {
+  ): Promise<NumberedAttachment> {
     const bytes = requireFile(file);
     const found = await this.requests.requireEditableOwn(
       id,
@@ -74,7 +81,7 @@ export class AttachmentsService {
     id: string,
     file: UploadedFile | undefined,
     actor: Principal,
-  ): Promise<RequestAttachment> {
+  ): Promise<NumberedAttachment> {
     const bytes = requireFile(file);
     const found = await this.requests.requireWorkEditable(
       id,
@@ -98,16 +105,22 @@ export class AttachmentsService {
     docCode: string | null,
     actor: Principal,
     rule: { side: EditSide; announce: boolean },
-  ): Promise<RequestAttachment> {
+  ): Promise<NumberedAttachment> {
     const attachmentId = randomUUID();
     const fileName = safeFileName(file.originalname);
     const mimeType = file.mimetype || 'application/octet-stream';
     const storageKey = `requests/${found.id}/${attachmentId}/${fileName}`;
-
-    await this.storage.put(storageKey, file.buffer, {
-      contentType: mimeType,
-      size: file.size,
+    const stored = await this.registry.store(this.storage, {
+      companyId: found.companyId,
+      group: 'REQUEST',
+      sourceId: found.id,
+      storageKey,
+      fileName,
+      mimeType,
+      content: file.buffer,
+      uploadedBy: actor.userId,
     });
+    const { fileNo } = stored;
 
     let attachment: RequestAttachment;
     try {
@@ -127,6 +140,7 @@ export class AttachmentsService {
           },
           { prisma },
         );
+        await this.registry.register(stored, { prisma });
 
         await this.audit.record(
           {
@@ -139,6 +153,7 @@ export class AttachmentsService {
               requestId: found.id,
               docCode,
               fileName,
+              fileNo,
               sizeBytes: file.size,
             },
           },
@@ -164,7 +179,7 @@ export class AttachmentsService {
         `แนบไฟล์ ${fileName}`,
       );
     }
-    return attachment;
+    return { ...attachment, fileNo };
   }
 
   /** Readable by anyone who may open the request; 404 otherwise (SCOPE-03). */

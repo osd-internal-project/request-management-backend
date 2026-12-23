@@ -35,6 +35,7 @@ function serviceWith(status: string, updateError?: unknown) {
   const record = jest.fn(() => Promise.resolve());
   const requestEdited = jest.fn(() => Promise.resolve());
   const tx = {
+    storedFile: { findMany: jest.fn(() => Promise.resolve([])) },
     $queryRaw: jest.fn(() => Promise.resolve([])),
     requestEvent: {
       findFirst: jest.fn(() => Promise.resolve(null)),
@@ -65,8 +66,18 @@ function serviceWith(status: string, updateError?: unknown) {
     findOfRequest: (_requestId: string, fileId: string) =>
       Promise.resolve(
         {
-          'file-mine': { id: 'file-mine', fileName: 'ใบเสนอราคา.pdf', docCode: null, uploadedById: REQUESTER },
-          'file-team': { id: 'file-team', fileName: 'ผลงาน.pdf', docCode: null, uploadedById: WORKER },
+          'file-mine': {
+            id: 'file-mine',
+            fileName: 'ใบเสนอราคา.pdf',
+            docCode: null,
+            uploadedById: REQUESTER,
+          },
+          'file-team': {
+            id: 'file-team',
+            fileName: 'ผลงาน.pdf',
+            docCode: null,
+            uploadedById: WORKER,
+          },
         }[fileId] ?? null,
       ),
     update: removeFile,
@@ -123,7 +134,9 @@ describe('the requester edits a request already sent (14 ธ.ค. 2569)', () => 
       const edited = {
         side: 'requester',
         status,
-        fields: [{ field: 'note', title: 'หมายเหตุ', before: 'เดิม', after: 'ใหม่' }],
+        fields: [
+          { field: 'note', title: 'หมายเหตุ', before: 'เดิม', after: 'ใหม่' },
+        ],
       };
       expect(createEvent).toHaveBeenCalledWith({
         data: expect.objectContaining({ type: 'request.edited', data: edited }),
@@ -144,37 +157,51 @@ describe('the requester edits a request already sent (14 ธ.ค. 2569)', () => 
   it.each([
     ['budget', 200, 'approval_condition'],
     ['payee', 'ร้าน ข', 'bound'],
-  ])('refuses a change to %s, which stays as submitted', async (field, value, reason) => {
-    const { service, update } = serviceWith('in_progress');
+  ])(
+    'refuses a change to %s, which stays as submitted',
+    async (field, value, reason) => {
+      const { service, update } = serviceWith('in_progress');
 
-    await expect(
-      service.update(
-        'req-1',
-        { form_data: { note: 'เดิม', budget: 100, payee: 'ร้าน ก', [field]: value } },
-        principal(REQUESTER),
-      ),
-    ).rejects.toMatchObject({
-      code: 'VALIDATION_FAILED',
-      details: [{ field, reason }],
-    });
-    expect(update).not.toHaveBeenCalled();
-  });
+      await expect(
+        service.update(
+          'req-1',
+          {
+            form_data: {
+              note: 'เดิม',
+              budget: 100,
+              payee: 'ร้าน ก',
+              [field]: value,
+            },
+          },
+          principal(REQUESTER),
+        ),
+      ).rejects.toMatchObject({
+        code: 'VALIDATION_FAILED',
+        details: [{ field, reason }],
+      });
+      expect(update).not.toHaveBeenCalled();
+    },
+  );
 
   it.each(['draft', 'returned', 'in_progress'])(
     'keeps an answer the caller did not send on a %s request, such as a field masked from them',
     async (status) => {
-    const { service, update } = serviceWith(status);
+      const { service, update } = serviceWith(status);
 
-    await service.update('req-1', { form_data: { note: 'ใหม่' } }, principal(REQUESTER));
+      await service.update(
+        'req-1',
+        { form_data: { note: 'ใหม่' } },
+        principal(REQUESTER),
+      );
 
-    expect(update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          formData: { note: 'ใหม่', budget: 100, payee: 'ร้าน ก' },
+      expect(update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            formData: { note: 'ใหม่', budget: 100, payee: 'ร้าน ก' },
+          }),
         }),
-      }),
-      expect.anything(),
-    );
+        expect.anything(),
+      );
     },
   );
 
@@ -182,7 +209,11 @@ describe('the requester edits a request already sent (14 ธ.ค. 2569)', () => 
     const { service, update } = serviceWith('submitted');
 
     await expect(
-      service.update('req-1', { receiver_user_id: WORKER }, principal(REQUESTER)),
+      service.update(
+        'req-1',
+        { receiver_user_id: WORKER },
+        principal(REQUESTER),
+      ),
     ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
     expect(update).not.toHaveBeenCalled();
   });
@@ -193,7 +224,11 @@ describe('the requester edits a request already sent (14 ธ.ค. 2569)', () => 
       const { service } = serviceWith(status);
 
       await expect(
-        service.update('req-1', { form_data: { note: 'ใหม่' } }, principal(REQUESTER)),
+        service.update(
+          'req-1',
+          { form_data: { note: 'ใหม่' } },
+          principal(REQUESTER),
+        ),
       ).rejects.toMatchObject({ code: 'REQ_STATE_INVALID' });
     },
   );
@@ -202,7 +237,11 @@ describe('the requester edits a request already sent (14 ธ.ค. 2569)', () => 
     const { service } = serviceWith('in_progress');
 
     await expect(
-      service.update('req-1', { form_data: { note: 'ใหม่' } }, principal(WORKER)),
+      service.update(
+        'req-1',
+        { form_data: { note: 'ใหม่' } },
+        principal(WORKER),
+      ),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
@@ -242,7 +281,11 @@ describe('the requester edits a request already sent (14 ธ.ค. 2569)', () => 
   it('writes no timeline entry for a draft autosave', async () => {
     const { service, update, createEvent } = serviceWith('draft');
 
-    await service.update('req-1', { form_data: { note: 'ใหม่' } }, principal(REQUESTER));
+    await service.update(
+      'req-1',
+      { form_data: { note: 'ใหม่' } },
+      principal(REQUESTER),
+    );
 
     expect(update).toHaveBeenCalledTimes(1);
     expect(createEvent).not.toHaveBeenCalled();
@@ -251,13 +294,14 @@ describe('the requester edits a request already sent (14 ธ.ค. 2569)', () => 
 
 describe('acknowledging edits', () => {
   it.each([
-    [RECEIVER, 'receiver'],
     [WORKER, 'receiver'],
     [REQUESTER, 'requester'],
   ])('records %s as the %s side', async (userId, side) => {
     const { service, createEvent } = serviceWith('in_progress');
 
-    await expect(service.acknowledgeEdits('req-1', principal(userId))).resolves.toEqual({
+    await expect(
+      service.acknowledgeEdits('req-1', principal(userId)),
+    ).resolves.toEqual({
       acknowledged: true,
       side,
     });
@@ -269,11 +313,12 @@ describe('acknowledging edits', () => {
     });
   });
 
-  it('refuses someone who is neither side', async () => {
+  // The receiver handed the work on: seeing the edits is the holder's to say.
+  it.each([RECEIVER, 'user-outsider'])('refuses %s', async (userId) => {
     const { service, createEvent } = serviceWith('in_progress');
 
     await expect(
-      service.acknowledgeEdits('req-1', principal('user-outsider')),
+      service.acknowledgeEdits('req-1', principal(userId)),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
     expect(createEvent).not.toHaveBeenCalled();
   });
@@ -305,7 +350,7 @@ describe('the requester removes a file after submit', () => {
     );
   });
 
-  it("refuses removing a file the team attached", async () => {
+  it('refuses removing a file the team attached', async () => {
     const { service, removeFile } = serviceWith('in_progress');
 
     await expect(
