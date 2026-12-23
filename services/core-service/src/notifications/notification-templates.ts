@@ -111,7 +111,7 @@ export const NOTIFICATION_TEMPLATES: readonly TemplateDefinition[] = [
     variables: {
       subject: { label: 'คำขอ', sample: 'REQ-OSD-2609-0012 · ขอซื้ออุปกรณ์' },
       actor_name: { label: 'ผู้ส่งต่อ', sample: 'สมชาย ใจดี' },
-      action: { label: 'สิ่งที่ทำ', sample: 'มอบหมายงาน' },
+      action: { label: 'สิ่งที่ทำ', sample: 'โอนงาน' },
       status: { label: 'สถานะตอนนี้', sample: 'กำลังดำเนินการ' },
       reason: { label: 'เหตุผล (ถ้ามี)', sample: ' (เหตุผล: ข้อมูลไม่ครบ)' },
     },
@@ -131,7 +131,7 @@ export const NOTIFICATION_TEMPLATES: readonly TemplateDefinition[] = [
     eventType: 'request.team_queued_lead',
     label: 'คำขอเข้าคิวทีม รอคนในทีมกดรับ (ถึงหัวหน้าทีม)',
     title: 'คำขอ {{subject}} รอทีม {{team}} รับ',
-    body: '{{requester_name}} ส่งคำขอถึงทีม {{team}} — ยังไม่มีผู้รับ หัวหน้าโอนงานให้คนในทีมได้ที่หน้าคำขอ',
+    body: '{{requester_name}} ส่งคำขอถึงทีม {{team}} — ยังไม่มีผู้รับ หัวหน้ามอบหมายงานให้คนในทีมได้ที่หน้าคำขอ',
     variables: {
       subject: { label: 'คำขอ', sample: 'REQ-OSD-2609-0012 · ขอซื้ออุปกรณ์' },
       team: { label: 'ทีมผู้รับ', sample: 'ฝ่ายไอที' },

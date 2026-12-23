@@ -2001,7 +2001,7 @@ export class RequestsService {
     const before = await this.require(id, actor);
 
     // Handing work on is the prerogative of whoever is holding it.
-    this.assertMayAct(before, actor, 'assign', 'มอบหมายงาน');
+    this.assertMayAct(before, actor, 'assign', 'โอนงาน');
 
     const schema = before.flowVersion?.schemaVersion;
     // `handOnV2` answers an approval step itself, naming delegation instead.
@@ -2011,7 +2011,7 @@ export class RequestsService {
     ) {
       throw new AppError(
         'REQ_STATE_INVALID',
-        'มอบหมายได้เฉพาะงานที่รอรับ กำลังดำเนินการ หรือพักไว้',
+        'โอนงานได้เฉพาะงานที่รอรับ กำลังดำเนินการ หรือพักไว้',
         [{ field: 'status', reason: before.status }],
       );
     }
@@ -2114,7 +2114,7 @@ export class RequestsService {
     if (request.requesterId === userId) {
       refuse(
         field === 'assignee_user_id'
-          ? 'มอบหมายให้ผู้ขอไม่ได้ — ถ้าต้องการให้แก้ไข ใช้ "ตีกลับ"'
+          ? 'โอนงานให้ผู้ขอไม่ได้ — ถ้าต้องการให้แก้ไข ใช้ "ตีกลับ"'
           : 'ส่งคำขอให้ตัวเองไม่ได้ — เลือกคนอื่น',
         'requester',
       );
@@ -2242,12 +2242,12 @@ export class RequestsService {
   ) {
     const before = await this.require(id, actor);
 
-    this.assertMayAct(before, actor, 'transfer', 'โอนงาน');
+    this.assertMayAct(before, actor, 'transfer', 'มอบหมายงาน');
 
     if (!specFor('transfer').from.includes(before.status)) {
       throw new AppError(
         'REQ_STATE_INVALID',
-        'โอนงานได้เฉพาะคำขอที่รอรับหรือกำลังดำเนินการ',
+        'มอบหมายงานได้เฉพาะคำขอที่รอรับหรือกำลังดำเนินการ',
         [{ field: 'status', reason: before.status }],
       );
     }
@@ -2256,9 +2256,11 @@ export class RequestsService {
     const team = before.receiverOrgUnitId as string;
     const target = dto.assignee_user_id;
     if (!(await this.inTeam(before.companyId, team, target))) {
-      throw new AppError('VALIDATION_FAILED', 'โอนงานได้เฉพาะคนในทีมผู้รับ', [
-        { field: 'assignee_user_id', reason: 'not_in_team' },
-      ]);
+      throw new AppError(
+        'VALIDATION_FAILED',
+        'มอบหมายงานได้เฉพาะคนในทีมผู้รับ',
+        [{ field: 'assignee_user_id', reason: 'not_in_team' }],
+      );
     }
 
     const from = holderUserIdOf(before);
