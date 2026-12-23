@@ -565,11 +565,7 @@ describe('one person is responsible at a time (23 ธ.ค. 2569)', () => {
       () => service.assign('req-1', { assignee_user_id: STRANGER }, member),
       () => service.hold('req-1', { reason: 'รอของ' }, member),
       () =>
-        service.returnToRequester(
-          'req-1',
-          { note: 'ข้อมูลไม่ครบ' } as never,
-          member,
-        ),
+        service.returnToRequester('req-1', { note: 'ข้อมูลไม่ครบ' }, member),
     ]) {
       expect((await refused(run())).code).toBe('FORBIDDEN');
     }
@@ -702,7 +698,7 @@ describe('one person is responsible at a time (23 ธ.ค. 2569)', () => {
       new Prisma.PrismaClientKnownRequestError('gone', {
         code: 'P2025',
         clientVersion: 'x',
-      }) as never,
+      }),
     );
 
     const error = await refused(
@@ -729,7 +725,7 @@ describe('one person is responsible at a time (23 ธ.ค. 2569)', () => {
         { type: 'TRANSFERRED', moved: { from: { id: MEMBER }, to: null } },
       ],
     };
-    const { service } = serviceWith(row as never);
+    const { service } = serviceWith(row);
     const asked = service as unknown as {
       visibleTo(r: unknown, a: Principal): Promise<boolean>;
       approvals: unknown;
@@ -841,7 +837,7 @@ describe('assign to anybody in the company (23 ธ.ค. 2569)', () => {
       { cannotWork: [OTHER_MEMBER] },
     ],
   ])('refuses %s', async (_who, target, reason, setup) => {
-    const { service, updates } = serviceWith(held(), setup as Setup);
+    const { service, updates } = serviceWith(held(), setup);
 
     expect(
       reasonOf(
@@ -898,89 +894,15 @@ describe('assign to anybody in the company (23 ธ.ค. 2569)', () => {
   });
 });
 
-describe('returned as sent to the wrong person (23 ธ.ค. 2569)', () => {
-  const wrong = { wrong_receiver: true, note: 'งานนี้ของฝ่ายขาย' } as never;
-
-  it('clears who held it and the team, and keeps them in the log', async () => {
-    const { service, updates, events } = serviceWith(
-      request({
-        status: 'in_progress',
-        receiverUserId: OTHER_MEMBER,
-        assigneeUserId: MEMBER,
-      }),
-    );
-
-    await service.returnToRequester('req-1', wrong, member);
-
-    expect(updates[0]).toEqual({
-      status: 'returned',
-      receiverUserId: null,
-      assigneeUserId: null,
-      receiverOrgUnitId: null,
-      updatedBy: MEMBER,
-    });
-    expect(events[0]).toMatchObject({
-      type: 'request.returned',
-      data: {
-        wrongReceiver: true,
-        receiver_user_id: OTHER_MEMBER,
-        assignee_user_id: MEMBER,
-        org_unit_id: TEAM,
-        note: 'งานนี้ของฝ่ายขาย',
-      },
-    });
-  });
-
-  it('needs the remark, and no coded reason even when the type has a list', async () => {
-    const row = request({
-      receiverUserId: MEMBER,
-      requestType: {
-        receiverUserId: null,
-        receiveMode: 'POOL',
-        returnReasonCodes: [{ code: 'DOC', name: 'เอกสารไม่ครบ' }],
-      },
-    });
-
-    await expect(
-      serviceWith(row).service.returnToRequester('req-1', wrong, member),
-    ).resolves.toBeDefined();
-    expect(
-      reasonOf(
-        await refused(
-          serviceWith(row).service.returnToRequester(
-            'req-1',
-            { wrong_receiver: true, note: ' ' } as never,
-            member,
-          ),
-        ),
-      ),
-    ).toBe('required');
-  });
-
-  it('an ordinary return keeps who was responsible', async () => {
+describe('a return keeps who held it, whatever the reason (23 ธ.ค. 2569)', () => {
+  it('neither the receiver, the responsible person nor the team is cleared', async () => {
     const { service, updates } = serviceWith(
       request({ status: 'in_progress', receiverUserId: MEMBER }),
     );
 
-    await service.returnToRequester(
-      'req-1',
-      { note: 'ข้อมูลไม่ครบ' } as never,
-      member,
-    );
+    await service.returnToRequester('req-1', { note: 'ข้อมูลไม่ครบ' }, member);
 
     expect(updates[0]).toEqual({ status: 'returned', updatedBy: MEMBER });
-  });
-
-  it('cannot be sent again until the requester chooses', async () => {
-    const row = request({
-      status: 'returned',
-      receiverUserId: null,
-      receiverOrgUnitId: null,
-    });
-
-    expect(
-      reasonOf(await refused(serviceWith(row).internals.assertReceivable(row))),
-    ).toBe('required_or_team');
   });
 
   it.each([

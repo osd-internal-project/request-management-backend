@@ -3249,7 +3249,7 @@ export class RequestsService {
       actor,
       'return',
       () => this.returnToRequesterAction(id, dto, actor),
-      dto.wrong_receiver ? `ส่งผิดคน — ${dto.note ?? ''}` : dto.note,
+      dto.note,
     );
   }
 
@@ -3274,15 +3274,10 @@ export class RequestsService {
     this.assertMayAct(before, actor, 'return', 'ตีกลับคำขอ');
     assertNotFlowV2(before);
 
-    const wrongReceiver = dto.wrong_receiver === true;
-    // "Not mine" is its own reason, whatever list the type declares; the remark
-    // tells the requester who to choose instead.
     const reasonCode = assertKnownReturnReason(
-      wrongReceiver
-        ? null
-        : (snapshotOf(before).returnReasonCodes ??
-            before.requestType.returnReasonCodes),
-      wrongReceiver ? null : dto.reason_code,
+      snapshotOf(before).returnReasonCodes ??
+        before.requestType.returnReasonCodes,
+      dto.reason_code,
       dto.note,
     );
     assertTransition(before.status, 'returned');
@@ -3292,14 +3287,6 @@ export class RequestsService {
         where: { id },
         data: {
           status: 'returned',
-          // Nobody and no team: a submit refuses until the requester chooses.
-          ...(wrongReceiver
-            ? {
-                receiverUserId: null,
-                assigneeUserId: null,
-                receiverOrgUnitId: null,
-              }
-            : {}),
           updatedBy: actor.userId,
         },
       });
@@ -3313,14 +3300,6 @@ export class RequestsService {
         data: {
           reasonCode,
           note: dto.note ?? null,
-          ...(wrongReceiver
-            ? {
-                wrongReceiver: true,
-                receiver_user_id: before.receiverUserId,
-                assignee_user_id: before.assigneeUserId,
-                org_unit_id: before.receiverOrgUnitId,
-              }
-            : {}),
         },
       });
 
@@ -3354,7 +3333,7 @@ export class RequestsService {
           resourceType: 'request',
           resourceId: id,
           before: { status: before.status },
-          after: { status: 'returned', reasonCode, wrongReceiver },
+          after: { status: 'returned', reasonCode },
         },
         { prisma },
       );

@@ -270,22 +270,12 @@ export class ReturnRequestDto {
 
   @ApiPropertyOptional({
     maxLength: 2000,
-    description:
-      'บังคับเมื่อประเภทคำขอไม่มี `return_reason_codes` หรือเมื่อ `wrong_receiver`',
+    description: 'บังคับเมื่อประเภทคำขอไม่มี `return_reason_codes`',
   })
   @IsOptional()
   @IsString()
   @MaxLength(2000)
   note?: string;
-
-  /** It reached the wrong person or team: the requester names a new one (23 ธ.ค. 2569). */
-  @ApiPropertyOptional({
-    description:
-      'ส่งผิดคน/ผิดทีม — ล้างผู้รับ ผู้รับผิดชอบ และทีม ผู้ขอต้องเลือกใหม่ก่อนส่ง · ไม่ต้องส่ง `reason_code`',
-  })
-  @IsOptional()
-  @IsBoolean()
-  wrong_receiver?: boolean;
 }
 
 export class CancelRequestDto {
