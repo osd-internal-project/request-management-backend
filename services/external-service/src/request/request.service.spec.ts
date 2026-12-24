@@ -210,14 +210,16 @@ describe('G-09 — create_child is a fact, not an action', () => {
     );
   });
 
-  it('says no once the request is finished', async () => {
+  it('says yes under a closed request, no under a cancelled one', async () => {
     const { requests, service } = build();
+    const allowed = async (status: string) => {
+      requests.findOne.mockResolvedValue(requestAt(status));
+      return (await service.actionsFor(REF, principal())).can_create_child;
+    };
 
-    requests.findOne.mockResolvedValue(requestAt('closed'));
-
-    expect((await service.actionsFor(REF, principal())).can_create_child).toBe(
-      false,
-    );
+    expect(await allowed('closed')).toBe(true);
+    expect(await allowed('cancelled')).toBe(false);
+    expect(await allowed('rejected')).toBe(false);
   });
 
   it('strips it from every row of a list too', async () => {
