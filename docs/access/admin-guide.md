@@ -102,12 +102,13 @@ hidden with styling — it cannot be read from the page source (SCOPE-04).
 request of this type. It suggests and never blocks (24 ธ.ค. 2569). Each entry
 has one switch, **เตือนถ้ายังไม่สร้าง** (stored as `required`):
 
-- The receiver sees the list as a banner on the request, with a สร้าง button
-  per entry that opens the new-request form with the parent and type filled in.
+- Whoever may raise one sees the entries not raised yet as links in the
+  สายคำขอ card; each opens the new-request form with the parent and type
+  filled in. Nothing shows once they are all raised.
 - Finishing, closing, or leaving a step whose checklist has the entry warns
   while the switch is on and no child was raised; confirming goes ahead. A
-  cancelled or rejected child does not count. Children still open are named in
-  the same dialog, and hold nothing back either.
+  cancelled or rejected child does not count. The same line counts the
+  children still open, which hold nothing back either.
 - A type on the list may be raised from its parent even by someone outside its
   eligible groups.
 - A type that another type lists cannot be deleted (`REQ_TYPE_IN_USE`).
