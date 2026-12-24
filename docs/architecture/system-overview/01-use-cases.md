@@ -67,7 +67,7 @@ Actor carrier · `in_progress → completed` · ต้องกรอก `receiv
 - type มี matrix `request:<CODE>` → `pending_approval`
 - ไม่มี matrix → `approved` ตรง ๆ
 
-ห้าม complete ถ้ายังมีคำขอลูกอยู่ใน `OPEN_STATUSES` (`REQ_CHILDREN_OPEN`)
+คำขอลูกที่ยังเปิดไม่กัน complete (24 ธ.ค. 2569)
 Endpoint `POST /requests/:id/complete` · **Chat ⚠️** — ต้องดึง `receiver_form_schema` มาถามเองก่อน (G-01)
 
 ### UC-R07 ตีกลับให้ผู้ขอแก้ (return)

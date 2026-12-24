@@ -72,6 +72,15 @@ import {
   type FlowStep,
 } from './request-flow';
 import { holderOf, isSubmitMove, roleOf, scopeOf } from './request-flow-v2';
+import {
+  goesWithMain,
+  labelOf,
+  mayCancel,
+  moveRefusal,
+  toSummaryRow,
+  type CancellableRequest,
+  type OpenSubRequest,
+} from './sub-requests';
 import type { HandOverAction } from './request-hand-over';
 import {
   RequestFlowService,
@@ -145,6 +154,16 @@ const REQUEST_TREE_SELECT = {
   receiver: { select: { displayName: true } },
 } as const;
 
+/** Sub-requests going to a new requester along with their main request. */
+interface SubRequestMove {
+  readonly to: string;
+  readonly moving: readonly OpenSubRequest[];
+  /** The new requester's own unit. */
+  readonly orgUnitId: string | null;
+}
+
+const NO_SUBS: SubRequestMove = { to: '', moving: [], orgUnitId: null };
+
 /** The moves another module may hold a request at (CD-239; `cancel`, `advance` — disbursement). */
 export type GuardedAction = 'receive' | 'complete' | 'cancel' | 'advance';
 export type RequestGuard = (
@@ -212,7 +231,9 @@ export class RequestsService {
     // Raising a checklist sub request from its parent skips the group rule.
     const checklistCodes = parentRequestId
       ? (
-          await this.checklistOf(await this.require(parentRequestId, actor))
+          await this.checklistOf(
+            await this.requireParentFor(parentRequestId, actor),
+          )
         ).map((item) => item.code)
       : [];
     const [types, caseTargets] = await Promise.all([
@@ -826,9 +847,8 @@ export class RequestsService {
    * A request may hang under another one, but not under itself.
    *
    * One piece of work commonly becomes several — `06_EXAMPLE` traces ten across
-   * eight departments — and each child holds its parent open. A cycle would
-   * hold every request in it open for ever, with no way for anyone to finish
-   * any of them, so the chain is walked upward before the link is made.
+   * eight departments. A cycle would make each of them its own ancestor, so
+   * the chain is walked upward before the link is made.
    */
   /**
    * The parent's own lineage plus the parent — what a child inherits.
@@ -847,19 +867,41 @@ export class RequestsService {
     return [...(parent?.ancestorIds ?? []), parentId];
   }
 
+  /**
+   * The request a sub-request goes under, checked for who and when (24 ธ.ค.
+   * 2569). Asked when the form opens as well as when it is sent, so nobody
+   * fills one in for nothing.
+   */
+  private async requireParentFor(
+    parentId: string,
+    actor: Principal,
+  ): Promise<RequestWithType> {
+    const parent = await this.require(parentId, actor);
+    const spec = specFor('create_child');
+
+    if (!hasAuthority(spec.authority, parent, actor)) {
+      // SCOPE-03: 404 first, for somebody who may not know it exists.
+      await this.findOne(parentId, actor);
+      throw new AppError(
+        'FORBIDDEN',
+        'สร้างคำขอย่อยได้เฉพาะผู้ขอ ผู้รับผิดชอบ หรือหัวหน้าทีมผู้รับ',
+      );
+    }
+    if (!spec.from.includes(parent.status)) {
+      throw new AppError(
+        'REQ_STATE_INVALID',
+        'คำขอที่ยกเลิกหรือไม่อนุมัติแล้วเพิ่มคำขอย่อยไม่ได้',
+        [{ field: 'parent_request_id', reason: parent.status }],
+      );
+    }
+    return parent;
+  }
+
   private async assertUsableParent(
     parentId: string,
     actor: Principal,
   ): Promise<void> {
-    const parent = await this.require(parentId, actor);
-
-    if (!specFor('create_child').from.includes(parent.status)) {
-      throw new AppError(
-        'REQ_STATE_INVALID',
-        'คำขอที่ปิดหรือยกเลิกแล้วเพิ่มคำขอย่อยไม่ได้',
-        [{ field: 'parent_request_id', reason: parent.status }],
-      );
-    }
+    const parent = await this.requireParentFor(parentId, actor);
 
     let current: string | null = parent.parentRequestId;
     const seen = new Set<string>([parent.id]);
@@ -1851,22 +1893,75 @@ export class RequestsService {
     }));
   }
 
-  /** Blocks `complete` while a required sub request from the checklist is missing. */
-  private async assertRequiredSubRequests(
-    request: RequestWithType,
-  ): Promise<void> {
-    const items = subRequestTypesOf(request);
-    if (!items.some((item) => item.required)) return;
+  /**
+   * What is still open under a request and what its checklists ask for that was
+   * never raised — read by the screens that finish, close, cancel or hand on a
+   * main request. Nothing here stops any of them (user decision 24 ธ.ค. 2569).
+   */
+  async subRequestSummary(id: string, actor: Principal) {
+    const main = await this.findOne(id, actor);
+    const [open, missing] = await Promise.all([
+      this.requests.findOpenDescendants(main, OPEN_STATUSES),
+      this.missingSubRequests(main),
+    ]);
 
-    const children = await this.requests.findChildTypes(request.id);
-    const missing = missingRequiredSubRequests(items, children);
+    return {
+      open: await Promise.all(
+        open.map(async (sub) =>
+          toSummaryRow(sub, main, await this.cancelRefusal(sub)),
+        ),
+      ),
+      missing,
+    };
+  }
 
-    if (missing.length) {
-      throw new AppError(
-        'REQ_SUB_REQUEST_MISSING',
-        'ยังไม่ได้สร้างคำขอย่อยที่บังคับ — ต้องสร้างให้ครบก่อน',
-        missing.map((code) => ({ field: 'sub_request_types', reason: code })),
-      );
+  /** The type's checklist and the current step's, less what was raised. */
+  private async missingSubRequests(main: RequestWithType) {
+    const flow =
+      main.flowVersionId && main.currentStepCode
+        ? await this.flows.load(main.flowVersionId)
+        : null;
+    const ofType = await this.namedSubRequestTypes(subRequestTypesOf(main));
+    const ofStep = flow
+      ? await this.namedSubRequestTypes(
+          stepOf(flow, main.currentStepCode).subRequestTypes,
+        )
+      : [];
+    if (![...ofType, ...ofStep].some((item) => item.required)) return [];
+
+    const children = await this.requests.findChildTypes(main);
+    const lacking = (
+      items: typeof ofType,
+      raised: typeof children,
+      stepCode: string | null,
+    ) => {
+      const codes = missingRequiredSubRequests(items, raised);
+      return items
+        .filter((item) => item.required && codes.includes(item.code))
+        .map(({ code, name }) => ({ code, name, stepCode }));
+    };
+
+    const forType = lacking(ofType, children, null);
+    const forStep = lacking(
+      ofStep,
+      children.filter((child) => child.parentStepCode === main.currentStepCode),
+      main.currentStepCode,
+    );
+    // "สร้าง flow จากค่าเดิม" copies the type's list into a step: name it once,
+    // as the step's, so leaving that step warns too.
+    const named = new Set(forStep.map((item) => item.code));
+    return [...forType.filter((item) => !named.has(item.code)), ...forStep];
+  }
+
+  /** Why cancelling the main leaves this one alone, or null when it goes too. */
+  private async cancelRefusal(sub: OpenSubRequest): Promise<string | null> {
+    if (!mayCancel(sub.status)) return 'งานเสร็จแล้ว';
+    try {
+      await this.runGuards('cancel', sub);
+      return null;
+    } catch (error) {
+      if (error instanceof AppError) return error.message;
+      throw error;
     }
   }
 
@@ -2042,12 +2137,20 @@ export class RequestsService {
       (before.status === 'pending_approval' ||
         REQUESTER_STEP_STATUSES.includes(before.status))
     ) {
-      return this.handOnV2(before, dto, actor, null);
+      if (dto.sub_request_ids?.length) {
+        throw new AppError(
+          'VALIDATION_FAILED',
+          'ขั้นนี้ไม่ได้ย้ายผู้รับผิดชอบ จึงโอนคำขอย่อยไปด้วยไม่ได้',
+          [{ field: 'sub_request_ids', reason: 'requester_step' }],
+        );
+      }
+      return this.handOnV2(before, dto, actor, null, NO_SUBS);
     }
 
     await this.assertMayTakeWork(before, dto.assignee_user_id);
     const team = await this.teamForAssign(before, dto);
-    if (schema === 2) return this.handOnV2(before, dto, actor, team);
+    const subs = await this.subRequestsToMove(before, dto);
+    if (schema === 2) return this.handOnV2(before, dto, actor, team, subs);
 
     const from = holderUserIdOf(before);
     const holder = {
@@ -2055,7 +2158,7 @@ export class RequestsService {
       ...team?.data,
     };
 
-    return this.transactions.execute(async (prisma) => {
+    const handedOn = await this.transactions.execute(async (prisma) => {
       const updated = await prisma.request
         .update({
           where: { id, ...heldAsRead(before) },
@@ -2097,9 +2200,152 @@ export class RequestsService {
         },
         { prisma },
       );
+      await this.moveSubRequests(prisma, before, subs, dto.note, actor);
 
       return updated;
     });
+    await this.announceMovedSubRequests(subs, actor);
+    return handedOn;
+  }
+
+  /**
+   * The sub-requests chosen to go along when a main request is handed on (user
+   * decision 24 ธ.ค. 2569): the ones its holder raised, so the next person can
+   * close them. All of them or none — a refusal stops the hand-over itself,
+   * before anything is written.
+   */
+  private async subRequestsToMove(
+    main: RequestWithType,
+    dto: TransferRequestDto,
+  ): Promise<SubRequestMove> {
+    const ids = dto.sub_request_ids ?? [];
+    if (!ids.length) return NO_SUBS;
+
+    const to = dto.assignee_user_id;
+    const from = holderUserIdOf(main);
+    const open = new Map(
+      (await this.requests.findOpenDescendants(main, OPEN_STATUSES)).map(
+        (sub) => [sub.id, sub],
+      ),
+    );
+    const refused: { field: string; reason: string }[] = [];
+    const moving: OpenSubRequest[] = [];
+
+    for (const id of ids) {
+      const sub = open.get(id);
+      if (!sub || !goesWithMain(sub, main.id, from)) {
+        refused.push({
+          field: 'sub_request_ids',
+          reason: `${sub ? labelOf(sub) : id}: ไม่ใช่คำขอย่อยที่ผู้รับผิดชอบคนนี้สร้าง หรือจบไปแล้ว`,
+        });
+        continue;
+      }
+      const reason = moveRefusal(sub, to);
+      if (reason) {
+        refused.push({
+          field: 'sub_request_ids',
+          reason: `${labelOf(sub)}: ${reason}`,
+        });
+      } else moving.push(sub);
+    }
+    if (refused.length) {
+      throw new AppError(
+        'VALIDATION_FAILED',
+        'โอนคำขอย่อยบางใบไม่ได้ — เอาออกแล้วลองใหม่',
+        refused,
+      );
+    }
+
+    return {
+      to,
+      moving,
+      orgUnitId: await this.orgUnits.unitOfMember(to, main.companyId),
+    };
+  }
+
+  /** Their requester becomes the new person, inside the hand-over's transaction. */
+  private async moveSubRequests(
+    prisma: Prisma.TransactionClient,
+    main: RequestWithType,
+    { to, moving, orgUnitId }: SubRequestMove,
+    note: string | undefined,
+    actor: Principal,
+  ): Promise<void> {
+    for (const sub of moving) {
+      const from = sub.requesterId;
+      const data = {
+        requesterId: to,
+        requesterOrgUnitId: orgUnitId,
+        // A step the requester holds goes with them, or the old one keeps it.
+        ...(sub.stepHolderUserId === from ? { stepHolderUserId: null } : {}),
+        ...(sub.flowVersion?.schemaVersion === 1 &&
+        sub.currentStepCode &&
+        sub.assigneeUserId === from
+          ? { assigneeUserId: to }
+          : {}),
+      };
+
+      await prisma.request
+        .update({
+          where: { id: sub.id, requesterId: from, status: sub.status },
+          data: { ...data, updatedBy: actor.userId },
+        })
+        .catch((error: unknown) => {
+          throw movedMeanwhile(error, 'sub_request_ids');
+        });
+      await this.recordEvent(prisma, {
+        requestId: sub.id,
+        type: 'request.requester_changed',
+        actor,
+        data: { from, to, main_id: main.id, note: note ?? null },
+      });
+      await this.audit.record(
+        {
+          eventType: 'request.requester_changed',
+          companyId: sub.companyId,
+          ...auditActor(actor),
+          resourceType: 'request',
+          resourceId: sub.id,
+          before: {
+            requesterId: from,
+            requesterOrgUnitId: sub.requesterOrgUnitId,
+            stepHolderUserId: sub.stepHolderUserId,
+            assigneeUserId: sub.assigneeUserId,
+          },
+          after: { ...data, main_id: main.id },
+        },
+        { prisma },
+      );
+    }
+  }
+
+  /** A failed notice is logged: the hand-over itself has already committed. */
+  private async announceMovedSubRequests(
+    { to, moving }: SubRequestMove,
+    actor: Principal,
+  ): Promise<void> {
+    for (const sub of moving) {
+      try {
+        await this.notifications.subRequestMoved(
+          {
+            id: sub.id,
+            companyId: sub.companyId,
+            requestNo: sub.requestNo,
+            typeName: sub.requestType.name,
+            status: sub.status,
+          },
+          to,
+          {
+            userId: actor.userId,
+            displayName: actor.displayName || actor.username,
+          },
+        );
+      } catch (cause) {
+        this.logger.warn(
+          `sub-request ${sub.id} hand-over not announced: ${cause instanceof Error ? cause.message : String(cause)}`,
+        );
+      }
+    }
   }
 
   /**
@@ -2279,8 +2525,9 @@ export class RequestsService {
         { field: 'assignee_user_id', reason: 'unchanged' },
       ]);
     }
+    const subs = await this.subRequestsToMove(before, dto);
 
-    return this.transactions.execute(async (prisma) => {
+    const handedOn = await this.transactions.execute(async (prisma) => {
       // Conditional, like a claim: a member taking it from the queue while the
       // head is choosing must not be overwritten.
       const moved = await prisma.request.updateMany({
@@ -2324,9 +2571,12 @@ export class RequestsService {
         },
         { prisma },
       );
+      await this.moveSubRequests(prisma, before, subs, dto.note, actor);
 
       return prisma.request.findUniqueOrThrow({ where: { id } });
     });
+    await this.announceMovedSubRequests(subs, actor);
+    return handedOn;
   }
 
   /**
@@ -2538,18 +2788,6 @@ export class RequestsService {
 
     assertTransition(before.status, 'closed');
 
-    /*
-      The same guard `complete` carries, because closing is the other way a
-      chain ends and it was the unguarded one.
-
-      `complete` checks once, at the moment the doing team finishes. A child
-      raised *after* that — which is exactly when a sub-request tends to appear,
-      while the parent waits on approval — met no check at all, and the parent
-      closed over live work underneath it. Found by walking a two-level chain on
-      1 ก.ย. 2569.
-    */
-    await this.assertNoOpenChildren(id);
-
     // hasPublishedMatrix reads this service's own matrix table; the token is never forwarded.
     const hasMatrix =
       before.status === 'completed' &&
@@ -2737,15 +2975,13 @@ export class RequestsService {
    * teams, and letting the person who raised it declare completion would make
    * the SLA measure their patience rather than the team's response.
    *
-   * Two things then decide what happens next, in this order:
+   * **A published matrix means the result gets checked.** Types that have one
+   * go to `pending_approval`; the eighteen Pattern C types that have none are
+   * accepted as delivered. This is the only place that branch is decided —
+   * nothing else may set either status.
    *
-   * 1. **Open children block it.** A request commonly breaks into others across
-   *    departments; finishing the parent while they run would say the work was
-   *    done when part of it had not started.
-   * 2. **A published matrix means the result gets checked.** Types that have
-   *    one go to `pending_approval`; the eighteen Pattern C types that have
-   *    none are accepted as delivered. This is the only place that branch is
-   *    decided — nothing else may set either status.
+   * What was raised under it does not decide anything: a sub-request still
+   * running is warned about on screen, never waited for (24 ธ.ค. 2569).
    */
   async complete(
     id: string,
@@ -2774,13 +3010,10 @@ export class RequestsService {
 
     assertTransition(before.status, 'completed');
 
-    await this.assertNoOpenChildren(id);
-    await this.assertRequiredSubRequests(before);
-
     const flow = before.flowVersionId
       ? await this.flows.load(before.flowVersionId)
       : null;
-    if (flow) await this.assertCurrentStepFinishes(before, flow);
+    if (flow) this.assertCurrentStepFinishes(before, flow);
 
     /*
       H2.2 ข้อ 3 — the receiver's own form, checked here rather than at submit.
@@ -3033,32 +3266,6 @@ export class RequestsService {
     });
 
     return accepted;
-  }
-
-  /**
-   * A parent may not be completed while a child is still running.
-   *
-   * Only direct children are counted. Each of those is held by this same rule,
-   * so a grandchild keeps its own parent open and that parent keeps this one
-   * open — walking the whole tree on every completion would re-derive what the
-   * rule already guarantees.
-   *
-   * The open request numbers travel in the error: "finish the children first"
-   * is not actionable without saying which.
-   */
-  private async assertNoOpenChildren(id: string): Promise<void> {
-    const open = await this.requests.findOpenChildren(id, OPEN_STATUSES);
-
-    if (open.length) {
-      throw new AppError(
-        'REQ_CHILDREN_OPEN',
-        'ยังมีคำขอย่อยที่ยังไม่ปิด — ต้องปิดคำขอย่อยให้ครบก่อน',
-        open.map((child) => ({
-          field: 'children',
-          reason: child.requestNo ?? child.id,
-        })),
-      );
-    }
   }
 
   /**
@@ -3494,7 +3701,14 @@ export class RequestsService {
     });
   }
 
-  /** REQ-05: cancelled with a reason, never deleted. */
+  /**
+   * REQ-05: cancelled with a reason, never deleted.
+   *
+   * With sub-requests still open under it, whoever cancels says what becomes of
+   * them (user decision 24 ธ.ค. 2569): everything at every level goes with it,
+   * or all of it carries on. Refused without an answer — here and not only on
+   * the screen, so an integration cannot leave them behind unknowingly.
+   */
   async cancel(id: string, dto: CancelRequestDto, actor: Principal) {
     const before = await this.require(id, actor);
 
@@ -3511,92 +3725,199 @@ export class RequestsService {
     // answered that by letting them load it.
     assertTransition(before.status, 'cancelled');
 
-    const updatedRequest = await this.transactions.execute(async (prisma) => {
-      const updated = await prisma.request.update({
-        where: { id },
-        data: {
-          status: 'cancelled',
-          cancelledAt: new Date(),
-          cancelReason: dto.reason,
-          updatedBy: actor.userId,
-        },
-      });
-
-      await this.recordEvent(prisma, {
-        requestId: id,
-        type: 'request.cancelled',
-        actor,
-        fromStatus: before.status,
-        toStatus: 'cancelled',
-        data: { reason: dto.reason },
-      });
-
-      if (before.status === 'pending_approval') {
-        await this.approvals.closeOpenCases(prisma, id, 'cancelled', actor);
-      }
-
-      if (before.currentStepCode) {
-        await this.flows.leave(
-          prisma,
-          id,
-          before.currentStepCode,
-          'cancelled',
-          actor,
-        );
-      }
-
-      await this.sla.stop(prisma, id, 'cancelled');
-
-      await this.audit.record(
-        {
-          eventType: 'request.cancelled',
-          companyId: before.companyId,
-          ...auditActor(actor),
-          resourceType: 'request',
-          resourceId: id,
-          before: { status: before.status },
-          after: { status: 'cancelled', reason: dto.reason },
-        },
-        { prisma },
+    const subs = await this.openSubRequestsOf(before);
+    if (subs.cancellable.length && !dto.sub_requests) {
+      throw new AppError(
+        'REQ_SUB_CHOICE_REQUIRED',
+        'มีคำขอย่อยที่ยังไม่จบ — เลือกก่อนว่าจะยกเลิกด้วยหรือให้ทำต่อ',
+        subs.cancellable.map((sub) => ({
+          field: 'sub_requests',
+          reason: labelOf(sub),
+        })),
       );
+    }
+    const alongside = dto.sub_requests === 'cancel' ? subs.cancellable : [];
+    const subReason = `ยกเลิกตาม ${before.requestNo ?? before.requestType.name}: ${dto.reason}`;
 
-      return updated;
+    const { updated, cancelled, moved } = await this.transactions.execute(
+      async (prisma) => {
+        const updated = await this.writeCancel(
+          prisma,
+          before,
+          dto.reason,
+          actor,
+        ).catch((error: unknown) => {
+          throw movedMeanwhile(error, 'status');
+        });
+
+        const cancelled: OpenSubRequest[] = [];
+        const moved: OpenSubRequest[] = [];
+        for (const sub of alongside) {
+          // Finished or handed back while the dialog was open: it stays.
+          const gone = await this.writeCancel(
+            prisma,
+            sub,
+            subReason,
+            actor,
+            id,
+          ).then(
+            () => true,
+            (error: unknown) => {
+              if (movedMeanwhile(error) === error) throw error;
+              return false;
+            },
+          );
+          (gone ? cancelled : moved).push(sub);
+        }
+        return { updated, cancelled, moved };
+      },
+    );
+
+    await this.announceCancel(before, dto.reason, actor, [
+      // A draft was never in anyone else's hands.
+      ...(before.status === 'draft'
+        ? []
+        : [before.receiverUserId, before.assigneeUserId]),
+    ]);
+    for (const sub of cancelled) {
+      await this.announceCancel(sub, subReason, actor, [
+        sub.requesterId,
+        ...(sub.status === 'draft'
+          ? []
+          : [sub.receiverUserId, sub.assigneeUserId]),
+      ]);
+    }
+
+    return {
+      ...updated,
+      sub_requests: {
+        cancelled: cancelled.map(labelOf),
+        skipped:
+          dto.sub_requests === 'cancel'
+            ? [
+                ...subs.kept,
+                ...moved.map((sub) => ({ sub, reason: 'สถานะเปลี่ยนไปแล้ว' })),
+              ].map(({ sub, reason }) => ({ request: labelOf(sub), reason }))
+            : [],
+      },
+    };
+  }
+
+  /** Everything open under a main request: what goes when it is cancelled, and what stays, with why. */
+  private async openSubRequestsOf(main: RequestWithType) {
+    const open = await this.requests.findOpenDescendants(main, OPEN_STATUSES);
+    const cancellable: OpenSubRequest[] = [];
+    const kept: { sub: OpenSubRequest; reason: string }[] = [];
+
+    for (const sub of open) {
+      const reason = await this.cancelRefusal(sub);
+      if (reason === null) cancellable.push(sub);
+      else kept.push({ sub, reason });
+    }
+    return { cancellable, kept };
+  }
+
+  /** One request's cancellation, inside the caller's transaction. */
+  private async writeCancel(
+    prisma: Prisma.TransactionClient,
+    request: CancellableRequest,
+    reason: string,
+    actor: Principal,
+    /** The main request it is cancelled along with. */
+    withMainId?: string,
+  ) {
+    const { id } = request;
+    const along = withMainId ? { cancelled_with: withMainId } : {};
+
+    const updated = await prisma.request.update({
+      // Still where it was read: somebody may have finished it meanwhile.
+      where: { id, status: request.status },
+      data: {
+        status: 'cancelled',
+        cancelledAt: new Date(),
+        cancelReason: reason,
+        updatedBy: actor.userId,
+      },
     });
 
-    if (before.status === 'pending_approval') {
-      await this.notifications.approvalWithdrawn(id, before.companyId);
+    await this.recordEvent(prisma, {
+      requestId: id,
+      type: 'request.cancelled',
+      actor,
+      fromStatus: request.status,
+      toStatus: 'cancelled',
+      data: { reason, ...along },
+    });
+
+    if (request.status === 'pending_approval') {
+      await this.approvals.closeOpenCases(prisma, id, 'cancelled', actor);
     }
-    // A draft was never in anyone else's hands.
-    if (before.status !== 'draft') {
+
+    if (request.currentStepCode) {
+      await this.flows.leave(
+        prisma,
+        id,
+        request.currentStepCode,
+        'cancelled',
+        actor,
+      );
+    }
+
+    await this.sla.stop(prisma, id, 'cancelled');
+
+    await this.audit.record(
+      {
+        eventType: 'request.cancelled',
+        companyId: request.companyId,
+        ...auditActor(actor),
+        resourceType: 'request',
+        resourceId: id,
+        before: { status: request.status },
+        after: { status: 'cancelled', reason, ...along },
+      },
+      { prisma },
+    );
+
+    return updated;
+  }
+
+  /** After the commit, so a subscriber reads the state it was told of (§11.8). */
+  private async announceCancel(
+    request: CancellableRequest,
+    reason: string,
+    actor: Principal,
+    people: readonly (string | null)[],
+  ): Promise<void> {
+    if (request.status === 'pending_approval') {
+      await this.notifications.approvalWithdrawn(request.id, request.companyId);
+    }
+    if (people.length) {
       await this.notifications.requestCancelled(
         {
-          id,
-          companyId: before.companyId,
-          requestNo: before.requestNo,
-          typeName: before.requestType.name,
+          id: request.id,
+          companyId: request.companyId,
+          requestNo: request.requestNo,
+          typeName: request.requestType.name,
         },
-        [before.receiverUserId, before.assigneeUserId],
+        people,
         {
           userId: actor.userId,
           displayName: actor.displayName || actor.username,
         },
-        dto.reason ?? null,
+        reason,
       );
     }
 
-    // §11.8 — after the commit, so a subscriber reads the state it was told of.
     await this.domainEvents.emit({
       name: DOMAIN_EVENTS.requestCancelled,
       payload: {
-        company_id: before.companyId,
-        request_id: id,
-        request_no: before.requestNo,
-        type_code: before.typeCode,
-        requester_id: before.requesterId,
+        company_id: request.companyId,
+        request_id: request.id,
+        request_no: request.requestNo,
+        type_code: request.typeCode,
+        requester_id: request.requesterId,
       },
     });
-
-    return updatedRequest;
   }
 
   // --- Configurable flow: steps inside in_progress ------------------------
@@ -3669,7 +3990,7 @@ export class RequestsService {
       );
     }
 
-    await this.assertStepLeavable(before, flow);
+    this.assertStepLeavable(before, flow);
 
     const stage = stepExit(current.code);
     const needsApproval =
@@ -3751,22 +4072,17 @@ export class RequestsService {
     return this.findOne(id, actor);
   }
 
-  /** The current step's exit rules, against its answers and the children raised in it. */
-  private async assertStepLeavable(request: RequestWithType, flow: Flow) {
+  /** The current step's exit rules, against its answers. */
+  private assertStepLeavable(request: RequestWithType, flow: Flow): void {
     const step = stepOf(flow, request.currentStepCode);
-    const children = await this.requests.findChildTypes(request.id);
     assertStepExitable(
       step,
       asRecord(asRecord(request.stepFormData)[step.code]),
-      children,
     );
   }
 
   /** `complete` on a flow request finishes only from a last step whose exit rules hold. */
-  private async assertCurrentStepFinishes(
-    request: RequestWithType,
-    flow: Flow,
-  ) {
+  private assertCurrentStepFinishes(request: RequestWithType, flow: Flow) {
     if (
       !request.currentStepCode ||
       !isLastStep(flow, request.currentStepCode)
@@ -3777,7 +4093,7 @@ export class RequestsService {
         [{ field: 'step', reason: request.currentStepCode ?? '' }],
       );
     }
-    await this.assertStepLeavable(request, flow);
+    this.assertStepLeavable(request, flow);
   }
 
   // --- Flow v2: steps own the whole path ----------------------------------
@@ -3939,7 +4255,7 @@ export class RequestsService {
     const role = roleOf(scopeOf(step));
 
     if (role === 'worker') {
-      await this.assertStepLeavable(request, flow);
+      this.assertStepLeavable(request, flow);
       return;
     }
     if (role !== 'requester') return;
@@ -4094,6 +4410,7 @@ export class RequestsService {
     dto: AssignRequestDto,
     actor: Principal,
     team: Awaited<ReturnType<RequestsService['teamForAssign']>>,
+    subs: SubRequestMove,
   ) {
     if (before.status === 'pending_approval') {
       throw new AppError(
@@ -4116,7 +4433,7 @@ export class RequestsService {
       ? { stepHolderUserId: before.stepHolderUserId }
       : holderColumnsOf(before);
 
-    return this.transactions.execute(async (prisma) => {
+    const handedOn = await this.transactions.execute(async (prisma) => {
       const updated = await prisma.request
         .update({
           where: { id: before.id, status: before.status, ...held },
@@ -4156,8 +4473,11 @@ export class RequestsService {
         },
         { prisma },
       );
+      await this.moveSubRequests(prisma, before, subs, dto.note, actor);
       return updated;
     });
+    await this.announceMovedSubRequests(subs, actor);
+    return handedOn;
   }
 
   /** v2: the first step's answers are `formData`; later steps keep theirs per step. */
@@ -5127,7 +5447,7 @@ function heldAsRead(
 /** A conditional move that matched no row: somebody else moved it first. */
 function movedMeanwhile(
   error: unknown,
-  field: 'assignee_user_id' | 'status' = 'assignee_user_id',
+  field: 'assignee_user_id' | 'status' | 'sub_request_ids' = 'assignee_user_id',
 ): unknown {
   if (
     error instanceof Prisma.PrismaClientKnownRequestError &&

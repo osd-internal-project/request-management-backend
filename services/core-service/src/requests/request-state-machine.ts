@@ -148,9 +148,8 @@ export const TERMINAL_STATUSES: readonly RequestStatus[] = [
 /**
  * The statuses at which a request is still somebody's to finish.
  *
- * A parent may not be completed while any child is in one of these — closing a
- * chain from the top while work continues underneath it is how a request looks
- * finished and is not.
+ * A child in one of these never holds its parent back: finishing or closing the
+ * parent names it on screen, and cancelling the parent asks what becomes of it.
  */
 export const OPEN_STATUSES: readonly RequestStatus[] = [
   'draft',

@@ -150,7 +150,7 @@ permissions" from "waiting for an admin".
 
 | Endpoint | Permission | Requirement | Status |
 |---|---|---|---|
-| `GET /request-types` | `request.create` | REQ-01; `?parent={id}` adds the parent's sub-request checklist types regardless of eligible groups | ✅ |
+| `GET /request-types` | `request.create` | REQ-01; `?parent={id}` adds the parent's sub-request checklist types regardless of eligible groups; `403` unless requester, responsible person or receiving head, `409` when the parent is cancelled or rejected | ✅ |
 
 > **Group D approval endpoints are delivered.** `GET /approvals/inbox` (includes
 > work covered under a delegation), `GET /approvals/{caseId}` (margin masked
@@ -174,17 +174,19 @@ permissions" from "waiting for an admin".
 | `GET /requests/{id}/events` | `request.read` | REQ-07 | ✅ |
 | `POST /requests/{id}/return` | `request.return` | reason code when the type declares a list (REQ-04), else `note`; pauses the clock | ✅ |
 | `POST /requests/{id}/resubmit` | `request.create` | same number, clock resumes | ✅ |
-| `POST /requests/{id}/cancel` | `request.cancel.own` / `.any` | reason required (REQ-05) | ✅ |
+| `POST /requests/{id}/cancel` | `request.cancel.own` / `.any` | reason required (REQ-05); with sub-requests still open under it `sub_requests: cancel\|keep` is required → `409 REQ_SUB_CHOICE_REQUIRED` naming them; `cancel` takes every level, finished ones stay; answers `sub_requests: {cancelled, skipped}` | ✅ |
 | `POST /requests/{id}/hold` | `request.hold` | §7.1 amendment; in_progress only; reason required; pauses the clock | ✅ |
 | `POST /requests/{id}/resume` | `request.hold` | on_hold only; clock resumes owing the same remaining hours | ✅ |
 | `POST /requests/{id}/advance` | `request.complete` | flow step move `{to_step}`; forward must be the exit the answers select, backward must be configured; `409 REQ_STEP_INVALID` otherwise; a step with an exit ladder → `pending_approval` | ✅ |
 | `PATCH /requests/{id}/step-form` | `request.complete` | draft answers `{data}` for the current step; checked only on leaving | ✅ |
-| `POST /requests/{id}/complete` | `request.complete` | open child → `409 REQ_CHILDREN_OPEN`; required checklist sub request never raised → `409 REQ_SUB_REQUEST_MISSING` | ✅ |
+| `POST /requests/{id}/complete` | `request.complete` | open sub-requests and an unraised checklist never block (24 ธ.ค. 2569) | ✅ |
+| `GET /requests/{id}/sub-requests/summary` | `request.read` | what is open under it at every level, and checklist items never raised — for the dialogs that finish, close, cancel or hand on | ✅ |
+| `POST /requests/{id}/assign`, `/transfer` | `request.complete` / `request.transfer` | `sub_request_ids` (optional): direct sub-requests the holder raised; the new person becomes their requester. One refusal stops the whole hand-over | ✅ |
 | `GET /reports/request-bottleneck` | `report.request.read` | REQ-09 | ✅ |
 | `GET /bi/menu` | `report.dashboard.read` | CD-92: BI menu — dashboards as short-lived signed Metabase embed URLs; `settings_url` only for `admin.bi.manage` | ✅ |
 | `POST /integrations/requests` | `integration.request.create` | service accounts; `"source":"system"` (REQ-10) | ✅ |
 | `GET/POST /admin/request-types/{code}/flows` | `admin.request-type.manage` | list / publish step-flow versions (immutable, N+1) | ✅ |
-| `GET/POST /admin/request-types`, `PATCH /admin/request-types/{code}` | `admin.request-type.manage` | edits apply to new requests only; `sub_request_types: [{code, required}]` | ✅ |
+| `GET/POST /admin/request-types`, `PATCH /admin/request-types/{code}` | `admin.request-type.manage` | edits apply to new requests only; `sub_request_types: [{code, required}]` — `required` = warn when unraised | ✅ |
 
 ### Group C2 — External API  (`core-service`, 3 ก.ย. 2569)
 

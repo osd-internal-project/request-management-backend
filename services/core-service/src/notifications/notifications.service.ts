@@ -474,6 +474,37 @@ export class NotificationsService {
     );
   }
 
+  /** A sub-request's new requester, when its main request was handed to them (24 ธ.ค. 2569). */
+  async subRequestMoved(
+    request: {
+      id: string;
+      companyId: string;
+      requestNo: string | null;
+      typeName: string;
+      status: string;
+    },
+    toUserId: string,
+    actor: { userId: string; displayName: string },
+  ): Promise<void> {
+    if (toUserId === actor.userId) return;
+    await this.emit({
+      userId: toUserId,
+      companyId: request.companyId,
+      eventType: 'request.handed_over',
+      values: {
+        subject: [request.requestNo, request.typeName]
+          .filter(Boolean)
+          .join(' · '),
+        actor_name: actor.displayName,
+        action: 'โอนคำขอย่อยให้คุณเป็นผู้ขอ',
+        status: REQUEST_STATUS_LABELS[request.status] ?? request.status,
+        reason: '',
+      },
+      resourceType: 'request',
+      resourceId: request.id,
+    });
+  }
+
   /** What a notification names and links to: the request when there is one. */
   private async subjectOf(approvalCase: ApprovalCase) {
     const request = approvalCase.requestId

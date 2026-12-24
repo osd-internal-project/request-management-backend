@@ -1,10 +1,8 @@
 import { AppError, ErrorDetail } from '@request-management/share';
 import {
   assertReceiverFormComplete,
-  missingRequiredSubRequests,
   type SubRequestTypeRule,
 } from './submit-rules';
-import { OPEN_STATUSES } from './request-state-machine';
 
 /**
  * A request type's configurable flow: the steps a request walks inside
@@ -75,14 +73,6 @@ export interface Flow {
   readonly transitions: readonly FlowTransition[];
   /** 1: steps inside `in_progress`; 2: steps cover the lifecycle under status scopes. */
   readonly schemaVersion?: number;
-}
-
-/** A child request as the exit check needs it. */
-export interface StepChild {
-  readonly typeCode: string;
-  readonly status: string;
-  readonly parentStepCode: string | null;
-  readonly requestNo: string | null;
 }
 
 const STEP_CODE = /^[A-Z0-9_]{1,32}$/;
@@ -193,37 +183,15 @@ export function asRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
-/** Leaving a step forward: its form is answered, its required children raised and closed. */
+/**
+ * Leaving a step forward: its form is answered. What was raised under it never
+ * holds it — the screen warns instead (user decision 24 ธ.ค. 2569).
+ */
 export function assertStepExitable(
   step: FlowStep,
   stepAnswers: Record<string, unknown>,
-  children: readonly StepChild[],
 ): void {
   assertReceiverFormComplete(step.formSchema, stepAnswers);
-
-  const ofStep = children.filter((child) => child.parentStepCode === step.code);
-  const missing = missingRequiredSubRequests(step.subRequestTypes, ofStep);
-  if (missing.length) {
-    throw new AppError(
-      'REQ_SUB_REQUEST_MISSING',
-      'ยังไม่ได้สร้างคำขอย่อยที่บังคับของขั้นนี้',
-      missing.map((code) => ({ field: 'sub_request_types', reason: code })),
-    );
-  }
-
-  const open = ofStep.filter((child) =>
-    (OPEN_STATUSES as readonly string[]).includes(child.status),
-  );
-  if (open.length) {
-    throw new AppError(
-      'REQ_CHILDREN_OPEN',
-      'ยังมีคำขอย่อยของขั้นนี้ที่ยังไม่ปิด',
-      open.map((child) => ({
-        field: 'children',
-        reason: child.requestNo ?? '',
-      })),
-    );
-  }
 }
 
 /**
