@@ -98,14 +98,16 @@ Mark a field **ฟิลด์อ่อนไหว** to hide it from anyone wit
 `request.sensitive.read`. The field is *removed from the API response*, not
 hidden with styling — it cannot be read from the page source (SCOPE-04).
 
-**คำขอย่อยที่ต้องสร้าง** lists the child types a receiver raises under a
-request of this type. Each entry is either **บังคับ** or optional:
+**คำขอย่อยที่แนะนำให้สร้าง** lists the child types a receiver raises under a
+request of this type. It suggests and never blocks (24 ธ.ค. 2569). Each entry
+has one switch, **เตือนถ้ายังไม่สร้าง** (stored as `required`):
 
 - The receiver sees the list as a banner on the request, with a สร้าง button
   per entry that opens the new-request form with the parent and type filled in.
-- `complete` answers `409 REQ_SUB_REQUEST_MISSING` while a required entry has
-  no child. A cancelled child does not count. The existing rule still applies:
-  every child must be closed first (`REQ_CHILDREN_OPEN`).
+- Finishing, closing, or leaving a step whose checklist has the entry warns
+  while the switch is on and no child was raised; confirming goes ahead. A
+  cancelled or rejected child does not count. Children still open are named in
+  the same dialog, and hold nothing back either.
 - A type on the list may be raised from its parent even by someone outside its
   eligible groups.
 - A type that another type lists cannot be deleted (`REQ_TYPE_IN_USE`).
@@ -118,7 +120,7 @@ This is an addition to the source specification, not part of §16 A2.
 `in_progress`, for example ตรวจเอกสาร → ติดตั้ง → ทดสอบ. Each step can have:
 
 - its own form, answered before the step is left
-- its own sub-request checklist (counted only for children raised in that step)
+- its own sub-request checklist (counted only for children raised in that step; it warns, never blocks)
 - an exit approval, whose ladder is published first for `request:<CODE>:step:<STEP>`
 - an assignee rule: keep the current person, hand it to the requester, or name someone
 
