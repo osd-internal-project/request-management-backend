@@ -29,15 +29,12 @@ export const ErrorCatalog = {
   /** Someone saved the request after the caller loaded it; reload, then edit. */
   REQ_STALE: HttpStatus.CONFLICT,
   /**
-   * A parent request still has children running. 409 rather than 422: the
-   * request is valid, the moment is wrong, and it becomes right on its own
-   * once the children close.
+   * Cancelling a request with sub-requests still open under it, without saying
+   * whether they go too. `details` names them; send `sub_requests`.
    */
-  REQ_CHILDREN_OPEN: HttpStatus.CONFLICT,
+  REQ_SUB_CHOICE_REQUIRED: HttpStatus.CONFLICT,
   /** The step named is not where the request is, or not reachable from it. */
   REQ_STEP_INVALID: HttpStatus.CONFLICT,
-  /** A required sub request from the type's checklist was never raised. */
-  REQ_SUB_REQUEST_MISSING: HttpStatus.CONFLICT,
   REQ_TYPE_INACTIVE: HttpStatus.UNPROCESSABLE_ENTITY,
   ORG_SUPERVISOR_MISSING: HttpStatus.UNPROCESSABLE_ENTITY,
   APV_NOT_YOUR_TURN: HttpStatus.CONFLICT,

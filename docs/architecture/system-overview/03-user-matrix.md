@@ -400,10 +400,10 @@ APV-02             →  คุณเอ ≠ คุณบี  →  ผ่าน
 | 9 | `approve` | `pending_approval` | `submitted` \| `approved` | decider | — | `note` |
 | 10 | `reject` | `pending_approval` | `rejected` | decider | — | `note`✱ |
 | 11 | `send_back` | `pending_approval` | `returned` \| `in_progress` | decider | — | `note`✱ |
-| 12 | `cancel` | `draft`, `submitted`, `returned`, `in_progress`, `on_hold`, `pending_approval`, `approved` | `cancelled` | requester_or_lead | `request.cancel.any` | `reason`✱ |
+| 12 | `cancel` | `draft`, `submitted`, `returned`, `in_progress`, `on_hold`, `pending_approval`, `approved` | `cancelled` | requester_or_lead | `request.cancel.any` | `reason`✱, `sub_requests` (✱ เมื่อมีใบลูกค้าง) |
 | 13 | `close` | `approved` | `closed` | **requester** | — | `note` |
 | 14 | `comment` | ทุกสถานะที่ยังไม่ terminal (8) | ไม่เปลี่ยน | viewer | — | `body`✱ |
-| 15 | `create_child` | ทุกสถานะที่ยังไม่ terminal (8) | ไม่เปลี่ยน | viewer | — | `type_code`✱, `form_data`✱, `receiver_user_id`✱ |
+| 15 | `create_child` | ทุกสถานะยกเว้น `cancelled`, `rejected` (9) | ไม่เปลี่ยน | party (ผู้ขอ, ผู้รับผิดชอบ, หัวหน้าทีมผู้รับ) | — | `type_code`✱, `form_data`✱, `receiver_user_id`✱ |
 
 ✱ = บังคับ
 

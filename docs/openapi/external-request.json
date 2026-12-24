@@ -27,6 +27,7 @@
             "name": "q",
             "required": false,
             "in": "query",
+            "description": "ส่งเป็น `search` ก็ได้",
             "schema": {
               "example": "pre-sales",
               "type": "string"
@@ -339,7 +340,7 @@
             }
           },
           "409": {
-            "description": "`REQ_STATE_INVALID` — ทำ action นี้ไม่ได้ในสถานะปัจจุบัน (เช่นสั่ง `receive` ซ้ำ); `REQ_CHILDREN_OPEN` — ปิดใบพ่อทั้งที่ใบลูกยังเปิดอยู่; `IDEMPOTENCY_KEY_REUSED` — ใช้ `Idempotency-Key` เดิมกับ body ที่ต่างออกไป",
+            "description": "`REQ_STATE_INVALID` — ทำ action นี้ไม่ได้ในสถานะปัจจุบัน (เช่นสั่ง `receive` ซ้ำ); `REQ_SUB_CHOICE_REQUIRED` — ยกเลิกคำขอที่มีคำขอย่อยค้างโดยไม่ส่ง `sub_requests`; `IDEMPOTENCY_KEY_REUSED` — ใช้ `Idempotency-Key` เดิมกับ body ที่ต่างออกไป",
             "content": {
               "application/json": {
                 "schema": {
@@ -486,7 +487,7 @@
             "name": "q",
             "required": false,
             "in": "query",
-            "description": "ค้นหาเลขที่ / อ้างอิง",
+            "description": "ค้นหาเลขที่ / อ้างอิง · ส่งเป็น `search` ก็ได้",
             "schema": {
               "type": "string"
             }
@@ -659,7 +660,7 @@
             "name": "q",
             "required": false,
             "in": "query",
-            "description": "ค้นหาเลขที่ / อ้างอิง",
+            "description": "ค้นหาเลขที่ / อ้างอิง · ส่งเป็น `search` ก็ได้",
             "schema": {
               "type": "string"
             }
@@ -813,7 +814,7 @@
             "name": "q",
             "required": false,
             "in": "query",
-            "description": "ค้นจากชื่อ ชื่อผู้ใช้ หรืออีเมล",
+            "description": "ค้นจากชื่อ ชื่อผู้ใช้ หรืออีเมล · ส่งเป็น `search` ก็ได้",
             "schema": {
               "example": "ชนะกุล",
               "type": "string"
@@ -1146,7 +1147,7 @@
     },
     "/api/v1/request/requests/{ref}/actions/{action}": {
       "post": {
-        "description": "`:action` ต้องเป็นค่าที่ `GET request/requests/{ref}/actions` คืนมาสำหรับคนนี้ **ณ ตอนนั้น** — รายการใน enum คือ action ทั้งหมดที่ระบบมี ไม่ใช่ที่ทำได้ตอนนี้\n\n**แต่ละ action ใช้คีย์ไม่เหมือนกัน และสลับกันไม่ได้**\n\n| action | คีย์ที่ต้องส่ง |\n|---|---|\n| `receive` | — |\n| `assign` | `assignee_user_id` (uuid) |\n| `hold`, `cancel` | `reason` |\n| `resume`, `close` | `note` (ไม่บังคับ) |\n| `complete` | `receiver_form_data` — **คนละฟอร์มกับตอนเปิดคำขอ** |\n| `return` | `reason_code` จาก `return_reason_codes` ของประเภทนั้น + `note` |\n| `resubmit` | `form_data` **ทั้งใบ** ระบบแทนที่ทั้งก้อนแล้วตรวจ required ใหม่ |\n| `approve` | `note` |\n| `reject`, `send_back` | `note` **บังคับ** ว่างแล้วได้ `400 VALIDATION_FAILED` |\n| `comment` | `body` |\n\nความยาวสูงสุด `reason`/`note` 2,000 ตัวอักษร · `body` 4,000\n\n`comment` คืนตัว comment ที่เพิ่งเขียน (ExternalCommentDto) ส่วน action อื่นคืนคำขอหลังเปลี่ยนสถานะ (ExternalRequestDto)",
+        "description": "`:action` ต้องเป็นค่าที่ `GET request/requests/{ref}/actions` คืนมาสำหรับคนนี้ **ณ ตอนนั้น** — รายการใน enum คือ action ทั้งหมดที่ระบบมี ไม่ใช่ที่ทำได้ตอนนี้\n\n**แต่ละ action ใช้คีย์ไม่เหมือนกัน และสลับกันไม่ได้**\n\n| action | คีย์ที่ต้องส่ง |\n|---|---|\n| `receive` | — |\n| `assign` | `assignee_user_id` (uuid) + `sub_request_ids` (ไม่บังคับ) คำขอย่อยที่โอนไปด้วย |\n| `transfer` | `assignee_user_id` (uuid) คนในทีมผู้รับ + `note`, `sub_request_ids` (ไม่บังคับ) — หัวหน้าทีมเท่านั้น |\n| `hold` | `reason` |\n| `cancel` | `reason` + `sub_requests` (`cancel` = ยกเลิกคำขอย่อยทุกชั้นด้วย, `keep` = ให้ทำต่อ) **บังคับเมื่อมีคำขอย่อยที่ยังไม่จบ** ไม่ส่งได้ `409 REQ_SUB_CHOICE_REQUIRED` พร้อมเลขที่ใน `details` |\n| `resume`, `close` | `note` (ไม่บังคับ) |\n| `reopen` | `reason` — ผู้ขอส่งงานที่เสร็จสิ้นแล้วกลับไปให้ผู้รับผิดชอบคนเดิมแก้ |\n| `complete` | `receiver_form_data` — **คนละฟอร์มกับตอนเปิดคำขอ** |\n| `return` | `reason_code` จาก `return_reason_codes` ของประเภทนั้น + `note` (ประเภทที่ไม่มีรายการ: `note` อย่างเดียว) |\n| `resubmit` | `form_data` **ทั้งใบ** ระบบแทนที่ทั้งก้อนแล้วตรวจ required ใหม่ |\n| `change_receiver` | `receiver_user_id` และ/หรือ `receiver_org_unit_id` อย่างน้อยหนึ่งอย่าง (ผู้ขอ; ตอนถูกส่งกลับหรือยังไม่มีใครรับ) |\n| `approve` | `note` |\n| `reject`, `send_back` | `note` **บังคับ** ว่างแล้วได้ `400 VALIDATION_FAILED` |\n| `comment` | `body` |\n\nความยาวสูงสุด `reason`/`note` 2,000 ตัวอักษร · `body` 4,000\n\n`comment` คืนตัว comment ที่เพิ่งเขียน (ExternalCommentDto) ส่วน action อื่นคืนคำขอหลังเปลี่ยนสถานะ (ExternalRequestDto)",
         "operationId": "RequestController_perform",
         "parameters": [
           {
@@ -1188,6 +1189,8 @@
                 "resubmit",
                 "receive",
                 "assign",
+                "transfer",
+                "change_receiver",
                 "hold",
                 "resume",
                 "complete",
@@ -1198,6 +1201,7 @@
                 "send_back",
                 "cancel",
                 "close",
+                "reopen",
                 "comment"
               ],
               "type": "string"
@@ -1292,7 +1296,7 @@
             }
           },
           "409": {
-            "description": "`REQ_STATE_INVALID` — ทำ action นี้ไม่ได้ในสถานะปัจจุบัน (เช่นสั่ง `receive` ซ้ำ); `REQ_CHILDREN_OPEN` — ปิดใบพ่อทั้งที่ใบลูกยังเปิดอยู่; `IDEMPOTENCY_KEY_REUSED` — ใช้ `Idempotency-Key` เดิมกับ body ที่ต่างออกไป",
+            "description": "`REQ_STATE_INVALID` — ทำ action นี้ไม่ได้ในสถานะปัจจุบัน (เช่นสั่ง `receive` ซ้ำ); `REQ_SUB_CHOICE_REQUIRED` — ยกเลิกคำขอที่มีคำขอย่อยค้างโดยไม่ส่ง `sub_requests`; `IDEMPOTENCY_KEY_REUSED` — ใช้ `Idempotency-Key` เดิมกับ body ที่ต่างออกไป",
             "content": {
               "application/json": {
                 "schema": {
@@ -1547,7 +1551,7 @@
     },
     "/api/v1/request/intake": {
       "post": {
-        "description": "ไม่ต้องส่ง `X-Acting-User` — คำขอนี้มี `source: \"system\"` และ timeline บันทึกบัญชีบริการ ถ้าต้องการให้ timeline เป็นชื่อคน ใช้ `POST /api/v1/request/requests` พร้อม `X-Acting-User` แทน",
+        "description": "ไม่ต้องส่ง `X-Acting-User` — คำขอนี้มี `source: \"system\"` และ timeline บันทึกบัญชีบริการ · ไม่ส่ง `requester_user_id` = ผู้ยื่นเป็น \"system (ชื่อ API key)\" · ถ้าต้องการให้ timeline เป็นชื่อคน ใช้ `POST /api/v1/request/requests` พร้อม `X-Acting-User` แทน",
         "operationId": "RequestIntakeController_create",
         "parameters": [
           {
@@ -1836,7 +1840,7 @@
           },
           "requester_user_id": {
             "type": "string",
-            "description": "The person this request belongs to.",
+            "description": "The person this request belongs to. Omit to file it as \"system (<API key name>)\".",
             "minLength": 1
           },
           "company_id": {
@@ -1867,7 +1871,6 @@
         },
         "required": [
           "company_id",
-          "requester_user_id",
           "type_code"
         ]
       },
@@ -1918,16 +1921,39 @@
             "description": "**`assign`** — id ของคนที่จะถือเรื่องต่อ ต้องเป็น `id` ไม่ใช่อีเมลหรือชื่อ",
             "example": "e0e90f78-98d3-4b74-b2bd-94e05700f989"
           },
+          "sub_request_ids": {
+            "description": "**`assign`, `transfer`** — uuid ของคำขอย่อยชั้นแรกที่ผู้รับผิดชอบเดิมสร้างและยังไม่จบ คนใหม่จะเป็นผู้ขอของใบเหล่านั้นแทน · ไม่ส่ง = ไม่โอน",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "receiver_user_id": {
+            "type": "string",
+            "description": "**`change_receiver`** — id ของผู้รับเรื่องคนใหม่ · ไม่ส่ง = เข้าคิวของทีมใน `receiver_org_unit_id` · ใช้ได้ตอนคำขอถูกส่งกลับ หรือส่งแล้วแต่ยังไม่มีใครรับเรื่อง"
+          },
+          "receiver_org_unit_id": {
+            "type": "string",
+            "description": "**`change_receiver`** — id ของทีมผู้รับใหม่ · ต้องส่งอย่างน้อยหนึ่งอย่างกับ `receiver_user_id`"
+          },
           "reason_code": {
             "type": "string",
-            "description": "**`return`** — ต้องเป็นรหัสจาก `return_reason_codes` ของประเภทนั้น รหัสนอกรายการถูกปฏิเสธ (REQ-04) — รายการมีไว้ให้นับสาเหตุการตีกลับได้",
+            "description": "**`return`** — ต้องเป็นรหัสจาก `return_reason_codes` ของประเภทนั้น รหัสนอกรายการถูกปฏิเสธ (REQ-04) — รายการมีไว้ให้นับสาเหตุการตีกลับได้ · ถ้าประเภทนั้นไม่มี `return_reason_codes` ไม่ต้องส่ง แต่ต้องส่ง `note` แทน",
             "example": "INFO_INCOMPLETE"
           },
           "reason": {
             "type": "string",
-            "description": "**`hold`, `cancel`** — เหตุผล (สองตัวนี้ใช้ `reason` ไม่ใช่ `note`)",
+            "description": "**`hold`, `cancel`, `reopen`** — เหตุผล (สามตัวนี้ใช้ `reason` ไม่ใช่ `note`)",
             "maxLength": 2000,
             "example": "รอใบเสนอราคาจาก vendor"
+          },
+          "sub_requests": {
+            "type": "string",
+            "enum": [
+              "cancel",
+              "keep"
+            ],
+            "description": "**`cancel`** — คำขอย่อยที่ยังไม่จบ ทุกชั้น: `cancel` = ยกเลิกด้วย · `keep` = ให้ทำต่อ · บังคับเมื่อมีคำขอย่อยที่ยกเลิกได้"
           },
           "body": {
             "type": "string",
@@ -1940,6 +1966,11 @@
             "description": "**`approve`, `reject`, `send_back`** — เหตุผลการตัดสิน **บังคับทั้งสามตัว** ส่ง body ว่างหรือเว้นวรรคล้วนจะได้ `400 VALIDATION_FAILED` (field `note`, reason `required`) (สามตัวนี้ใช้ `note` ไม่ใช่ `reason`) · **`resume`, `close`, `return`** — หมายเหตุเพิ่มเติม ไม่บังคับ",
             "maxLength": 2000,
             "example": "ตรวจแล้ว ถูกต้อง"
+          },
+          "approval_step_id": {
+            "type": "string",
+            "description": "**`approve`, `reject`, `send_back`** — ไม่บังคับ: id ของขั้นอนุมัติที่การ์ด/ลิงก์นี้ส่งมาให้ตัดสิน (`approvalStepId` ที่ workflow \"อนุมัติผ่าน LINE\" ได้รับ) ถ้าขั้นนั้นตัดสินไปแล้ว ตอบ `409 CONFLICT` (field `approval_step_id`, reason `step_moved`) แทนที่จะไปตัดสินขั้นถัดไป",
+            "format": "uuid"
           }
         }
       },
@@ -2269,6 +2300,16 @@
             "type": "boolean",
             "description": "SCOPE-04 — ฟิลด์นี้ถูกปิดบังสำหรับคนที่ไม่มีสิทธิ์ `request.sensitive.read` เตือนผู้ใช้ก่อนถามได้ว่าจะอ่านย้อนกลับไม่เห็น",
             "example": true
+          },
+          "width": {
+            "type": "string",
+            "description": "สัดส่วนของแถวที่ฟิลด์นี้ใช้บนฟอร์ม (สำหรับผู้เรียกที่วาดฟอร์มเอง) ไม่มี = ใช้ค่าเริ่มต้นของผู้เรียก",
+            "enum": [
+              "third",
+              "half",
+              "full"
+            ],
+            "example": "half"
           }
         },
         "required": [

@@ -230,7 +230,7 @@ curl -s -X POST "http://192.168.31.52:3503/api/v1/request/requests" \
   }'
 ```
 
-ดูทั้งสายด้วย `tree` — **ใบแม่ปิดไม่ได้ถ้าใบลูกยังไม่จบ**
+ดูทั้งสายด้วย `tree` — ใบแม่ปิดได้แม้ใบลูกยังไม่จบ
 
 ```bash
 curl -s "http://192.168.31.52:3503/api/v1/request/requests/REQ-OSD-BS01-26090035/tree" \

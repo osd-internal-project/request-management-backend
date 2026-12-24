@@ -71,7 +71,6 @@ function serviceWith(
   const service = Object.assign(Object.create(RequestsService.prototype), {
     requests: {
       findWithType: jest.fn(() => Promise.resolve(completed(options.request))),
-      findOpenChildren: jest.fn(() => Promise.resolve([])),
     },
     approvals: {
       hasPublishedMatrix: jest.fn(() =>

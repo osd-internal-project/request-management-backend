@@ -357,7 +357,11 @@ export class BrandService implements OnModuleInit {
     }
     await this.requests.cancel(
       version.approvalRequestId,
-      { reason: 'ถอนไฟล์ฉบับนี้ออก' },
+      {
+        reason: 'ถอนไฟล์ฉบับนี้ออก',
+        // No dialog here to ask in: what was raised under it carries on (24 ธ.ค. 2569).
+        sub_requests: 'keep',
+      },
       actor,
     );
     await this.onRequestOutcome(

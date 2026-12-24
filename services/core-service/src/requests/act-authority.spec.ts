@@ -71,7 +71,7 @@ function serviceWith(request: Record<string, unknown> = ticket()) {
   const service = new RequestsService(
     {
       findWithType: jest.fn(() => Promise.resolve(request)),
-      findOpenChildren: jest.fn(() => Promise.resolve([])),
+      findOpenDescendants: jest.fn(() => Promise.resolve([])),
     } as never,
     {} as never,
     {} as never,

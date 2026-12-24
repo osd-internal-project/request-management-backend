@@ -363,7 +363,7 @@
             }
           },
           "409": {
-            "description": "`REQ_STATE_INVALID` — ทำ action นี้ไม่ได้ในสถานะปัจจุบัน (เช่นสั่ง `receive` ซ้ำ); `REQ_CHILDREN_OPEN` — ปิดใบพ่อทั้งที่ใบลูกยังเปิดอยู่; `IDEMPOTENCY_KEY_REUSED` — ใช้ `Idempotency-Key` เดิมกับ body ที่ต่างออกไป",
+            "description": "`REQ_STATE_INVALID` — ทำ action นี้ไม่ได้ในสถานะปัจจุบัน (เช่นสั่ง `receive` ซ้ำ); `REQ_SUB_CHOICE_REQUIRED` — ยกเลิกคำขอที่มีคำขอย่อยค้างโดยไม่ส่ง `sub_requests`; `IDEMPOTENCY_KEY_REUSED` — ใช้ `Idempotency-Key` เดิมกับ body ที่ต่างออกไป",
             "content": {
               "application/json": {
                 "schema": {
@@ -1316,7 +1316,7 @@
             }
           },
           "409": {
-            "description": "`REQ_STATE_INVALID` — ทำ action นี้ไม่ได้ในสถานะปัจจุบัน (เช่นสั่ง `receive` ซ้ำ); `REQ_CHILDREN_OPEN` — ปิดใบพ่อทั้งที่ใบลูกยังเปิดอยู่; `IDEMPOTENCY_KEY_REUSED` — ใช้ `Idempotency-Key` เดิมกับ body ที่ต่างออกไป",
+            "description": "`REQ_STATE_INVALID` — ทำ action นี้ไม่ได้ในสถานะปัจจุบัน (เช่นสั่ง `receive` ซ้ำ); `REQ_SUB_CHOICE_REQUIRED` — ยกเลิกคำขอที่มีคำขอย่อยค้างโดยไม่ส่ง `sub_requests`; `IDEMPOTENCY_KEY_REUSED` — ใช้ `Idempotency-Key` เดิมกับ body ที่ต่างออกไป",
             "content": {
               "application/json": {
                 "schema": {
@@ -17038,6 +17038,13 @@
             "description": "**`assign`** — id ของคนที่จะถือเรื่องต่อ ต้องเป็น `id` ไม่ใช่อีเมลหรือชื่อ",
             "example": "e0e90f78-98d3-4b74-b2bd-94e05700f989"
           },
+          "sub_request_ids": {
+            "description": "**`assign`, `transfer`** — uuid ของคำขอย่อยชั้นแรกที่ผู้รับผิดชอบเดิมสร้างและยังไม่จบ คนใหม่จะเป็นผู้ขอของใบเหล่านั้นแทน · ไม่ส่ง = ไม่โอน",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "reason_code": {
             "type": "string",
             "description": "**`return`** — ต้องเป็นรหัสจาก `return_reason_codes` ของประเภทนั้น รหัสนอกรายการถูกปฏิเสธ (REQ-04) — รายการมีไว้ให้นับสาเหตุการตีกลับได้",
@@ -17048,6 +17055,14 @@
             "description": "**`hold`, `cancel`** — เหตุผล (สองตัวนี้ใช้ `reason` ไม่ใช่ `note`)",
             "maxLength": 2000,
             "example": "รอใบเสนอราคาจาก vendor"
+          },
+          "sub_requests": {
+            "type": "string",
+            "enum": [
+              "cancel",
+              "keep"
+            ],
+            "description": "**`cancel`** — คำขอย่อยที่ยังไม่จบ ทุกชั้น: `cancel` = ยกเลิกด้วย · `keep` = ให้ทำต่อ · บังคับเมื่อมีคำขอย่อยที่ยกเลิกได้"
           },
           "body": {
             "type": "string",

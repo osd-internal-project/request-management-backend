@@ -34,13 +34,13 @@ sub-flow ในไฟล์นี้ใช้ได้กับคำขอท�
 | [REQ-ADVANCE](#req-advance) | เลื่อนไปขั้นถัดไป เลือกทางแยก หรือปิดงาน | ผู้ถือขั้น | `advance {to_step}` |
 | [REQ-RETURN](#req-return) | ส่งกลับให้ผู้ขอแก้ แล้วยื่นใหม่ | ผู้รับ / หัวหน้า → ผู้ขอ | v1 `return` + `resubmit` · v2 `advance` ถอยกลับ |
 | [REQ-HOLD](#req-hold) | พักงาน แล้วทำต่อ | ผู้ถืองาน | `hold` · `resume` |
-| [REQ-CANCEL](#req-cancel) | ยกเลิกคำขอ | ผู้ขอ / หัวหน้า | `cancel {reason}` |
+| [REQ-CANCEL](#req-cancel) | ยกเลิกคำขอ | ผู้ขอ / หัวหน้า | `cancel {reason, sub_requests}` |
 | [REQ-CLOSE](#req-close) | ผู้ขอรับผลและปิดคำขอ | ผู้ขอ | v1 `close` · v2 `advance END` |
 | [REQ-VIEW](#req-view) | เปิดดูคำขอและ action ที่ทำได้ | ทุกคนที่มองเห็นคำขอ | `GET requests/:ref` · `GET requests/:ref/actions` |
 | [REQ-SEARCH](#req-search) | ดูคิวงาน ค้นหา และนับจำนวน | ทุกคน | `GET requests` · `GET requests/summary` |
 | [REQ-COMMENT](#req-comment) | เขียนคอมเมนต์ | ทุกคนที่มองเห็นคำขอ | `comment {body}` |
 | [REQ-ATTACH](#req-attach) | แนบไฟล์ | ผู้ขอ / ผู้ถือขั้น | `POST requests/:id/attachments` (core) |
-| [REQ-CHILD](#req-child) | เปิดคำขอลูก และดูสายคำขอ | ทุกคนที่มองเห็นคำขอ | `create_child` · `GET requests/:ref/tree` |
+| [REQ-CHILD](#req-child) | เปิดคำขอลูก และดูสายคำขอ | เปิด: ผู้ขอ / ผู้รับผิดชอบ / หัวหน้าทีมผู้รับ · ดู: ทุกคนที่มองเห็นคำขอ | `create_child` · `GET requests/:ref/tree` |
 | [REQ-NOTIFY](#req-notify) | แจ้งคนถัดไป เมื่อสถานะหรือขั้นเปลี่ยน | ระบบ → workflow | event → webhook · LINE `PROPOSED` |
 
 ---
@@ -304,10 +304,13 @@ flowchart LR
 
 | ขั้น | ใครทำ | API / MCP | เข้า | ออก |
 |---|---|---|---|---|
-| เปิดคำขอลูก | ทุกคนที่มองเห็นคำขอ | `actions/create_child` | `type_code`, `form_data`, `receiver_user_id` | คำขอใหม่ที่มี parent |
+| เปิดคำขอลูก | ผู้ขอ / ผู้รับผิดชอบ / หัวหน้าทีมผู้รับ (คนอื่น `403`) | `actions/create_child` | `type_code`, `form_data`, `receiver_user_id` | คำขอใหม่ที่มี parent |
 | ดูสายคำขอ | ทุกคน | `GET request/requests/:ref/tree` · `request_get_requests_ref_tree` | `ref` | ต้นไม้ของคำขอแม่และลูก |
 
-- คำขอแม่จะปิดไม่ได้ ถ้าคำขอลูกยังอยู่ในสถานะที่ยังไม่จบ (`OPEN_STATUSES`) แชท C-21
+- คำขอลูกไม่กันคำขอแม่ (24 ธ.ค. 2569) แม่เสร็จหรือปิดได้ทั้งที่ลูกยังไม่จบ แชท C-21
+- เปิดใต้แม่ที่ปิดแล้วได้ ใต้แม่ที่ยกเลิกหรือไม่อนุมัติได้ `409 REQ_STATE_INVALID`
+- ยกเลิกแม่ที่มีลูกค้าง ต้องส่ง `sub_requests`: `cancel` (ทุกชั้น) หรือ `keep` ไม่ส่งได้ `409 REQ_SUB_CHOICE_REQUIRED`
+- `assign` / `transfer` แม่ ส่ง `sub_request_ids` เพื่อให้คนใหม่เป็นผู้ขอของลูกที่ผู้รับผิดชอบเดิมสร้าง
 
 ## REQ-NOTIFY
 

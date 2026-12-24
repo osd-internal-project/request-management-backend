@@ -61,7 +61,8 @@ node ที่มีแต่ชื่อ action ถือว่าเขีย�
 | `rejected` `closed` `cancelled` | **ไม่มีเลย** — terminal | 0 |
 
 **ที่มาของสามชุดที่ไม่ได้เขียนสถานะด้วยมือ**
-- `assign` `comment` `create_child` ใช้ `LIVE_STATUSES` = ทุกสถานะยกเว้น terminal (8 ตัว)
+- `assign` `comment` ใช้ `LIVE_STATUSES` = ทุกสถานะยกเว้น terminal (8 ตัว)
+- `create_child` = ทุกสถานะยกเว้น `cancelled` `rejected` (รวม `closed`) และเฉพาะผู้ขอ ผู้รับผิดชอบ หัวหน้าทีมผู้รับ
 - `cancel` ใช้ `statusesLeadingTo('cancelled')` = 7 ตัว — **`completed` ไม่อยู่ในนั้น**
   เพราะ `REQUEST_TRANSITIONS.completed = ['pending_approval', 'approved']`
 - ที่เหลือเขียน `from` ตรง ๆ ในตาราง `ACTIONS`
@@ -261,7 +262,6 @@ flowchart TD
   CPA --> CPB{"status ที่คืนมา"}:::dec
   CPB -->|"pending_approval"| CPY2["'ส่งตรวจแล้วครับ รอผู้อนุมัติ'<br/>type นี้มีตารางอำนาจ"]:::say
   CPB -->|"approved"| CPY3["'งานเสร็จแล้วครับ รอผู้ขอปิดเรื่อง'<br/>type นี้ไม่มีตารางอำนาจ"]:::say
-  CPA -->|"409 REQ_CHILDREN_OPEN"| CPE["'ยังมีคำขอลูกที่ไม่จบครับ'<br/>→ เรียก #8 บอกว่าใบไหนค้าง"]:::dead
 
   W -->|"ตีกลับ"| RT(["ข้อมูลไม่ครบ ขอตีกลับ"]):::usr
   RT --> RTF["#2 GET .../form<br/>อ่าน return_reason_codes"]:::api
@@ -357,7 +357,7 @@ flowchart TD
   CH2 --> CHY["'เปิดคำขอลูกเลขที่ Y แล้วครับ'<br/>แสดง: requestNo · parentRequestId · ancestorIds"]:::say
 
   CH2 -.-> CHN["<b>create_child ห้ามยิง</b><br/>อยู่ใน action enum และอาจโผล่ใน #6<br/>แต่ POST .../actions/create_child = 400 เสมอ<br/>มันเป็นข้อมูลว่า 'แตกใบลูกได้' ไม่ใช่ปุ่ม · G-09"]:::note
-  TRY -.-> TRN["ใช้ตอบว่าทำไม complete ไม่ได้<br/>ใบลูกใน OPEN_STATUSES กันใบแม่ไว้"]:::note
+  TRY -.-> TRN["ใช้บอกว่างานส่วนไหนยังค้าง<br/>ใบลูกไม่กันใบแม่ (24 ธ.ค. 2569)"]:::note
 
   classDef usr fill:#fdeaea,stroke:#c26,stroke-width:1.5px,color:#111
   classDef say fill:#eaf6ee,stroke:#2C7A5B,color:#111
@@ -380,9 +380,8 @@ flowchart TD
 
   E -->|"422 REQ_FIELD_MISSING"| E2["'ยังขาด: &lt;details[].reason&gt;'<br/>ถามเฉพาะฟิลด์ที่ขาด<br/>ตารางรายงานเป็น lines[2].qty"]:::say
   E -->|"422 REQ_DOC_MISSING"| E3["'ต้องแนบ &lt;ชื่อเอกสาร&gt;<br/>ซึ่งแนบผ่านแชทไม่ได้ครับ'<br/>→ ชี้ไปหน้าเว็บ · G-04"]:::dead
-  E -->|"409 REQ_CHILDREN_OPEN"| E4["'ยังมีคำขอลูกที่ไม่จบครับ'"]:::say
-  E4 --> R4["#8 tree"]:::api
-  R4 --> R4Y["บอกว่าใบลูกใบไหนยังค้าง"]:::say
+  E -->|"409 REQ_SUB_CHOICE_REQUIRED"| E4["'มีคำขอลูกที่ยังไม่จบ: &lt;details[].reason&gt;<br/>จะยกเลิกด้วย หรือให้ทำต่อครับ'"]:::say
+  E4 --> R4["#7 cancel ใหม่<br/>{ reason, sub_requests: cancel | keep }"]:::api
 
   E -->|"409 APV_NOT_YOUR_TURN"| E5["'ยังไม่ถึงชั้นของคุณ<br/>หรือมีคนตัดสินไปแล้วครับ'"]:::say
   E -->|"403 FORBIDDEN"| E6["'คุณไม่มีสิทธิ์ทำสิ่งนี้กับใบนี้ครับ'<br/>→ เรียก #6 ใหม่ เสนอเฉพาะที่ทำได้"]:::say
@@ -862,8 +861,8 @@ endpoint นี้ **สร้าง draft แล้ว submit ให้ใน�
 | `pending_approval` | type นี้มีตารางอำนาจ → รอผู้อนุมัติตรวจผลงาน |
 | `approved` | type นี้ไม่มีตารางอำนาจ → ผลงานถือว่าผ่าน รอผู้ขอปิดเรื่อง |
 
-**ทำ complete ไม่ได้ถ้ายังมีคำขอลูกค้างอยู่** → `REQ_CHILDREN_OPEN`
-ให้เรียก **#8** มาบอกผู้ใช้ว่าใบลูกใบไหนยังไม่จบ
+**คำขอลูกที่ยังค้างไม่กัน complete** (24 ธ.ค. 2569)
+เรียก **#8** ได้ถ้าอยากบอกผู้ใช้ว่าใบลูกใบไหนยังไม่จบ
 
 **⚠️ G-01** เหมือน C-03 — `receiver_form_schema` เป็น JSON Schema ดิบเช่นกัน
 
@@ -983,6 +982,7 @@ endpoint นี้ **สร้าง draft แล้ว submit ให้ใน�
 
 `reason` **บังคับ** · ปลายทาง `cancelled` เป็น terminal — **ย้อนไม่ได้**
 §8.1 บังคับ **ยืนยันสองชั้น** สำหรับ action นี้
+ถ้ามีคำขอลูกที่ยังไม่จบ ต้องส่ง `sub_requests` ด้วย ไม่งั้นได้ `REQ_SUB_CHOICE_REQUIRED`
 
 > **Aiyara:**
 > ```
@@ -1035,7 +1035,7 @@ endpoint นี้ **สร้าง draft แล้ว submit ให้ใน�
 #8  GET /external/requests/{ref}/tree
 ```
 คืนใบแม่ + ใบลูกทั้งหมด · **เป็น endpoint เดียวที่คืน `displayName` ของคน** (G-06)
-ใช้ตอบคำถามว่าทำไม complete ไม่ได้ (`REQ_CHILDREN_OPEN`)
+ใช้ตอบคำถามว่างานส่วนไหนยังไม่จบ
 
 **เปิดคำขอลูก**
 ```
@@ -1095,7 +1095,7 @@ Error ทุกตัวมีรูปแบบเดียว `{ code, message
 | `REQ_FIELD_MISSING` | 422 | "ยังขาด: <ชื่อไทยจาก `details[].reason`>" | ถามเฉพาะที่ขาด **ห้ามถามใหม่ทั้งใบ** |
 | `REQ_DOC_MISSING` | 422 | "ต้องแนบ <ชื่อเอกสาร> ซึ่งแนบผ่านแชทไม่ได้ ต้องไปแนบที่หน้าเว็บครับ" | ชี้ไปหน้าเว็บ |
 | `REQ_STATE_INVALID` | 409 | "คำขอใบนี้เปลี่ยนสถานะไปแล้วครับ" | เรียก #5 + #6 ใหม่แล้วเสนอตัวเลือกใหม่ |
-| `REQ_CHILDREN_OPEN` | 409 | "ยังมีคำขอลูกที่ไม่จบ ปิดใบนี้ไม่ได้ครับ" | เรียก #8 บอกว่าใบไหนค้าง |
+| `REQ_SUB_CHOICE_REQUIRED` | 409 | "มีคำขอลูกที่ยังไม่จบ จะยกเลิกด้วย หรือให้ทำต่อครับ" | ถามผู้ใช้ แล้วยิง `cancel` ใหม่พร้อม `sub_requests` เป็น `cancel` หรือ `keep` ห้ามเลือกแทน |
 | `REQ_TYPE_INACTIVE` | 409 | "ประเภทคำขอนี้ถูกปิดใช้งานแล้วครับ" | เรียก #1 ใหม่ |
 | `APV_NOT_YOUR_TURN` | 409 | "ยังไม่ถึงชั้นของคุณ หรือมีคนตัดสินไปแล้วครับ" | เรียก #5 ดูสถานะจริง |
 | `IDEMPOTENCY_KEY_REUSED` | 409 | (ไม่ต้องบอกผู้ใช้) | key เดิม body ต่าง — สร้าง key ใหม่ |

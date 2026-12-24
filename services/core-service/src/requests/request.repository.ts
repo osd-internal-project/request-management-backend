@@ -15,6 +15,7 @@ import type {
 } from '@prisma/client';
 import { withFileNumbers } from '../files/stored-files';
 import { withMovedPeople, type MovedPeople } from './request-moves';
+import { OPEN_SUB_REQUEST_SELECT, type OpenSubRequest } from './sub-requests';
 
 /** Statuses that still sit in somebody's queue — what auto-receive balances on. */
 const OPEN_FOR_LOAD: readonly RequestStatus[] = [
@@ -532,41 +533,43 @@ export class RequestRepository extends BaseRepository<
     return load;
   }
 
-  /** Direct children still running — what blocks a parent's completion. */
-  findOpenChildren(
-    parentRequestId: string,
+  /** Everything still open under a request, at every level, oldest first. */
+  findOpenDescendants(
+    request: { readonly id: string; readonly companyId: string },
     openStatuses: readonly RequestStatus[],
     option?: TxOption,
-  ): Promise<{ id: string; requestNo: string | null }[]> {
+  ): Promise<OpenSubRequest[]> {
     const client = option?.prisma ?? this.prisma;
 
     return client.request.findMany({
-      where: { parentRequestId, status: { in: [...openStatuses] } },
-      select: { id: true, requestNo: true },
+      where: {
+        companyId: request.companyId,
+        ancestorIds: { has: request.id },
+        status: { in: [...openStatuses] },
+      },
+      select: OPEN_SUB_REQUEST_SELECT,
       orderBy: { createdAt: 'asc' },
     });
   }
 
   findChildTypes(
-    parentRequestId: string,
+    parent: { readonly id: string; readonly companyId: string },
     option?: TxOption,
   ): Promise<
     {
       typeCode: string;
       status: RequestStatus;
       parentStepCode: string | null;
-      requestNo: string | null;
     }[]
   > {
     const client = option?.prisma ?? this.prisma;
 
     return client.request.findMany({
-      where: { parentRequestId },
+      where: { companyId: parent.companyId, parentRequestId: parent.id },
       select: {
         typeCode: true,
         status: true,
         parentStepCode: true,
-        requestNo: true,
       },
     });
   }

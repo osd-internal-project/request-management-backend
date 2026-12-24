@@ -399,6 +399,7 @@ export class RequestApiService {
               'assignee_user_id',
             ),
             note: dto.note,
+            sub_request_ids: dto.sub_request_ids,
           },
           actor,
         );
@@ -411,6 +412,7 @@ export class RequestApiService {
               'assignee_user_id',
             ),
             note: dto.note,
+            sub_request_ids: dto.sub_request_ids,
           },
           actor,
         );
@@ -456,7 +458,10 @@ export class RequestApiService {
       case 'cancel':
         return this.requests.cancel(
           id,
-          { reason: required(dto.reason, 'reason') },
+          {
+            reason: required(dto.reason, 'reason'),
+            sub_requests: dto.sub_requests,
+          },
           actor,
         );
       case 'close':

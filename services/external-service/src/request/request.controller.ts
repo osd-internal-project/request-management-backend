@@ -357,9 +357,10 @@ export class RequestController {
       '| action | คีย์ที่ต้องส่ง |\n' +
       '|---|---|\n' +
       '| `receive` | — |\n' +
-      '| `assign` | `assignee_user_id` (uuid) |\n' +
-      '| `transfer` | `assignee_user_id` (uuid) คนในทีมผู้รับ + `note` (ไม่บังคับ) — หัวหน้าทีมเท่านั้น |\n' +
-      '| `hold`, `cancel` | `reason` |\n' +
+      '| `assign` | `assignee_user_id` (uuid) + `sub_request_ids` (ไม่บังคับ) คำขอย่อยที่โอนไปด้วย |\n' +
+      '| `transfer` | `assignee_user_id` (uuid) คนในทีมผู้รับ + `note`, `sub_request_ids` (ไม่บังคับ) — หัวหน้าทีมเท่านั้น |\n' +
+      '| `hold` | `reason` |\n' +
+      '| `cancel` | `reason` + `sub_requests` (`cancel` = ยกเลิกคำขอย่อยทุกชั้นด้วย, `keep` = ให้ทำต่อ) **บังคับเมื่อมีคำขอย่อยที่ยังไม่จบ** ไม่ส่งได้ `409 REQ_SUB_CHOICE_REQUIRED` พร้อมเลขที่ใน `details` |\n' +
       '| `resume`, `close` | `note` (ไม่บังคับ) |\n' +
       '| `reopen` | `reason` — ผู้ขอส่งงานที่เสร็จสิ้นแล้วกลับไปให้ผู้รับผิดชอบคนเดิมแก้ |\n' +
       '| `complete` | `receiver_form_data` — **คนละฟอร์มกับตอนเปิดคำขอ** |\n' +

@@ -27,7 +27,7 @@ Base URL `<host>/api/v1` — controller prefix `request`
 | 5 | `GET request/requests/{ref}` | ดูรายละเอียดหนึ่งใบ | `id` · `status` · `formData` · `comments[]` · `approvalCases[]` · **ชื่อครบสามคน** |
 | 6 | `GET request/requests/{ref}/actions` | **ก่อนเสนอตัวเลือกทุกครั้ง** | `actions[].action` · `actions[].fields[]` · **`can_create_child`** |
 | 7 | `POST request/requests/{ref}/actions/{action}` | ลงมือทำ | คำขอหลังเปลี่ยนสถานะ (หรือ comment ถ้า action = `comment`) |
-| 8 | `GET request/requests/{ref}/tree` | ดูสายแม่-ลูก · หาสาเหตุ `REQ_CHILDREN_OPEN` | ใบแม่ + ใบลูก พร้อม `displayName` |
+| 8 | `GET request/requests/{ref}/tree` | ดูสายแม่-ลูก · บอกว่าใบไหนยังไม่จบ | ใบแม่ + ใบลูก พร้อม `displayName` |
 | **9** | `GET request/requests/summary` | ตอบ "งานค้างกี่ใบ" ในครั้งเดียว | `counts` แยกสถานะ · `open_total` · `total` · `overdue` |
 | **10** | `GET request/users` | แปลงชื่อ/อีเมลที่คนพิมพ์ → `id` ที่ API รับ | `id` `displayName` `username` `email` `position` `orgUnitId` `orgUnitName` |
 
@@ -65,6 +65,8 @@ Base URL `<host>/api/v1` — controller prefix `request`
 | `assignee_user_id` | `assign` | ✱ uuid เท่านั้น |
 | `reason_code` | `return` | ✱ ต้องอยู่ใน `return_reason_codes` ของ type |
 | `reason` (≤2000) | `hold`, `cancel` | ✱ |
+| `sub_requests` (`cancel`/`keep`) | `cancel` | ✱ เมื่อมีคำขอลูกที่ยังไม่จบ |
+| `sub_request_ids` | `assign`, `transfer` | ไม่บังคับ — คำขอลูกที่โอนไปด้วย |
 | `note` (≤2000) | `reject`, `send_back` | ✱ |
 | `note` | `approve`, `resume`, `close`, `return` | ไม่บังคับ |
 | `body` (≤4000) | `comment` | ✱ |
@@ -196,7 +198,7 @@ retry จากการที่ response หายกลางทาง ต้
 | `REQ_FIELD_MISSING` | 422 | ฟิลด์บังคับว่าง — `details` มีครบทุกฟิลด์ที่ขาด |
 | `REQ_DOC_MISSING` | 422 | เอกสารบังคับไม่ครบ |
 | `REQ_STATE_INVALID` | 409 | transition ที่ขอไม่ได้รับอนุญาตจากสถานะปัจจุบัน |
-| `REQ_CHILDREN_OPEN` | 409 | ยังมีคำขอลูกใน `OPEN_STATUSES` |
+| `REQ_SUB_CHOICE_REQUIRED` | 409 | ยกเลิกใบที่มีคำขอลูกค้างโดยไม่ส่ง `sub_requests` |
 | `REQ_TYPE_INACTIVE` | 409 | ประเภทคำขอถูกปิดใช้งาน |
 | `APV_NOT_YOUR_TURN` | 409 | ไม่ใช่ชั้นของคนนี้ หรือ case ถูก void ไปแล้ว |
 | `IDEMPOTENCY_KEY_REUSED` | 409 | key เดิมแต่ body ต่าง |

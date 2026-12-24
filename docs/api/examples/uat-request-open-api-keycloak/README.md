@@ -223,7 +223,7 @@ curl -s -X POST "$BASE/request/requests/$REQUEST_NO/actions/resume" \
 
 ทำในนาม: ผู้ขอ (`$TOKEN_REQUESTER`) · ผลที่ควรได้: **200 · สายคำขอแม่ลูก**
 
-> ใบแม่ปิดไม่ได้ถ้าใบลูกยังไม่จบ
+> ใบแม่ปิดได้แม้ใบลูกยังไม่จบ
 
 ```bash
 curl -s -X GET "$BASE/request/requests/$REQUEST_NO/tree" \

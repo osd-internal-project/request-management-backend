@@ -1,6 +1,8 @@
 import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { Expose, Transform } from 'class-transformer';
 import {
+  ArrayUnique,
+  IsArray,
   IsBoolean,
   IsIn,
   IsNotEmpty,
@@ -10,6 +12,10 @@ import {
   IsUUID,
   MaxLength,
 } from 'class-validator';
+import {
+  SUB_REQUEST_CHOICES,
+  type SubRequestChoice,
+} from '@request-management/core-service';
 import { PageQueryDto } from '@request-management/share';
 import { REQUEST_STATUSES } from './request-response.dto';
 
@@ -323,6 +329,19 @@ export class ExternalActionDto {
   @IsString()
   assignee_user_id?: string;
 
+  /** `assign`, `transfer` — sub-requests that go along. */
+  @ApiPropertyOptional({
+    type: [String],
+    description:
+      '**`assign`, `transfer`** — uuid ของคำขอย่อยชั้นแรกที่ผู้รับผิดชอบเดิมสร้างและยังไม่จบ ' +
+      'คนใหม่จะเป็นผู้ขอของใบเหล่านั้นแทน · ไม่ส่ง = ไม่โอน',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsString({ each: true })
+  sub_request_ids?: string[];
+
   /** `change_receiver` — who the requester sends it to instead. */
   @ApiPropertyOptional({
     description:
@@ -365,6 +384,17 @@ export class ExternalActionDto {
   @IsString()
   @MaxLength(2000)
   reason?: string;
+
+  /** `cancel` — what becomes of the sub-requests still open under it. */
+  @ApiPropertyOptional({
+    enum: SUB_REQUEST_CHOICES,
+    description:
+      '**`cancel`** — คำขอย่อยที่ยังไม่จบ ทุกชั้น: `cancel` = ยกเลิกด้วย · `keep` = ให้ทำต่อ · ' +
+      'บังคับเมื่อมีคำขอย่อยที่ยกเลิกได้',
+  })
+  @IsOptional()
+  @IsIn([...SUB_REQUEST_CHOICES])
+  sub_requests?: SubRequestChoice;
 
   /** `comment` — the message body. */
   @ApiPropertyOptional({
