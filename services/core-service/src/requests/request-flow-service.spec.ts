@@ -137,7 +137,6 @@ function serviceWith(options: {
   const service = new RequestsService(
     {
       findWithType: jest.fn(() => Promise.resolve(options.request)),
-      findOpenChildren: jest.fn(() => Promise.resolve([])),
       findChildTypes: jest.fn(() => Promise.resolve([])),
     } as never,
     {} as never,

@@ -1125,9 +1125,8 @@ model Request {
   ///
   /// One piece of work commonly breaks into several across departments —
   /// `06_EXAMPLE` traces ten requests over eight of them from a single customer
-  /// order. A parent cannot be completed while any child is still open, which
-  /// is what stops a chain being closed from the top while work continues
-  /// underneath it.
+  /// order. An open child never holds its parent back; only cancelling the
+  /// parent asks whether its children go too.
   parentRequestId String?
 
   /// The step of the parent's flow this request was raised in, if any.

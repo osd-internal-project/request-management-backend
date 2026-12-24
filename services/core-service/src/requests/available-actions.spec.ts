@@ -81,13 +81,13 @@ describe('the action table cannot drift from the state machine', () => {
     },
   );
 
-  it('offers nothing once a request is finished, but a sub-request under a rejected one', () => {
+  it('offers nothing once a request is finished, but a sub-request under a closed one', () => {
     const offered = (status: RequestStatus) =>
       names(availableActions(request({ status }), actor(REQUESTER)));
 
-    expect(offered('closed')).toEqual([]);
+    expect(offered('closed')).toEqual(['create_child']);
     expect(offered('cancelled')).toEqual([]);
-    expect(offered('rejected')).toEqual(['create_child']);
+    expect(offered('rejected')).toEqual([]);
   });
 
   it('names every action exactly once', () => {
@@ -145,7 +145,7 @@ describe('authority matches the handler, role by role', () => {
       const offered = names(
         availableActions(request({ status }), actor(RECEIVER)),
       );
-      expect(offered).toEqual(['comment', 'create_child']);
+      expect(offered).toEqual(['comment']);
     }
   });
 
@@ -413,7 +413,6 @@ describe('authority matches the handler, role by role', () => {
   it('leaves a stranger with only what needs no authority', () => {
     expect(names(availableActions(request(), actor(STRANGER)))).toEqual([
       'comment',
-      'create_child',
     ]);
   });
 });
@@ -446,7 +445,6 @@ describe('approval actions follow the configuration, not a hard-coded list', () 
       'reject',
       'send_back',
       'comment',
-      'create_child',
     ]);
   });
 
@@ -455,21 +453,48 @@ describe('approval actions follow the configuration, not a hard-coded list', () 
 
     expect(names(availableActions(checking, actor(STRANGER), false))).toEqual([
       'comment',
-      'create_child',
     ]);
   });
 });
 
-it('a sub-request can be raised at every status but closed and cancelled (23 ธ.ค. 2569)', () => {
-  for (const status of Object.values(RequestStatus)) {
-    for (const who of [REQUESTER, RECEIVER, ASSIGNEE]) {
-      expect(
-        names(availableActions(request({ status }), actor(who))).includes(
-          'create_child',
-        ),
-      ).toBe(!['closed', 'cancelled'].includes(status));
+describe('who may raise a sub-request, and when (24 ธ.ค. 2569)', () => {
+  const TEAM = 'unit-receiving';
+  const offered = (
+    who: Actor,
+    overrides: Partial<ActionableRequest> = {},
+  ): boolean =>
+    names(
+      availableActions(request({ receiverOrgUnitId: TEAM, ...overrides }), who),
+    ).includes('create_child');
+
+  it('is open at every status but cancelled and rejected', () => {
+    for (const status of Object.values(RequestStatus)) {
+      for (const who of [REQUESTER, ASSIGNEE]) {
+        expect(offered(actor(who), { status })).toBe(
+          !['cancelled', 'rejected'].includes(status),
+        );
+      }
     }
-  }
+  });
+
+  it('belongs to the requester, whoever is responsible now, and the receiving head', () => {
+    expect(offered(actor(REQUESTER))).toBe(true);
+    expect(offered(actor(ASSIGNEE))).toBe(true);
+    expect(offered(actor('user-lead', { ledUnitIds: [TEAM] }))).toBe(true);
+  });
+
+  it('is not for somebody who handed it on, the asking head, a stranger or a grant', () => {
+    expect(offered(actor(RECEIVER))).toBe(false);
+    expect(offered(head)).toBe(false);
+    expect(offered(actor(STRANGER))).toBe(false);
+    expect(
+      offered(
+        actor(STRANGER, {
+          scopedByPermission: { [COMPLETE]: { unitIds: [TEAM], userIds: [] } },
+        }),
+      ),
+    ).toBe(false);
+  });
 });
 
 describe('a team queue and its head (17 ธ.ค. 2569)', () => {

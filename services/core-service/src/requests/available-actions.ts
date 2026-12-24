@@ -90,6 +90,12 @@ export type Authority =
   | 'decider'
   /** Whoever holds the current flow step: the requester (or their stand-in) under a requester scope, else the carrier. */
   | 'step_holder'
+  /**
+   * The people a sub-request may come from (24 ธ.ค. 2569): whoever asked,
+   * whoever is responsible now, or a head over the receiving team. Not somebody
+   * who handed the work on, nor an approver — and no scope grant reaches it.
+   */
+  | 'party'
   /** Anybody the visibility rules already let read it. */
   | 'viewer';
 
@@ -242,7 +248,10 @@ export const ACTIONS: readonly ActionSpec[] = [
     // A v2 requester step is handed on by its holder; elsewhere this is `carrier`.
     authority: 'step_holder',
     scopePermission: 'request.complete',
-    fields: [{ name: 'assignee_user_id', required: true }],
+    fields: [
+      { name: 'assignee_user_id', required: true },
+      { name: 'sub_request_ids', required: false },
+    ],
   },
   {
     action: 'transfer',
@@ -260,6 +269,7 @@ export const ACTIONS: readonly ActionSpec[] = [
     fields: [
       { name: 'assignee_user_id', required: true },
       { name: 'note', required: false },
+      { name: 'sub_request_ids', required: false },
     ],
   },
   {
@@ -374,7 +384,11 @@ export const ACTIONS: readonly ActionSpec[] = [
     to: ['cancelled'],
     authority: 'requester_or_lead',
     scopePermission: 'request.cancel.any',
-    fields: [{ name: 'reason', required: true }],
+    fields: [
+      { name: 'reason', required: true },
+      // `cancel` / `keep` — required once a sub-request is open under it.
+      { name: 'sub_requests', required: false },
+    ],
   },
   {
     action: 'close',
@@ -407,13 +421,14 @@ export const ACTIONS: readonly ActionSpec[] = [
   {
     // A piece of work that breaks into another department's request, kept
     // linked to this one. Not a status change on this request at all.
-    // Every status but closed and cancelled (user decision 23 ธ.ค. 2569).
+    // A closed request may still lead to more; one that was called off or not
+    // approved may not (user decision 24 ธ.ค. 2569, replacing 23 ธ.ค.).
     action: 'create_child',
     from: Object.values(RequestStatus).filter(
-      (status) => status !== 'closed' && status !== 'cancelled',
+      (status) => status !== 'cancelled' && status !== 'rejected',
     ),
     to: [],
-    authority: 'viewer',
+    authority: 'party',
     scopePermission: null,
     fields: [
       { name: 'type_code', required: true },
@@ -460,10 +475,9 @@ export function hasAuthority(
     case 'receiver_or_team':
       return isReceiver || waitsForTeamOf(request, actor);
     case 'team_lead':
-      return (
-        request.receiverOrgUnitId !== null &&
-        (actor.ledUnitIds ?? []).includes(request.receiverOrgUnitId)
-      );
+      return leadsReceivingTeam(request, actor);
+    case 'party':
+      return isRequester || isCarrier || leadsReceivingTeam(request, actor);
     /*
       A grant reaches `carrier` since 7 ก.ย. 2569 — "that team may work on our
       tickets". Deliberately **not** routed through `leads()`: heads of groups
@@ -485,6 +499,16 @@ export function hasAuthority(
         ? actor.userId === (request.stepHolderUserId ?? request.requesterId)
         : isCarrier || granted;
   }
+}
+
+function leadsReceivingTeam(
+  request: Pick<ActionableRequest, 'receiverOrgUnitId'>,
+  actor: Pick<ScopeActor, 'ledUnitIds'>,
+): boolean {
+  return (
+    request.receiverOrgUnitId !== null &&
+    (actor.ledUnitIds ?? []).includes(request.receiverOrgUnitId)
+  );
 }
 
 /** Statuses whose flow steps the requester holds. */

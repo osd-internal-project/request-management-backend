@@ -77,7 +77,6 @@ function serviceWith(options: {
           options.request === undefined ? inProgressRequest() : options.request,
         ),
       ),
-      findOpenChildren: jest.fn(() => Promise.resolve([])),
       findChildTypes: jest.fn(() => Promise.resolve(options.children ?? [])),
       countWhere: jest.fn(() => Promise.resolve(0)),
     } as never,
@@ -157,80 +156,23 @@ describe('sub-request checklist: what an admin may save', () => {
   });
 });
 
-describe('sub-request checklist: which required items are still missing', () => {
-  it('ignores optional items and counts any child that was not cancelled', () => {
-    expect(
-      missingRequiredSubRequests(CHECKLIST, [
-        { typeCode: 'IT_ACCOUNT', status: 'closed' },
-      ]),
-    ).toEqual([]);
+describe('sub-request checklist: which items to warn about', () => {
+  it('ignores items with no warning and counts a child that is running or done', () => {
+    for (const status of ['draft', 'in_progress', 'closed']) {
+      expect(
+        missingRequiredSubRequests(CHECKLIST, [
+          { typeCode: 'IT_ACCOUNT', status },
+        ]),
+      ).toEqual([]);
+    }
   });
 
-  it('does not count a cancelled child', () => {
+  it.each(['cancelled', 'rejected'])('does not count a %s child', (status) => {
     expect(
       missingRequiredSubRequests(CHECKLIST, [
-        { typeCode: 'IT_ACCOUNT', status: 'cancelled' },
+        { typeCode: 'IT_ACCOUNT', status },
       ]),
     ).toEqual(['IT_ACCOUNT']);
-  });
-});
-
-describe('sub-request checklist: complete waits for the required items', () => {
-  it('refuses with REQ_SUB_REQUEST_MISSING and writes nothing', async () => {
-    expect.assertions(3);
-    const { service, updates } = serviceWith({ children: [] });
-
-    try {
-      await service.complete('req-1', principal(), 'Bearer token');
-    } catch (error) {
-      expect((error as AppError).code).toBe('REQ_SUB_REQUEST_MISSING');
-      expect((error as AppError).details).toEqual([
-        { field: 'sub_request_types', reason: 'IT_ACCOUNT' },
-      ]);
-    }
-    expect(updates).toHaveLength(0);
-  });
-
-  it('completes once every required item has a child', async () => {
-    const { service, updates } = serviceWith({
-      children: [{ typeCode: 'IT_ACCOUNT', status: 'closed' }],
-    });
-
-    await service.complete('req-1', principal(), 'Bearer token');
-
-    expect(updates.map((update) => update.status)).toEqual(['completed']);
-  });
-
-  /** REQ-01: a checklist added to the type after submit does not reach this request. */
-  it('reads the snapshot, not a type edited later', async () => {
-    const { service, updates } = serviceWith({
-      request: inProgressRequest({
-        typeSnapshot: { code: 'ONB' },
-        requestType: {
-          approvalPolicy: {},
-          subRequestTypes: [{ code: 'IT_ACCOUNT', required: true }],
-        },
-      }),
-    });
-
-    await service.complete('req-1', principal(), 'Bearer token');
-
-    expect(updates[0].status).toBe('completed');
-  });
-
-  it('refuses someone who is not carrying the request', async () => {
-    const { service, updates } = serviceWith({
-      children: [{ typeCode: 'IT_ACCOUNT', status: 'closed' }],
-    });
-
-    await expect(
-      service.complete(
-        'req-1',
-        principal({ userId: 'user-bystander' }),
-        'Bearer token',
-      ),
-    ).rejects.toThrow(AppError);
-    expect(updates).toHaveLength(0);
   });
 });
 
@@ -275,34 +217,4 @@ describe('sub-request checklist: a referenced type cannot be deleted', () => {
       });
     }
   });
-});
-
-describe('raising a sub-request under a finished parent (23 ธ.ค. 2569)', () => {
-  const raise = (status: string) =>
-    serviceWith({
-      request: inProgressRequest({ status, parentRequestId: null }),
-    }).service.create(
-      { type_code: 'EQUIP', parent_request_id: 'req-1' },
-      principal(),
-    );
-
-  it.each(['closed', 'cancelled'])(
-    'is refused once it is %s',
-    async (status) => {
-      await expect(raise(status)).rejects.toMatchObject({
-        code: 'REQ_STATE_INVALID',
-        details: [{ field: 'parent_request_id', reason: status }],
-      });
-    },
-  );
-
-  it.each(['completed', 'approved', 'rejected'])(
-    'gets past the parent check at %s',
-    async (status) => {
-      // The mocks stop later on; what matters is that the status did not.
-      await expect(raise(status)).rejects.not.toMatchObject({
-        code: 'REQ_STATE_INVALID',
-      });
-    },
-  );
 });

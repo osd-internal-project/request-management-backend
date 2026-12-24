@@ -10,6 +10,7 @@ import { Transform, Type } from 'class-transformer';
 import { MatrixLevelDto } from '../../approvals/dto/approval.dto';
 import { SCOPE_STATUSES, type ScopeStatus } from '../request-flow-v2';
 import {
+  ArrayUnique,
   IsArray,
   IsBoolean,
   IsDateString,
@@ -105,6 +106,21 @@ export class AssignRequestDto {
   @IsOptional()
   @IsString()
   note?: string;
+
+  /**
+   * The sub-requests that go along (24 ธ.ค. 2569): raised directly under this
+   * request by whoever held it until now. The new person becomes their requester.
+   */
+  @ApiPropertyOptional({
+    type: [String],
+    description:
+      'id ของคำขอย่อยชั้นแรกที่ผู้รับผิดชอบเดิมสร้างและยังไม่จบ ที่จะโอนไปด้วย · คนใหม่เป็นผู้ขอแทน · ไม่ส่ง = ไม่โอน',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsString({ each: true })
+  sub_request_ids?: string[];
 }
 
 /**
@@ -286,12 +302,26 @@ export class ReturnRequestDto {
   note?: string;
 }
 
+export const SUB_REQUEST_CHOICES = ['cancel', 'keep'] as const;
+export type SubRequestChoice = (typeof SUB_REQUEST_CHOICES)[number];
+
 export class CancelRequestDto {
   @ApiProperty({ maxLength: 2000 })
   @IsString()
   @IsNotEmpty()
   @MaxLength(2000)
   reason!: string;
+
+  /** What becomes of everything still open under it (24 ธ.ค. 2569). */
+  @ApiPropertyOptional({
+    enum: SUB_REQUEST_CHOICES,
+    description:
+      'คำขอย่อยที่ยังไม่จบ ทุกชั้น: `cancel` = ยกเลิกด้วย · `keep` = ให้ทำต่อ · ' +
+      'บังคับเมื่อมีคำขอย่อยที่ยกเลิกได้ ไม่ส่งจะได้ `409 REQ_SUB_CHOICE_REQUIRED`',
+  })
+  @IsOptional()
+  @IsIn([...SUB_REQUEST_CHOICES])
+  sub_requests?: SubRequestChoice;
 }
 
 /** §7.1 amendment: what external factor the work is waiting on. */
