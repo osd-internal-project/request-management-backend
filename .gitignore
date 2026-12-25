@@ -58,3 +58,6 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 # Python bytecode (infra/metabase scripts)
 __pycache__/
 *.pyc
+
+# iam:provision output (holds user emails)
+iam-provision-*.json
