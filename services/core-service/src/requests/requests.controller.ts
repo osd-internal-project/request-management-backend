@@ -456,6 +456,19 @@ export class RequestsController {
   }
 
   /**
+   * What is open under this request and what its checklist still suggests — for
+   * the dialogs that finish, close, cancel or hand it on (24 ธ.ค. 2569).
+   */
+  @Get('requests/:id/sub-requests/summary')
+  @Permissions('request.read')
+  subRequestSummary(
+    @Param('id') id: string,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.requests.subRequestSummary(id, principal);
+  }
+
+  /**
    * H2.2 — leaves a note on a request.
    *
    * `request.read` rather than a permission of its own: the people who can open

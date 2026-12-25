@@ -10,6 +10,8 @@ export { toFormFields } from './requests/form-schema';
 export {
   CreateIntegrationRequestDto,
   ListRequestsQueryDto,
+  SUB_REQUEST_CHOICES,
+  type SubRequestChoice,
 } from './requests/dto/request.dto';
 export { OPEN_STATUSES } from './requests/request-state-machine';
 export {

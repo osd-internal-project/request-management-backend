@@ -1,6 +1,6 @@
 {
   "name": "request-management-backend",
-  "version": "1.5.58",
+  "version": "1.5.59",
   "description": "npm workspaces monorepo: user-service and core-service, versioned independently.",
   "private": true,
   "license": "UNLICENSED",
@@ -76,6 +76,7 @@
     "pm:mock": "ts-node --compiler-options '{\"module\":\"commonjs\"}' libs/prisma/seed-pm-mock.ts",
     "uat:users": "ts-node --compiler-options '{\"module\":\"commonjs\"}' -r dotenv/config libs/prisma/seed-uat-users.ts",
     "keycloak:provision": "ts-node --compiler-options '{\"module\":\"commonjs\"}' -r dotenv/config libs/prisma/keycloak-provision.ts",
+    "iam:provision": "ts-node --compiler-options '{\"module\":\"commonjs\"}' -r dotenv/config libs/prisma/iam-provision.ts",
     "openapi": "ts-node --project scripts/tsconfig.openapi.json -r tsconfig-paths/register -r dotenv/config scripts/generate-openapi.ts && yarn examples",
     "flows:convert-v2": "ts-node --project scripts/tsconfig.openapi.json -r tsconfig-paths/register -r dotenv/config scripts/convert-flows-v2.ts",
     "types:delete-inactive": "ts-node --project scripts/tsconfig.openapi.json -r tsconfig-paths/register -r dotenv/config scripts/delete-inactive-types.ts",
