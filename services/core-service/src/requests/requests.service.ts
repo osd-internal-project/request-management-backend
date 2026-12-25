@@ -1641,6 +1641,7 @@ export class RequestsService {
     const chosen = await this.pickFromTeam(
       request.companyId,
       request.receiverOrgUnitId,
+      await this.notToPickAgain(request),
     );
     if (!chosen) return request;
 
@@ -1664,23 +1665,40 @@ export class RequestsService {
     return { ...request, receiverUserId: chosen.userId };
   }
 
-  /** The team's least loaded member, or its manager when it has none. */
+  /**
+   * Who a returned request is not picked for when it is sent again: the person
+   * its requester sent it away from, and the requester (user decision 25 ธ.ค.
+   * 2569). Nobody, for one whose receiver the requester never changed.
+   */
+  private async notToPickAgain(request: RequestWithType): Promise<string[]> {
+    if (request.status !== 'returned') return [];
+    const from = await this.requests.lastSentAwayFrom(request.id);
+    return from ? [from, request.requesterId] : [];
+  }
+
+  /**
+   * The team's least loaded member, or its manager when it has none — nobody
+   * in `except`, whichever of the two they are.
+   */
   private async pickFromTeam(
     companyId: string,
     team: string,
+    except: readonly string[] = [],
   ): Promise<{
     userId: string;
     open: number | null;
     reason: 'least_open' | 'team_manager';
   } | null> {
-    const members = await this.requests.teamMemberIds(companyId, team);
+    const members = (await this.requests.teamMemberIds(companyId, team)).filter(
+      (userId) => !except.includes(userId),
+    );
     const loads = await this.requests.openLoad(companyId, members);
     const least = pickReceiver(
       members.map((userId) => ({ userId, open: loads.get(userId) ?? 0 })),
     );
     if (least) return { ...least, reason: 'least_open' };
     const manager = await this.requests.activeManagerOf(companyId, team);
-    return manager
+    return manager && !except.includes(manager)
       ? { userId: manager, open: null, reason: 'team_manager' }
       : null;
   }
@@ -2665,10 +2683,20 @@ export class RequestsService {
         receiverOrgUnitId: team,
       };
       if (before.requestType.receiveMode === 'AUTO') {
-        receiver =
-          (await this.pickFromTeam(before.companyId, team))?.userId ?? null;
-      }
-      if (!receiver) await this.assertQueueable(queued);
+        // Sent elsewhere: not back to whoever had it, nor to the requester.
+        const picked = await this.pickFromTeam(before.companyId, team, [
+          ...(from ? [from] : []),
+          before.requesterId,
+        ]);
+        if (!picked) {
+          throw new AppError(
+            'VALIDATION_FAILED',
+            'ทีมนี้ไม่มีคนอื่นที่รับเรื่องได้ — เลือกผู้รับเรื่องหรือทีมอื่น',
+            [{ field: 'receiver_org_unit_id', reason: 'nobody_else' }],
+          );
+        }
+        receiver = picked.userId;
+      } else await this.assertQueueable(queued);
     }
 
     // Responsible once they accept, as after a first submit.
@@ -2682,7 +2710,7 @@ export class RequestsService {
       receiverOrgUnitId: before.receiverOrgUnitId,
     };
 
-    return this.transactions.execute(async (prisma) => {
+    const sent = await this.transactions.execute(async (prisma) => {
       const updated = await prisma.request
         .update({
           // Conditional: whoever accepts it at this moment keeps it.
@@ -2721,6 +2749,41 @@ export class RequestsService {
 
       return updated;
     });
+    if (from) await this.announceSentAway(before, from, dto.note, actor);
+    return sent;
+  }
+
+  /**
+   * Tells whoever had the request that its requester sent it to somebody else
+   * (user decision 25 ธ.ค. 2569). A failed notice is logged: the change itself
+   * has already committed.
+   */
+  private async announceSentAway(
+    request: RequestWithType,
+    from: string,
+    reason: string | undefined,
+    actor: Principal,
+  ): Promise<void> {
+    try {
+      await this.notifications.requestSentAway(
+        {
+          id: request.id,
+          companyId: request.companyId,
+          requestNo: request.requestNo,
+          typeName: request.requestType.name,
+        },
+        from,
+        {
+          userId: actor.userId,
+          displayName: actor.displayName || actor.username,
+        },
+        reason ?? null,
+      );
+    } catch (cause) {
+      this.logger.warn(
+        `request.receiver_changed_notice for ${request.id} not sent: ${cause instanceof Error ? cause.message : String(cause)}`,
+      );
+    }
   }
 
   /**

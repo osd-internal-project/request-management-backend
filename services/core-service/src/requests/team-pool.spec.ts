@@ -71,6 +71,8 @@ interface Setup {
   cannotWork?: string[];
   /** What the conditional update reports — 0 is somebody else got there first. */
   taken?: number;
+  /** Who the requester last sent it away from. */
+  sentAwayFrom?: string;
 }
 
 function serviceWith(row: RequestWithType, setup: Setup = {}) {
@@ -96,6 +98,10 @@ function serviceWith(row: RequestWithType, setup: Setup = {}) {
     resume: jest.fn(() => Promise.resolve()),
     pause: jest.fn(() => Promise.resolve()),
     markResponded: jest.fn(() => Promise.resolve()),
+  };
+  const notifications = {
+    requestHandedOver: jest.fn(() => Promise.resolve()),
+    requestSentAway: jest.fn(() => Promise.resolve()),
   };
 
   const service = new RequestsService(
@@ -130,6 +136,9 @@ function serviceWith(row: RequestWithType, setup: Setup = {}) {
       ),
       teamMemberIds: jest.fn(() => Promise.resolve(members)),
       openLoad: jest.fn(() => Promise.resolve(new Map())),
+      lastSentAwayFrom: jest.fn(() =>
+        Promise.resolve(setup.sentAwayFrom ?? null),
+      ),
     } as never,
     {} as never,
     {} as never,
@@ -145,7 +154,7 @@ function serviceWith(row: RequestWithType, setup: Setup = {}) {
     {} as never,
     {} as never,
     sla as never,
-    { requestHandedOver: jest.fn(() => Promise.resolve()) } as never,
+    notifications as never,
     {} as never,
     { record: jest.fn(() => Promise.resolve()) } as never,
     {
@@ -163,8 +172,21 @@ function serviceWith(row: RequestWithType, setup: Setup = {}) {
 
   const internals = service as unknown as {
     assertReceivable(r: RequestWithType): Promise<void>;
+    withTeamReceiver(
+      r: RequestWithType,
+      actor: Principal,
+    ): Promise<RequestWithType>;
   };
-  return { service, internals, prisma, updateMany, updates, events, sla };
+  return {
+    service,
+    internals,
+    prisma,
+    updateMany,
+    updates,
+    events,
+    sla,
+    notifications,
+  };
 }
 
 async function refused(work: Promise<unknown>): Promise<AppError> {
@@ -1031,6 +1053,129 @@ describe('the requester sends it to somebody else (23 ธ.ค. 2569)', () => {
     );
 
     expect(updates[0]).toMatchObject({ receiverUserId: OTHER_MEMBER });
+  });
+
+  describe('a type that picks never picks (25 ธ.ค. 2569)', () => {
+    const auto = { receiverUserId: null, receiveMode: 'AUTO' };
+    const toTeam = { receiver_org_unit_id: TEAM };
+
+    it('whoever had it, nor the requester', async () => {
+      const { service, updates } = serviceWith(
+        request({ receiverUserId: MEMBER, requestType: auto }),
+        { members: [MEMBER, REQUESTER, OTHER_MEMBER] },
+      );
+
+      await service.changeReceiver('req-1', toTeam, requester);
+
+      expect(updates[0]).toMatchObject({ receiverUserId: OTHER_MEMBER });
+    });
+
+    it('its head, when nobody else is left', async () => {
+      const { service, updates } = serviceWith(
+        request({ receiverUserId: MEMBER, requestType: auto }),
+        { members: [MEMBER, REQUESTER] },
+      );
+
+      await service.changeReceiver('req-1', toTeam, requester);
+
+      expect(updates[0]).toMatchObject({ receiverUserId: HEAD });
+    });
+
+    it.each([
+      ['had it', HEAD],
+      ['asked for it', REQUESTER],
+    ])('a head who %s: refused, nothing written', async (_who, manager) => {
+      const { service, updates, notifications } = serviceWith(
+        request({ receiverUserId: HEAD, requestType: auto }),
+        { members: [], manager },
+      );
+
+      expect(
+        reasonOf(
+          await refused(service.changeReceiver('req-1', toTeam, requester)),
+        ),
+      ).toBe('nobody_else');
+      expect(updates).toHaveLength(0);
+      expect(notifications.requestSentAway).not.toHaveBeenCalled();
+    });
+
+    it('them when a returned request is sent again', async () => {
+      const row = request({ status: 'returned', requestType: auto });
+      const { internals } = serviceWith(row, {
+        members: [MEMBER, REQUESTER, OTHER_MEMBER],
+        sentAwayFrom: MEMBER,
+      });
+
+      const picked = await internals.withTeamReceiver(row, requester);
+
+      expect(picked.receiverUserId).toBe(OTHER_MEMBER);
+    });
+
+    it('a first submit is picked as before', async () => {
+      const row = request({ status: 'draft', requestType: auto });
+      const { internals } = serviceWith(row, {
+        members: [MEMBER],
+        sentAwayFrom: MEMBER,
+      });
+
+      const picked = await internals.withTeamReceiver(row, requester);
+
+      expect(picked.receiverUserId).toBe(MEMBER);
+    });
+  });
+
+  describe('whoever had it is told (25 ธ.ค. 2569)', () => {
+    it.each([
+      ['before accepting it', { status: 'submitted' }],
+      ['after returning it', { status: 'returned', assigneeUserId: MEMBER }],
+    ])('%s', async (_when, overrides) => {
+      const { service, notifications } = serviceWith(
+        request({ receiverUserId: MEMBER, ...overrides }),
+        { units },
+      );
+
+      await service.changeReceiver(
+        'req-1',
+        { receiver_user_id: STRANGER, note: 'ส่งผิดคน' },
+        requester,
+      );
+
+      expect(notifications.requestSentAway).toHaveBeenCalledTimes(1);
+      expect(notifications.requestSentAway).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'req-1', companyId: OSD }),
+        MEMBER,
+        expect.objectContaining({ userId: REQUESTER }),
+        'ส่งผิดคน',
+      );
+    });
+
+    it('nobody, out of a queue', async () => {
+      const { service, notifications } = serviceWith(request());
+
+      await service.changeReceiver(
+        'req-1',
+        { receiver_user_id: MEMBER },
+        requester,
+      );
+
+      expect(notifications.requestSentAway).not.toHaveBeenCalled();
+    });
+
+    it('a notice that fails does not undo the change', async () => {
+      const { service, updates, notifications } = serviceWith(
+        request({ receiverUserId: MEMBER }),
+        { units },
+      );
+      notifications.requestSentAway.mockRejectedValueOnce(new Error('down'));
+
+      await service.changeReceiver(
+        'req-1',
+        { receiver_user_id: STRANGER },
+        requester,
+      );
+
+      expect(updates).toHaveLength(1);
+    });
   });
 
   it('somebody placed in no unit leaves no team they are not in', async () => {

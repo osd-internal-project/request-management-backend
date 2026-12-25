@@ -474,6 +474,35 @@ export class NotificationsService {
     );
   }
 
+  /** The requester sent it to somebody else: whoever had it stops working on it (25 ธ.ค. 2569). */
+  async requestSentAway(
+    request: {
+      id: string;
+      companyId: string;
+      requestNo: string | null;
+      typeName: string;
+    },
+    fromUserId: string,
+    actor: { userId: string; displayName: string },
+    reason: string | null,
+  ): Promise<void> {
+    if (fromUserId === actor.userId) return;
+    await this.emit({
+      userId: fromUserId,
+      companyId: request.companyId,
+      eventType: 'request.receiver_changed_notice',
+      values: {
+        subject: [request.requestNo, request.typeName]
+          .filter(Boolean)
+          .join(' · '),
+        actor_name: actor.displayName,
+        reason: reason ? ` (เหตุผล: ${reason})` : '',
+      },
+      resourceType: 'request',
+      resourceId: request.id,
+    });
+  }
+
   /** A sub-request's new requester, when its main request was handed to them (24 ธ.ค. 2569). */
   async subRequestMoved(
     request: {

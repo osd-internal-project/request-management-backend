@@ -503,6 +503,24 @@ export class RequestRepository extends BaseRepository<
   }
 
   /**
+   * Whoever had this request before its requester last sent it elsewhere, or
+   * null when they never did. A change made while it waited in a queue moved it
+   * from nobody, so the last one that names somebody answers.
+   */
+  async lastSentAwayFrom(requestId: string): Promise<string | null> {
+    const changes = await this.prisma.requestEvent.findMany({
+      where: { requestId, type: 'RECEIVER_CHANGED' },
+      orderBy: { seq: 'desc' },
+      select: { data: true },
+    });
+    for (const { data } of changes) {
+      const from = (data as { from?: unknown } | null)?.from;
+      if (typeof from === 'string') return from;
+    }
+    return null;
+  }
+
+  /**
    * Requests still open per person, counting each once whether they receive
    * it, hold it, or both — every type in the company.
    */
