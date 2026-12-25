@@ -131,6 +131,11 @@ function serviceWith(row: RequestWithType, setup: Setup = {}) {
       maySeeWorkThrough: jest.fn((id: string) =>
         Promise.resolve(!(setup.cannotWork ?? []).includes(id)),
       ),
+      whoMayWork: jest.fn((ids: string[]) =>
+        Promise.resolve(
+          ids.filter((id) => !(setup.cannotWork ?? []).includes(id)),
+        ),
+      ),
       unitKindOf: jest.fn(() =>
         Promise.resolve(setup.kind === undefined ? 'DEPARTMENT' : setup.kind),
       ),
@@ -278,6 +283,41 @@ describe('submit: who receives (plan §3.1)', () => {
     const { internals } = serviceWith(row);
 
     await expect(internals.assertReceivable(row)).resolves.toBeUndefined();
+  });
+
+  it.each([
+    ['the requester picked', null, 'คนนี้ยังไม่มีสิทธิ์รับงาน'],
+    ['the type fixes', MEMBER, 'แจ้งผู้ดูแลระบบ'],
+  ])(
+    'refuses a receiver %s who cannot accept work (25 ธ.ค. 2569)',
+    async (_who, fixed, says) => {
+      const row = request({
+        receiverUserId: MEMBER,
+        requestType: { receiverUserId: fixed, receiveMode: 'POOL' },
+      });
+      const { internals } = serviceWith(row, { cannotWork: [MEMBER] });
+
+      const error = await refused(internals.assertReceivable(row));
+
+      expect(reasonOf(error)).toBe('no_permission');
+      expect(error.message).toContain(says);
+    },
+  );
+
+  it.each([
+    ['skips a member who cannot accept work', [MEMBER], OTHER_MEMBER],
+    ['falls to the head when no member can', [MEMBER, OTHER_MEMBER], HEAD],
+    ['picks nobody when the head cannot', [MEMBER, OTHER_MEMBER, HEAD], null],
+  ])('a type that picks %s', async (_what, cannotWork, expected) => {
+    const row = request({
+      status: 'draft',
+      requestType: { receiverUserId: null, receiveMode: 'AUTO' },
+    });
+    const { internals } = serviceWith(row, { cannotWork });
+
+    const picked = await internals.withTeamReceiver(row, member);
+
+    expect(picked.receiverUserId).toBe(expected);
   });
 
   it("S1: a type's fixed receiver stands even outside the team", async () => {
@@ -479,7 +519,7 @@ describe('transfer by the head (plan §3.2, §3.3)', () => {
 describe('A1: assign before anyone received it hands over the receiver', () => {
   it('submitted: the new person becomes the receiver, who can then accept', async () => {
     const row = request({ receiverUserId: MEMBER });
-    const { service, updates, events } = serviceWith(row);
+    const { service, updates, events, sla } = serviceWith(row);
 
     await service.assign(
       'req-1',
@@ -487,6 +527,8 @@ describe('A1: assign before anyone received it hands over the receiver', () => {
       principal(MEMBER),
     );
 
+    // The clock waits for them to accept, as on a v2 flow (25 ธ.ค. 2569).
+    expect(sla.resume).not.toHaveBeenCalled();
     expect(updates[0]).toEqual({
       receiverUserId: OTHER_MEMBER,
       assigneeUserId: OTHER_MEMBER,

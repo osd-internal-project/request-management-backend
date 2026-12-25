@@ -28,6 +28,8 @@ function serviceWith(members: string[], load: Record<string, number>, manager: s
     {
       teamMemberIds: jest.fn(() => Promise.resolve(members)),
       openLoad: jest.fn(() => Promise.resolve(new Map(Object.entries(load)))),
+      whoMayWork: jest.fn((ids: string[]) => Promise.resolve(ids)),
+      maySeeWorkThrough: jest.fn(() => Promise.resolve(true)),
       activeManagerOf: jest.fn(() => Promise.resolve(manager)),
     } as never,
     {} as never,

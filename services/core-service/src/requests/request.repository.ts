@@ -391,11 +391,21 @@ export class RequestRepository extends BaseRepository<
     companyId: string,
     at = new Date(),
   ): Promise<boolean> {
+    return (await this.whoMayWork([userId], companyId, at)).length > 0;
+  }
+
+  /** {@link maySeeWorkThrough} for a whole team at once: the ones who may, in the order given. */
+  async whoMayWork(
+    userIds: readonly string[],
+    companyId: string,
+    at = new Date(),
+  ): Promise<string[]> {
+    if (!userIds.length) return [];
     const permissionCode = 'request.complete';
     const [byRole, overrides] = await Promise.all([
-      this.prisma.userRole.findFirst({
+      this.prisma.userRole.findMany({
         where: {
-          userId,
+          userId: { in: [...userIds] },
           companyId,
           role: {
             active: true,
@@ -406,17 +416,26 @@ export class RequestRepository extends BaseRepository<
       }),
       this.prisma.userPermissionOverride.findMany({
         where: {
-          userId,
+          userId: { in: [...userIds] },
           companyId,
           permissionCode,
           revokedAt: null,
           OR: [{ expiresAt: null }, { expiresAt: { gt: at } }],
         },
-        select: { effect: true },
+        select: { userId: true, effect: true },
       }),
     ]);
-    if (overrides.some((row) => row.effect === 'REVOKE')) return false;
-    return Boolean(byRole) || overrides.some((row) => row.effect === 'GRANT');
+    const withEffect = (effect: string) =>
+      new Set(
+        overrides.filter((row) => row.effect === effect).map((r) => r.userId),
+      );
+    const revoked = withEffect('REVOKE');
+    const granted = withEffect('GRANT');
+    const holding = new Set(byRole.map((row) => row.userId));
+    return userIds.filter(
+      (userId) =>
+        !revoked.has(userId) && (holding.has(userId) || granted.has(userId)),
+    );
   }
 
   /**

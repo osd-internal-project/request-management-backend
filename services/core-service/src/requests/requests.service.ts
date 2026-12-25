@@ -1678,7 +1678,8 @@ export class RequestsService {
 
   /**
    * The team's least loaded member, or its manager when it has none — nobody
-   * in `except`, whichever of the two they are.
+   * in `except`, and nobody whose roles cannot accept work, whichever of the
+   * two they are.
    */
   private async pickFromTeam(
     companyId: string,
@@ -1689,8 +1690,11 @@ export class RequestsService {
     open: number | null;
     reason: 'least_open' | 'team_manager';
   } | null> {
-    const members = (await this.requests.teamMemberIds(companyId, team)).filter(
-      (userId) => !except.includes(userId),
+    const members = await this.requests.whoMayWork(
+      (await this.requests.teamMemberIds(companyId, team)).filter(
+        (userId) => !except.includes(userId),
+      ),
+      companyId,
     );
     const loads = await this.requests.openLoad(companyId, members);
     const least = pickReceiver(
@@ -1698,7 +1702,9 @@ export class RequestsService {
     );
     if (least) return { ...least, reason: 'least_open' };
     const manager = await this.requests.activeManagerOf(companyId, team);
-    return manager && !except.includes(manager)
+    return manager &&
+      !except.includes(manager) &&
+      (await this.requests.maySeeWorkThrough(manager, companyId))
       ? { userId: manager, open: null, reason: 'team_manager' }
       : null;
   }
@@ -1790,6 +1796,23 @@ export class RequestsService {
       throw new AppError('NOT_FOUND', 'ไม่พบผู้รับเรื่องที่ระบุ', [
         { field: 'receiver_user_id', reason: request.receiverUserId },
       ]);
+    }
+
+    // Somebody who cannot press รับเรื่อง would leave it waiting on them for
+    // good (user decision 25 ธ.ค. 2569) — asked however they came to be named.
+    if (
+      !(await this.requests.maySeeWorkThrough(
+        request.receiverUserId,
+        request.companyId,
+      ))
+    ) {
+      throw new AppError(
+        'VALIDATION_FAILED',
+        request.requestType.receiverUserId === request.receiverUserId
+          ? 'ผู้รับประจำของประเภทนี้ยังไม่มีสิทธิ์รับงาน — แจ้งผู้ดูแลระบบ'
+          : 'คนนี้ยังไม่มีสิทธิ์รับงาน — เลือกคนอื่น',
+        [{ field: 'receiver_user_id', reason: 'no_permission' }],
+      );
     }
 
     // Going back to the person the receiving side made responsible: that was
@@ -2186,8 +2209,9 @@ export class RequestsService {
           throw movedMeanwhile(error);
         });
 
-      // SLA counts from the first assignment; no-op when already running.
-      if (before.status === 'submitted' || before.status === 'in_progress') {
+      // Before anyone has accepted it the clock waits for them to, as on a v2
+      // flow (user decision 25 ธ.ค. 2569); no-op when already running.
+      if (before.status === 'in_progress') {
         await this.sla.resume(prisma, id);
       }
       // CD-67 — handing it to someone counts as the receiving side responding.
@@ -3555,7 +3579,7 @@ export class RequestsService {
         data: { requestNo },
       });
 
-      // SUP-01: the clock is created paused and runs from the first assignment;
+      // SUP-01: the clock is created paused and runs once somebody accepts it;
       // a resubmit leaves it paused until the work is received again.
       if (!before.requestNo) {
         await this.sla.start(prisma, updated, now);
