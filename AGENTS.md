@@ -69,6 +69,7 @@ afterwards.
 **Code finished in a session where the user has said to deploy is committed and pushed through all three branches in that same session — never left in the working tree with "ask about commit" under next steps.** On 14 Dec 2026 the employee-id and SLA work sat uncommitted while another session deployed "everything", and the user found it missing on screen.
 
 **"Push" is done when the user's own folders show nothing left: every finished change in them, from any session, is on all three branches, and the folders are synced to `origin/main` (back up with `git stash -u` first).** On 15 Dec 2026 a push covered only this session's work and the user still saw 45 changed files.
+Exception: a stray file that belongs to work kept on its own branch (IAM lives on `feat/iam-login` / `uat/iam-login`, UAT only) is moved there, not pushed with main — check `git branch -a` for a matching branch first. On 25 Dec 2026 `iam-provision.ts` went to main, prod and labs this way.
 
 **Prod's env values come from the user, never from the chart files in this repo.** On 15 Dec 2026 `values-prd.yaml` still said `MINIO_*` while prod already ran on `S3_*`; reading the chart as prod, the storage work was reverted to `MINIO_*` and the user had to correct it.
 
