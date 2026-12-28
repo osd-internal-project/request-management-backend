@@ -23,7 +23,7 @@ function principal(userId: string, ledUnitIds: string[] = []): Principal {
     permissions: [
       'request.create',
       'request.read',
-      'request.complete',
+      'request.work',
       'approval.decide',
     ],
   } as unknown as Principal;
@@ -108,7 +108,7 @@ async function refused(work: Promise<unknown>): Promise<AppError> {
 
 /**
  * Authority over the request menu moved from the role to the org chart on
- * 2 ก.ย. 2569: every user now holds `request.complete` and `approval.decide`,
+ * 2 ก.ย. 2569: every user now holds `request.work` and `approval.decide`,
  * and involvement decides who may actually move a ticket.
  *
  * That trade is only safe if the involvement is enforced. Before the change,

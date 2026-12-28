@@ -150,7 +150,7 @@ enum SlaCoverage {
 }
 
 /// When a request's work clock starts counting (14 ธ.ค. 2569): at submit, or at
-/// the first receive/assign (PO D1, 25 ก.ย. 2569 — the default). A case type
+/// acceptance or a head's มอบหมายงาน (PO D1, 25 ก.ย. 2569 — the default). A case type
 /// (severity targets) always runs from submit.
 enum SlaStart {
   SUBMIT

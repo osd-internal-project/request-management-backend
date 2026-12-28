@@ -513,7 +513,7 @@ export class RequestApiService {
    * `hasAuthority` inside `RequestsService` still applies afterwards and asks
    * the other question — whether this person is the requester, the carrier or
    * an approver *on this request*. Neither check replaces the other: holding
-   * `request.complete` does not make somebody the carrier of every ticket.
+   * `request.work` does not make somebody the carrier of every ticket.
    */
   private assertMayPerform(
     action: RequestAction,

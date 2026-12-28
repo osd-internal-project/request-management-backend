@@ -277,7 +277,7 @@
       "request.return",
       "request.cancel.own",
       "request.cancel.any",
-      "request.complete",
+      "request.work",
       "request.sensitive.read",
       "approval.decide",
       "approval.history.read",

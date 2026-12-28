@@ -33,8 +33,9 @@ export interface ClockSubject {
 /**
  * SUP-01 — the SLA clock.
  *
- * Created paused at submit and **starts at the first assignment** (PO,
- * 25 Sep 2026): queue time before anyone owns the work is not counted — unless
+ * Created paused at submit and **starts when the work is accepted, or a head
+ * hands it to somebody** (PO, 25 Sep 2026; a holder's own hand-on before that no
+ * longer starts it, 25 Dec 2026): time before anyone owns it is not counted — unless
  * the type is set to `SlaStart.SUBMIT` (14 Dec 2026), when it runs from submit. It
  * pauses on return and hold, and resumes when the work is picked up again. That pause is the whole reason this is a clock and
  * not a deadline stamped once: time the requester spends fixing their own
@@ -56,7 +57,7 @@ export class SlaService {
 
   /**
    * Creates the clock at submit. Paused for a `RECEIVE` type — the SLA counts from
-   * the first assignment (D1), when `resume` starts it. A `SUBMIT` type and a case
+   * its acceptance (D1), when `resume` starts it. A `SUBMIT` type and a case
    * type (CD-67) run from submit; every type with a response target gets that clock now.
    */
   async start(

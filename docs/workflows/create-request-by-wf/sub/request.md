@@ -165,7 +165,7 @@ flowchart LR
 
 | ขั้น | ใครทำ | API / MCP | เข้า | ออก | guard | สถานะหลังทำ |
 |---|---|---|---|---|---|---|
-| มอบหมาย | ผู้ถือขั้น หรือ scope grant ที่มี `request.complete` | `actions/assign` · core `POST requests/:id/assign` | `assignee_user_id` | คำขอ (`assigneeUserId`) | flow v2 ไม่มี `assign` ที่ขั้นอนุมัติ (ใช้ delegation แทน) | ไม่เปลี่ยน |
+| มอบหมาย | ผู้ถือขั้น หรือ scope grant ที่มี `request.work` | `actions/assign` · core `POST requests/:id/assign` | `assignee_user_id` | คำขอ (`assigneeUserId`) | flow v2 ไม่มี `assign` ที่ขั้นอนุมัติ (ใช้ delegation แทน) | ไม่เปลี่ยน |
 
 ## REQ-STEP-FORM
 
@@ -193,7 +193,7 @@ flowchart LR
 
 | ขั้น | ใครทำ | API / MCP | เข้า | ออก | guard | สถานะหลังทำ |
 |---|---|---|---|---|---|---|
-| เลื่อน | ผู้ถือขั้น หรือ scope grant `request.complete` | `actions/advance` · core `POST requests/:id/advance` | `to_step` | คำขอ | `REQ_STEP_INVALID` (ไม่มี transition นี้) · ข้าม scope ต้องผ่าน `canTransition` · guard ที่โมดูลติดไว้ (`addGuard`) ได้ 409 | scope ของ `to_step` |
+| เลื่อน | ผู้ถือขั้น หรือ scope grant `request.work` | `actions/advance` · core `POST requests/:id/advance` | `to_step` | คำขอ | `REQ_STEP_INVALID` (ไม่มี transition นี้) · ข้าม scope ต้องผ่าน `canTransition` · guard ที่โมดูลติดไว้ (`addGuard`) ได้ 409 | scope ของ `to_step` |
 
 - ผู้ถือขั้นของ scope `draft`, `returned` และ `approved` คือผู้ขอ (หรือคนที่ผู้ขอส่งต่อให้) ส่วน scope อื่นคือผู้รับหรือผู้ได้รับมอบหมาย (`hasAuthority` กรณี `step_holder`)
 - event: `request.step.entered` ทุกครั้งที่เข้าขั้นใหม่

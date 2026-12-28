@@ -400,7 +400,7 @@ export class RequestController {
   /*
     No `@ActingPermissions` here, and that is not an omission. This one route
     performs every verb the flow has, and each has its own permission on the
-    screens (`request.hold`, `request.complete`, `approval.decide`, …). A
+    screens (`request.hold`, `request.work`, `approval.decide`, …). A
     single decorator could only be wrong in one of two ways: narrow enough to
     refuse valid actions, or wide enough to wave them all through. The check
     is made per action inside `perform`, against `ACTION_PERMISSIONS` — the
@@ -411,7 +411,7 @@ export class RequestController {
   @AnyPermission(
     'integration.request.create',
     'integration.request.read',
-    'integration.request.complete',
+    'integration.request.work',
     'integration.request.transfer',
     'integration.request.hold',
     'integration.request.return',

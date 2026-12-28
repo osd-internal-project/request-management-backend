@@ -91,7 +91,7 @@ The scenario that catches SLA counting time nobody could act on.
 4. Receiver completes.
    → `requests.status = 'completed'`, `sla_clocks.state = 'met'`
 
-**Blocked:** needs a Receiver account. `request.complete` is held only by the
+**Blocked:** needs a Receiver account. `request.work` is held only by the
 `receiver` role (§5.4) — a gap found during this pass, when that role was
 missing from the seed entirely and nobody could complete anything.
 
