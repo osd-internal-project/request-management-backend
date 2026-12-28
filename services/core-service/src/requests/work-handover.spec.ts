@@ -166,6 +166,7 @@ function world(start: Row, setup: Setup = {}) {
       findUniqueOrThrow: jest.fn(() => Promise.resolve({ ...row })),
     },
     requestEvent: { findFirst: jest.fn(() => Promise.resolve(null)) },
+    approvalCase: { update: jest.fn(() => Promise.resolve({})) },
   };
   const active = (id: string) => !(setup.left ?? []).includes(id);
   const sla = {
@@ -906,15 +907,111 @@ describe('a type created without saying how its SLA counts (R15)', () => {
 });
 
 describe('the old rule for work nobody has taken still stands', () => {
-  it('a returned request forgets the hand-over it was sent back with', async () => {
-    const w = world(pendingOn('no flow'));
+  it('returned before the new person accepted, it comes back to the last real holder', async () => {
+    const w = world(pendingOn('no flow'), {
+      teamBefore: { orgUnitId: 'ou-before' },
+      subs: [
+        {
+          ...working('no flow'),
+          id: 's-1',
+          requesterId: B,
+          receiverUserId: 'u-x',
+          assigneeUserId: 'u-x',
+          parentRequestId: 'req-1',
+          ancestorIds: ['req-1'],
+          flowVersion: null,
+          currentStepCode: null,
+          approvalCases: [],
+          disbursement: null,
+        },
+      ],
+      cameAlong: ['s-1'],
+    });
     await w.service.returnToRequester('req-1', { note: 'x' }, head);
-    // B never accepted, and accepts when it is sent again.
+
+    expect(w.row).toMatchObject({
+      status: 'returned',
+      assigneeUserId: A,
+      receiverOrgUnitId: 'ou-before',
+      ...NONE,
+    });
+    expect(w.subs[0].requesterId).toBe(A);
     const again = await (
       w.service as unknown as {
         backToHolder(r: unknown, who: Principal): Promise<RequestWithType>;
       }
     ).backToHolder({ ...w.row }, requester);
-    expect(again.receiverUserId).toBe(B);
+    expect(again.receiverUserId).toBe(A);
+  });
+
+  it('returned once accepted, it stays with whoever accepted', async () => {
+    const w = world(working('no flow', { assigneeUserId: B }));
+    await w.service.returnToRequester('req-1', { note: 'x' }, head);
+
+    expect(w.row).toMatchObject({ status: 'returned', assigneeUserId: B });
+  });
+});
+
+describe('v2 and step moves write only what they read (R14)', () => {
+  it('a head who moves a waiting v2 request wins over the receiver accepting it', async () => {
+    const w = world(working('v2', { status: 'submitted' }));
+    w.flows.load.mockImplementation(() => {
+      Object.assign(w.row, { receiverUserId: B, assigneeUserId: B });
+      return Promise.resolve(FLOW(2));
+    });
+
+    const error = await refused(w.service.receive('req-1', a));
+
+    expect(error.code).toBe('CONFLICT');
+    expect(w.flows.moveV2).not.toHaveBeenCalled();
+    expect(w.events).toEqual([]);
+  });
+
+  it('a last v2 step the system closed meanwhile cannot be sent back to work', async () => {
+    const w = world(working('v2', { status: 'approved' }));
+    const flow = FLOW(2);
+    flow.steps[0].scopeStatus = 'approved';
+    flow.transitions[0].backward = true;
+    w.flows.load.mockImplementation(() => {
+      w.row.status = 'closed';
+      return Promise.resolve(flow);
+    });
+
+    const error = await refused(
+      w.service.advance('req-1', { to_step: 'NEXT' }, requester, 't'),
+    );
+
+    expect(error.code).toBe('CONFLICT');
+    expect(w.flows.moveV2).not.toHaveBeenCalled();
+    expect(w.row.status).toBe('closed');
+  });
+
+  it('work handed on while its step was asking for approval stays handed on, and the case is void', async () => {
+    const w = world(working('v1'));
+    const flow = FLOW(1);
+    flow.steps[0].requiresApproval = true;
+    w.flows.load.mockResolvedValue(flow);
+    w.approvals.hasPublishedMatrix.mockResolvedValue(true);
+    const closeOpenCases = jest.fn(() => Promise.resolve());
+    Object.assign(w.approvals, {
+      closeOpenCases,
+      openCase: () => {
+        Object.assign(w.row, pendingOn('v1'));
+        return Promise.resolve({ id: 'case-1', status: 'pending', steps: [] });
+      },
+    });
+
+    const error = await refused(
+      w.service.advance('req-1', { to_step: 'NEXT' }, a, 't'),
+    );
+
+    expect(error.code).toBe('CONFLICT');
+    expect(closeOpenCases).toHaveBeenCalledWith(
+      expect.anything(),
+      'req-1',
+      'voided',
+      a,
+    );
+    expect(w.row).toMatchObject({ status: 'in_progress', assigneeUserId: B });
   });
 });

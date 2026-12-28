@@ -2331,6 +2331,20 @@ export class RequestsService {
     return declined;
   }
 
+  /** What a hand-over nobody accepted gives back when the request is returned instead of declined. */
+  private async undoneHandOver(before: RequestWithType) {
+    const to = await this.holderBeforeHandOver(before);
+    if (!to) return null;
+    const team = await this.requests.teamBeforeHandOver(before);
+    return {
+      holder: {
+        assigneeUserId: to,
+        ...(team ? { receiverOrgUnitId: team.orgUnitId } : {}),
+      },
+      subs: await this.subRequestsToGiveBack(before, to),
+    };
+  }
+
   /** Who declined work goes back to: the last real holder, else whoever handed it on; null when both have left. */
   private async holderBeforeHandOver(
     request: RequestWithType,
@@ -3756,11 +3770,21 @@ export class RequestsService {
       );
     }
 
-    return this.transactions.execute(async (prisma) => {
+    const routed = await this.transactions.execute(async (prisma) => {
       await prisma.approvalCase.update({
         where: { id: approvalCase.id },
         data: { requestId: id },
       });
+
+      // Leaving a step: handed on or parked while the case was opening, that
+      // stands, and the case just opened is void.
+      if (
+        stage.name === 'step' &&
+        !(await this.stillAsRead(prisma, before, actor))
+      ) {
+        await this.approvals.closeOpenCases(prisma, id, 'voided', actor);
+        return null;
+      }
 
       const updated = await prisma.request.update({
         where: { id },
@@ -3785,6 +3809,8 @@ export class RequestsService {
 
       return updated;
     });
+    if (!routed) throw changedMeanwhile('status');
+    return routed;
   }
 
   /**
@@ -4264,12 +4290,18 @@ export class RequestsService {
     );
     assertTransition(before.status, 'returned');
 
-    return this.transactions.execute(async (prisma) => {
+    // Handed on and never accepted: it is still the last real holder's, and comes back to them.
+    const unaccepted = awaitsAcceptance(before)
+      ? await this.undoneHandOver(before)
+      : null;
+
+    const returned = await this.transactions.execute(async (prisma) => {
       const updated = await prisma.request
         .update({
           where: { id, ...heldAsRead(before) },
           data: {
             status: 'returned',
+            ...unaccepted?.holder,
             ...NO_HANDOVER,
             holdUntil: null,
             updatedBy: actor.userId,
@@ -4320,14 +4352,28 @@ export class RequestsService {
           ...auditActor(actor),
           resourceType: 'request',
           resourceId: id,
-          before: { status: before.status },
-          after: { status: 'returned', reasonCode },
+          before: {
+            status: before.status,
+            ...(unaccepted ? { assigneeUserId: before.assigneeUserId } : {}),
+          },
+          after: { status: 'returned', reasonCode, ...unaccepted?.holder },
         },
         { prisma },
       );
+      if (unaccepted) {
+        await this.moveSubRequests(
+          prisma,
+          before,
+          unaccepted.subs,
+          dto.note,
+          actor,
+        );
+      }
 
       return updated;
     });
+    if (unaccepted) await this.announceMovedSubRequests(unaccepted.subs, actor);
+    return returned;
   }
 
   /**
@@ -4667,6 +4713,16 @@ export class RequestsService {
     before: RequestWithType,
     actor: Principal,
   ): Promise<void> {
+    if (!(await this.stillAsRead(prisma, before, actor))) {
+      throw changedMeanwhile('status');
+    }
+  }
+
+  private async stillAsRead(
+    prisma: Prisma.TransactionClient,
+    before: RequestWithType,
+    actor: Principal,
+  ): Promise<boolean> {
     const { count } = await prisma.request.updateMany({
       where: {
         id: before.id,
@@ -4676,7 +4732,7 @@ export class RequestsService {
       },
       data: { updatedBy: actor.userId },
     });
-    if (count !== 1) throw changedMeanwhile('status');
+    return count === 1;
   }
 
   /** Saves draft answers to the current step's form; nothing is checked until the step is left. */
@@ -4843,8 +4899,8 @@ export class RequestsService {
     const opened = await this.transactions.execute(async (prisma) => {
       let request: V2Request = before;
 
-      // Closing too: the system closes an unanswered last step (`closeUnanswered`).
-      if (before.status === 'in_progress' || !target) {
+      // `approved` too: the system closes an unanswered last step (`closeUnanswered`).
+      if (MOVED_BY_OTHERS.includes(before.status) || !target) {
         await this.assertStepAsRead(prisma, before, actor);
       }
       if (requestNo) {
@@ -5035,6 +5091,8 @@ export class RequestsService {
     }
 
     const opened = await this.transactions.execute(async (prisma) => {
+      // A head moving it to somebody else at this moment wins, as without a flow.
+      await this.assertStepAsRead(prisma, before, actor);
       // Whoever accepts is responsible until they hand it on.
       const request = { ...before, assigneeUserId: actor.userId };
       await this.recordEvent(prisma, {
@@ -6160,6 +6218,9 @@ function stuckReasonV2(status: RequestStatus): string {
   if (status === 'pending_approval') return 'ขั้นนี้รอผู้อนุมัติตัดสิน';
   return 'คำขอนี้ไม่ได้อยู่ในขั้นตอนที่เดินต่อได้';
 }
+
+/** v2 steps another person or the system may move at the same moment. */
+const MOVED_BY_OTHERS: readonly RequestStatus[] = ['in_progress', 'approved'];
 
 /** Statuses whose v2 steps the requester, or their stand-in, holds. */
 const REQUESTER_STEP_STATUSES: readonly RequestStatus[] = [

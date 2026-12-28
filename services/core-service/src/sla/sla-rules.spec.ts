@@ -2,6 +2,7 @@ import type { SlaCoverage } from '@prisma/client';
 import { SLA_RULES } from '../requests/request-rules';
 import { DEFAULT_SEVERITY_TARGETS } from './severity';
 import { SlaService } from './sla.service';
+import { slaStatusOf } from './sla-status';
 
 /**
  * The clock rules of 28 ธ.ค. 2569, one test per row of the plan
@@ -857,5 +858,63 @@ describe("R7 (G7): an approval level's deadline", () => {
     const due = bkk('2027-01-09T00:30');
     await expect(levels(null, 'H8X5')(true, null)).resolves.toEqual(due);
     await expect(levels(null, 'H8X5')(false)).resolves.toEqual(due);
+  });
+});
+
+describe('a date taken away after it was missed', () => {
+  it.each(['SUBMIT', 'RECEIVE'])(
+    'is not late any more while the type still leaves time (%s)',
+    async (slaStartsAt) => {
+      const w = wanting('2027-01-06', { type: { slaStartsAt } });
+      await w.submit();
+      await w.pause(bkk('2027-01-07T09:00'));
+      w.state.clock = {
+        ...w.state.clock,
+        breachedAt: bkk('2027-01-06T17:31'),
+      };
+      w.state.request.neededByDate = null;
+      await w.resubmit(bkk('2027-01-07T10:00'));
+
+      expect(w.clock()).toMatchObject({ dueFixed: false, breachedAt: null });
+      expect(slaStatusOf(w.clock() as never, bkk('2027-01-07T11:00'))).toBe(
+        'on_track',
+      );
+    },
+  );
+});
+
+describe('ข้อ 11: a voided payment is owed again', () => {
+  it('runs on from the time used, and paying again judges it afresh', async () => {
+    const w = world();
+    await w.submit();
+    await w.sla.paid(
+      { ...w.prisma } as never,
+      'req-1',
+      bkk('2027-01-05T09:00'),
+    );
+    expect(w.clock().state).toBe('met');
+
+    await w.sla.paymentVoided(
+      { ...w.prisma } as never,
+      'req-1',
+      bkk('2027-01-06T09:00'),
+    );
+    expect(w.clock()).toMatchObject({ state: 'running', pausedAt: null });
+
+    await w.sla.paid(
+      { ...w.prisma } as never,
+      'req-1',
+      bkk('2027-02-01T09:00'),
+    );
+    expect(w.clock().state).toBe('breached');
+  });
+
+  it('leaves the clock of an old request alone', async () => {
+    const w = world({ request: { slaRules: null } });
+    await w.submit();
+    const before = { ...w.clock() };
+    await w.sla.paymentVoided({ ...w.prisma } as never, 'req-1');
+
+    expect(w.clock()).toEqual(before);
   });
 });

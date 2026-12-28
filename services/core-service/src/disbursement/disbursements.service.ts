@@ -332,6 +332,9 @@ export class DisbursementsService {
             actedBy: actor.userId,
           },
         });
+        if (row.status === 'PAID' && row.kind === 'ADVANCE') {
+          await this.sla.paymentVoided(prisma, row.requestId);
+        }
       },
       { voided: payout.id, amount: fromSatang(amount), reason: dto.reason },
     );

@@ -107,7 +107,10 @@ function harness(
   const notifications = {
     disbursementNotice: jest.fn(() => Promise.resolve()),
   };
-  const sla = { paid: jest.fn(() => Promise.resolve()) };
+  const sla = {
+    paid: jest.fn(() => Promise.resolve()),
+    paymentVoided: jest.fn(() => Promise.resolve()),
+  };
   const service = new DisbursementsService(
     disbursements as never,
     movements as never,
@@ -501,6 +504,18 @@ describe('disbursement v3 — instalments, voids and separation of duties', () =
     expect(tx.disbursementMovement.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ type: 'PAYOUT_VOID', reversesId: 'm-1', amount: '5000.00' }) as unknown,
     });
+  });
+
+  it.each([
+    ['PAID', 'ADVANCE', 1],
+    ['PARTIALLY_PAID', 'ADVANCE', 0],
+    ['PAID', 'PETTY_CASH', 0],
+  ])('voiding from %s of %s runs the SLA clock again %d time(s)', async (status, kind, times) => {
+    const payout = { id: 'm-1', type: 'PAYOUT', amount: d('-5000.00'), actedBy: 'acc-1' };
+    const paidAmount = d(status === 'PAID' ? '15000.00' : '5000.00');
+    const { service, sla } = harness(row({ status, kind, paidAmount }), {}, false, [payout]);
+    await service.voidPayment(accountant2, 'ADV-OSD-2026-00007', 'm-1', { reason: 'x' });
+    expect(sla.paymentVoided).toHaveBeenCalledTimes(times);
   });
 
   it('the accountant who paid an instalment cannot void it themselves', async () => {

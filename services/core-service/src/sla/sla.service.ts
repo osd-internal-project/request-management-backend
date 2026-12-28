@@ -269,6 +269,8 @@ export class SlaService {
         pausedAt: at,
         dueAt: at,
         accumulatedMs: usedMs,
+        // On a clock without a date it means late now; missing the old date is on the timeline.
+        breachedAt: null,
         ...WARNINGS_AFRESH,
       });
       return;
@@ -286,6 +288,7 @@ export class SlaService {
       startedAt: at,
       pausedAt: null,
       accumulatedMs: usedMs,
+      ...(dueAt > at ? { breachedAt: null } : {}),
       ...(dueAt > clock.dueAt ? WARNINGS_AFRESH : {}),
     });
   }
@@ -378,6 +381,24 @@ export class SlaService {
     });
     if (request && followsSlaRules(request)) {
       await this.stop(prisma, requestId, 'met', at);
+    }
+  }
+
+  /**
+   * A full payment of an advance was voided: it is owed again, so the clock `paid`
+   * judged runs on from the time already used.
+   */
+  async paymentVoided(
+    prisma: Prisma.TransactionClient,
+    requestId: string,
+    at = new Date(),
+  ): Promise<void> {
+    const request = await prisma.request.findUnique({
+      where: { id: requestId },
+      select: { slaRules: true },
+    });
+    if (request && followsSlaRules(request)) {
+      await this.reopen(prisma, requestId, at);
     }
   }
 
