@@ -401,7 +401,7 @@ export class RequestRepository extends BaseRepository<
     at = new Date(),
   ): Promise<string[]> {
     if (!userIds.length) return [];
-    const permissionCode = 'request.complete';
+    const permissionCode = 'request.work';
     const [byRole, overrides] = await Promise.all([
       this.prisma.userRole.findMany({
         where: {

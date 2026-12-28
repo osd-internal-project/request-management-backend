@@ -24,7 +24,7 @@ X-User-Token: <access token ของคนที่ทำรายการ>   
 |---|---|
 | เปิดโหมด "ในนามผู้ใช้" (`delegated`) | 403 `FORBIDDEN` "ระบบภายนอกนี้ไม่ได้เปิดให้ทำรายการในนามผู้ใช้" |
 | client id ที่ออก token (`azp`) อยู่ในรายการ Keycloak client ของ integration | 403 `FORBIDDEN` "token ของผู้ใช้ไม่ได้ออกให้ระบบภายนอกนี้" |
-| key มี scope ที่ขั้นนั้นใช้ เช่น `integration.request.read` · `integration.request.create` · `integration.request.complete` · `integration.request.hold` | 403 `FORBIDDEN` |
+| key มี scope ที่ขั้นนั้นใช้ เช่น `integration.request.read` · `integration.request.create` · `integration.request.work` · `integration.request.hold` | 403 `FORBIDDEN` |
 | key ผูกบริษัท OSD และทุกคนอยู่ใน OSD | 404 `NOT_FOUND` "ไม่พบผู้ใช้ในบริษัทของ API key นี้" |
 
 ทุกคนใช้ token จาก realm `OSD` client เดียวกัน แต่**แต่ละคนใช้ token ของตัวเอง** เพราะระบบตัดสินสิทธิ์จากเจ้าของ token

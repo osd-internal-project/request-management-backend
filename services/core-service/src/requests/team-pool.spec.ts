@@ -30,7 +30,7 @@ function principal(
     username: userId,
     ledUnitIds: opts.led ?? [],
     memberUnitIds: opts.member ?? [],
-    permissions: ['request.read', 'request.complete', 'request.transfer'],
+    permissions: ['request.read', 'request.work', 'request.transfer'],
   } as unknown as Principal;
 }
 
