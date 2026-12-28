@@ -428,6 +428,41 @@ export class ExternalRequestDto {
   })
   assigneeUserId!: string | null;
 
+  @ApiProperty({
+    description:
+      'เวลาที่งานถูกโอน/มอบหมายระหว่างทำ และผู้ถืองานยังไม่กดรับ (`receive`) หรือไม่รับ (`decline`) — null คือไม่มีการโอนที่รอรับ',
+    nullable: true,
+    type: String,
+    format: 'date-time',
+    example: null,
+  })
+  handoverAt!: string | null;
+
+  @ApiProperty({
+    description: 'ผู้ถืองานก่อนโอน — งานกลับไปหาคนนี้เมื่อ `decline`',
+    nullable: true,
+    type: String,
+    example: null,
+  })
+  handoverFromUserId!: string | null;
+
+  @ApiProperty({
+    description: 'คนที่กดโอนหรือมอบหมาย',
+    nullable: true,
+    type: String,
+    example: null,
+  })
+  handoverByUserId!: string | null;
+
+  @ApiProperty({
+    description: 'วันที่จะติดตามงานที่พักไว้ — ตั้งตอน `hold`',
+    nullable: true,
+    type: String,
+    format: 'date',
+    example: null,
+  })
+  holdUntil!: string | null;
+
   @ApiProperty({ nullable: true, type: String, example: null })
   receiverOrgUnitId!: string | null;
 

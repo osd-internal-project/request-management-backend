@@ -29,7 +29,7 @@ sub-flow ในไฟล์นี้ใช้ได้กับคำขอท�
 | [REQ-SUBMIT](#req-submit) | ยื่นคำขอ ออกเลขที่ เข้าขั้นแรก | ผู้ขอ | `submit` · `POST request/requests` |
 | [REQ-APPROVE](#req-approve) | อนุมัติ ไม่อนุมัติ หรือส่งกลับ ที่ขั้นอนุมัติ | ผู้อนุมัติ | `approve` · `reject` · `send_back` |
 | [REQ-RECEIVE](#req-receive) | ผู้รับรับเรื่อง แล้ว SLA เริ่มนับ | ผู้รับที่ระบุชื่อ | `receive` |
-| [REQ-ASSIGN](#req-assign) | ส่งต่องานให้อีกคน | ผู้ถือขั้น | `assign` |
+| [REQ-ASSIGN](#req-assign) | ส่งต่องานให้อีกคน | ผู้ถือขั้น | `assign` · `receive` / `decline` |
 | [REQ-STEP-FORM](#req-step-form) | บันทึกฟอร์มของขั้น | ผู้ถือขั้น | `PATCH requests/:id/step-form` (core) |
 | [REQ-ADVANCE](#req-advance) | เลื่อนไปขั้นถัดไป เลือกทางแยก หรือปิดงาน | ผู้ถือขั้น | `advance {to_step}` |
 | [REQ-RETURN](#req-return) | ส่งกลับให้ผู้ขอแก้ แล้วยื่นใหม่ | ผู้รับ / หัวหน้า → ผู้ขอ | v1 `return` + `resubmit` · v2 `advance` ถอยกลับ |
@@ -165,7 +165,11 @@ flowchart LR
 
 | ขั้น | ใครทำ | API / MCP | เข้า | ออก | guard | สถานะหลังทำ |
 |---|---|---|---|---|---|---|
-| มอบหมาย | ผู้ถือขั้น หรือ scope grant ที่มี `request.work` | `actions/assign` · core `POST requests/:id/assign` | `assignee_user_id` | คำขอ (`assigneeUserId`) | flow v2 ไม่มี `assign` ที่ขั้นอนุมัติ (ใช้ delegation แทน) | ไม่เปลี่ยน |
+| มอบหมาย | ผู้ถือขั้น หรือ scope grant ที่มี `request.work` | `actions/assign` · core `POST requests/:id/assign` | `assignee_user_id` | คำขอ (`assigneeUserId`) | flow v2 ไม่มี `assign` ที่ขั้นอนุมัติ (ใช้ delegation แทน) | ไม่เปลี่ยน · งานที่ `in_progress` / `on_hold` รอคนใหม่กดรับ (`handoverAt` มีค่า) |
+| รับงานที่โอนมา | คนใหม่ | `actions/receive` | — | คำขอ | คนอื่นได้ 403 | ไม่เปลี่ยน ทั้งสถานะ ขั้น และนาฬิกา |
+| ไม่รับ | คนใหม่ | `actions/decline` · core `POST requests/:id/decline` | `reason` | คำขอ | เหมือนกัน | ไม่เปลี่ยน · งานกลับไปหาคนเดิม |
+
+- ระหว่างรอกดรับ (28 ธ.ค. 2569) ไม่มีใครทำงานใบนี้ได้: `complete` `hold` `resume` `advance` `return` `assign` ได้ 403 · ผู้ขอยกเลิกได้ หัวหน้ามอบหมายใหม่หรือส่งกลับได้
 
 ## REQ-STEP-FORM
 
@@ -216,7 +220,7 @@ flowchart LR
 
 | action | API | เข้า | guard | สถานะหลังทำ |
 |---|---|---|---|---|
-| `hold` | `actions/hold` · core `POST requests/:id/hold` | `reason` | scope grant ต้องมี `request.hold` | `on_hold` (SLA หยุด) |
+| `hold` | `actions/hold` · core `POST requests/:id/hold` | `reason` · `follow_up_date` (วันที่จะติดตาม) | scope grant ต้องมี `request.hold` · วันที่ต้องเป็นวันนี้หรือหลังจากนี้ | `on_hold` (SLA หยุด) |
 | `resume` | `actions/resume` · core `POST requests/:id/resume` | `note?` | เหมือนกัน | `in_progress` |
 
 ## REQ-CANCEL

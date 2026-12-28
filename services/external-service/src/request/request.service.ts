@@ -390,6 +390,12 @@ export class RequestApiService {
     switch (known) {
       case 'receive':
         return this.requests.receive(id, actor);
+      case 'decline':
+        return this.requests.decline(
+          id,
+          { reason: required(dto.reason, 'reason') },
+          actor,
+        );
       case 'assign':
         return this.requests.assign(
           id,
@@ -429,7 +435,10 @@ export class RequestApiService {
       case 'hold':
         return this.requests.hold(
           id,
-          { reason: required(dto.reason, 'reason') },
+          {
+            reason: required(dto.reason, 'reason'),
+            follow_up_date: required(dto.follow_up_date, 'follow_up_date'),
+          },
           actor,
         );
       case 'resume':

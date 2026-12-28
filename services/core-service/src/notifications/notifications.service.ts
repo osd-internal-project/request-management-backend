@@ -13,6 +13,7 @@ import {
   type HandOverAction,
   type HandOverFacts,
 } from '../requests/request-hand-over';
+import { awaitsAcceptance } from '../requests/request-rules';
 import { TEAMS_CLIENT, type TeamsClient } from './teams/teams-client';
 import {
   emailSignature,
@@ -287,6 +288,7 @@ export class NotificationsService {
         receiverUserId: true,
         assigneeUserId: true,
         stepHolderUserId: true,
+        handoverAt: true,
         receiverOrgUnitId: true,
         requestType: { select: { name: true } },
       },
@@ -320,7 +322,10 @@ export class NotificationsService {
           .join(' · '),
         actor_name: actor.displayName,
         action: HAND_OVER_ACTION_LABELS[action],
-        status: REQUEST_STATUS_LABELS[request.status] ?? request.status,
+        // In the status, so a company's own wording of the notice says it too.
+        status: `${REQUEST_STATUS_LABELS[request.status] ?? request.status}${
+          awaitsAcceptance(request) ? ' · ต้องกดรับเรื่องก่อนทำต่อ' : ''
+        }`,
         reason: reason ? ` (เหตุผล: ${reason})` : '',
       },
       resourceType: 'request',
@@ -501,6 +506,46 @@ export class NotificationsService {
       resourceType: 'request',
       resourceId: request.id,
     });
+  }
+
+  /**
+   * Work handed on mid-way was not taken (28 ธ.ค. 2569): whoever has it again,
+   * and whoever handed it on, hear why.
+   */
+  async handOverDeclined(
+    request: {
+      id: string;
+      companyId: string;
+      requestNo: string | null;
+      typeName: string;
+    },
+    people: { holderUserId: string; handedOnByUserId: string | null },
+    actor: { userId: string; displayName: string },
+    reason: string,
+  ): Promise<void> {
+    const holder = await this.prisma.user.findUnique({
+      where: { id: people.holderUserId },
+      select: { displayName: true, username: true },
+    });
+    await this.emitTo(
+      [people.holderUserId, people.handedOnByUserId].filter(
+        (userId) => userId !== actor.userId,
+      ),
+      {
+        companyId: request.companyId,
+        eventType: 'request.handover_declined',
+        values: {
+          subject: [request.requestNo, request.typeName]
+            .filter(Boolean)
+            .join(' · '),
+          actor_name: actor.displayName,
+          holder_name: holder?.displayName || holder?.username || '',
+          reason,
+        },
+        resourceType: 'request',
+        resourceId: request.id,
+      },
+    );
   }
 
   /** A sub-request's new requester, when its main request was handed to them (24 ธ.ค. 2569). */

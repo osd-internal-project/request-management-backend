@@ -195,7 +195,7 @@ curl -s -X POST "$BASE/request/requests/$REQUEST_NO/actions/comment" \
 
 ทำในนาม: ผู้ทำ BSD (`$TOKEN_WORKER`) · ผลที่ควรได้: **201 · status = on_hold (SLA หยุด)**
 
-> hold / cancel ใช้ reason ส่วน approve / reject ใช้ note
+> hold / cancel ใช้ reason ส่วน approve / reject ใช้ note · hold ต้องมี follow_up_date (วันที่จะติดตาม วันนี้หรือหลังจากนี้) ด้วย
 
 ```bash
 curl -s -X POST "$BASE/request/requests/$REQUEST_NO/actions/hold" \
@@ -203,7 +203,7 @@ curl -s -X POST "$BASE/request/requests/$REQUEST_NO/actions/hold" \
   -H "X-User-Token: $TOKEN_WORKER" \
   -H "Idempotency-Key: uat-bs01-$RUN-hold" \
   -H "Content-Type: application/json" \
-  -d '{"reason": "รอยืนยัน lead time กล้องจาก vendor"}'
+  -d "{\"reason\": \"รอยืนยัน lead time กล้องจาก vendor\", \"follow_up_date\": \"$(date +%F)\"}"
 ```
 
 ### 12-resume

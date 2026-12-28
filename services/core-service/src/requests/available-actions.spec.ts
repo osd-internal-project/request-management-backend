@@ -3,8 +3,10 @@ import { SCOPE_PERMISSIONS } from '@request-management/share';
 import {
   ACTIONS,
   availableActions,
+  HANDOVER_STATUSES,
   hasAuthority,
   toRequestAction,
+  worksOn,
   type ActionableRequest,
   type ScopeActor,
 } from './available-actions';
@@ -30,6 +32,7 @@ function request(
     requesterId: REQUESTER,
     receiverUserId: RECEIVER,
     assigneeUserId: ASSIGNEE,
+    handoverAt: null,
     requesterOrgUnitId: DEPT,
     receiverOrgUnitId: null,
     ...overrides,
@@ -494,6 +497,88 @@ describe('who may raise a sub-request, and when (24 ธ.ค. 2569)', () => {
         }),
       ),
     ).toBe(false);
+  });
+});
+
+describe('work handed on mid-way waits to be accepted (28 ธ.ค. 2569)', () => {
+  const TEAM = 'unit-receiving';
+  const pending = (overrides: Partial<ActionableRequest> = {}) =>
+    request({
+      handoverAt: new Date('2026-12-28T04:00:00Z'),
+      receiverOrgUnitId: TEAM,
+      ...overrides,
+    });
+  const teamHead = actor('user-team-head', { ledUnitIds: [TEAM] });
+  const flows: [string, Partial<ActionableRequest>][] = [
+    ['no flow', {}],
+    ['v1', { flowVersionId: 'fv-1', flowVersion: { schemaVersion: 1 } }],
+    ['v2', { flowVersionId: 'fv-2', flowVersion: { schemaVersion: 2 } }],
+  ];
+  const cases = flows.flatMap(([flow, facts]) =>
+    HANDOVER_STATUSES.map((status) => [flow, status, facts] as const),
+  );
+
+  it.each(cases)(
+    '%s, %s: the new person answers it and does nothing else',
+    (_flow, status, facts) => {
+      expect(
+        names(availableActions(pending({ status, ...facts }), actor(ASSIGNEE))),
+      ).toEqual(['receive', 'decline', 'comment']);
+    },
+  );
+
+  it.each(cases)(
+    '%s, %s: once accepted the work is theirs again',
+    (_flow, status, facts) => {
+      const offered = names(
+        availableActions(
+          pending({ status, ...facts, handoverAt: null }),
+          actor(ASSIGNEE),
+        ),
+      );
+      expect(offered).toEqual(expect.arrayContaining(['assign', 'comment']));
+      expect(offered).toContain(status === 'on_hold' ? 'resume' : 'hold');
+      expect(offered).not.toContain('receive');
+      expect(offered).not.toContain('decline');
+    },
+  );
+
+  it.each(cases)(
+    '%s, %s: the head may move it again, the requester may call it off',
+    (_flow, status, facts) => {
+      const offered = names(
+        availableActions(pending({ status, ...facts }), teamHead),
+      );
+      expect(offered).toEqual(expect.arrayContaining(['transfer', 'cancel']));
+      expect(offered).not.toContain('receive');
+      expect(offered.includes('return')).toBe(
+        status === 'in_progress' && facts.flowVersion?.schemaVersion !== 2,
+      );
+      expect(
+        names(
+          availableActions(pending({ status, ...facts }), actor(REQUESTER)),
+        ),
+      ).toEqual(['cancel', 'comment', 'create_child']);
+    },
+  );
+
+  it('a scope grant does not get round it', () => {
+    const worker = actor(STRANGER, {
+      scopedByPermission: Object.fromEntries(
+        ['request.work', 'request.hold', 'request.return'].map((code) => [
+          code,
+          { unitIds: [DEPT], userIds: [ASSIGNEE] },
+        ]),
+      ),
+    });
+    expect(names(availableActions(pending(), worker))).toEqual(['comment']);
+  });
+
+  it('`worksOn` is the assignee, once they accepted', () => {
+    expect(worksOn(pending(), ASSIGNEE)).toBe(false);
+    expect(worksOn(request(), ASSIGNEE)).toBe(true);
+    expect(worksOn(request(), RECEIVER)).toBe(false);
+    expect(worksOn(null, ASSIGNEE)).toBe(false);
   });
 });
 

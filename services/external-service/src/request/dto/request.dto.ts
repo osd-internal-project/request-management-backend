@@ -10,6 +10,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   MaxLength,
 } from 'class-validator';
 import {
@@ -373,10 +374,10 @@ export class ExternalActionDto {
   @IsString()
   reason_code?: string;
 
-  /** `hold`, `cancel`, `reopen` — why. */
+  /** `hold`, `cancel`, `reopen`, `decline` — why. */
   @ApiPropertyOptional({
     description:
-      '**`hold`, `cancel`, `reopen`** — เหตุผล (สามตัวนี้ใช้ `reason` ไม่ใช่ `note`)',
+      '**`hold`, `cancel`, `reopen`, `decline`** — เหตุผล (สี่ตัวนี้ใช้ `reason` ไม่ใช่ `note`)',
     maxLength: 2000,
     example: 'รอใบเสนอราคาจาก vendor',
   })
@@ -384,6 +385,20 @@ export class ExternalActionDto {
   @IsString()
   @MaxLength(2000)
   reason?: string;
+
+  /** `hold` — the day somebody looks at it again. */
+  @ApiPropertyOptional({
+    format: 'date',
+    description:
+      '**`hold`** — วันที่จะติดตาม `YYYY-MM-DD` วันนี้หรือหลังจากนี้ตามเวลาไทย · **บังคับ**',
+    example: '2027-01-15',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'follow_up_date ต้องเป็นวันที่รูปแบบ YYYY-MM-DD',
+  })
+  follow_up_date?: string;
 
   /** `cancel` — what becomes of the sub-requests still open under it. */
   @ApiPropertyOptional({

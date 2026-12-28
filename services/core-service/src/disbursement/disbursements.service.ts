@@ -15,6 +15,7 @@ import { ApprovalsService } from '../approvals/approvals.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RequestRepository } from '../requests/request.repository';
 import { holderUserIdOf } from '../requests/available-actions';
+import { awaitsAcceptance } from '../requests/request-rules';
 import { RequestsService } from '../requests/requests.service';
 import {
   DisbursementKind,
@@ -67,6 +68,7 @@ export interface Ticket {
   currentStepCode: string | null;
   assigneeUserId: string | null;
   receiverUserId: string | null;
+  handoverAt: Date | null;
 }
 
 /** What happened to the ticket after the money was recorded. */
@@ -139,6 +141,8 @@ export class DisbursementsService {
             status: ticket.status,
             stepCode: ticket.currentStepCode,
             assigneeUserId: ticket.assigneeUserId,
+            /** Set while the assignee has yet to accept the work: nobody verifies until then. */
+            handoverAt: ticket.handoverAt,
           }
         : null,
       workSteps: steps
@@ -601,6 +605,7 @@ export class DisbursementsService {
         currentStepCode: true,
         assigneeUserId: true,
         receiverUserId: true,
+        handoverAt: true,
       },
     })) as Ticket | null;
   }
@@ -626,6 +631,12 @@ export class DisbursementsService {
       throw new AppError(
         'FORBIDDEN',
         'เฉพาะผู้รับผิดชอบคำขอนี้เท่านั้นที่ตรวจสอบได้',
+      );
+    }
+    if (awaitsAcceptance(ticket)) {
+      throw new AppError(
+        'CONFLICT',
+        'งานนี้ถูกโอนมาและยังไม่ได้กดรับ — กดรับเรื่องที่หน้าคำขอก่อน',
       );
     }
     return ticket;

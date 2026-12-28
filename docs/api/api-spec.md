@@ -175,13 +175,15 @@ permissions" from "waiting for an admin".
 | `POST /requests/{id}/return` | `request.return` | reason code when the type declares a list (REQ-04), else `note`; pauses the clock | ✅ |
 | `POST /requests/{id}/resubmit` | `request.create` | same number, clock resumes | ✅ |
 | `POST /requests/{id}/cancel` | `request.cancel.own` / `.any` | reason required (REQ-05); with sub-requests still open under it `sub_requests: cancel\|keep` is required → `409 REQ_SUB_CHOICE_REQUIRED` naming them; `cancel` takes every level, finished ones stay; answers `sub_requests: {cancelled, skipped}` | ✅ |
-| `POST /requests/{id}/hold` | `request.hold` | §7.1 amendment; in_progress only; reason required; pauses the clock | ✅ |
+| `POST /requests/{id}/hold` | `request.hold` | §7.1 amendment; in_progress only; `reason` and `follow_up_date` (`YYYY-MM-DD`, today or later in Bangkok) required; pauses the clock | ✅ |
 | `POST /requests/{id}/resume` | `request.hold` | on_hold only; clock resumes owing the same remaining hours | ✅ |
 | `POST /requests/{id}/advance` | `request.work` | flow step move `{to_step}`; forward must be the exit the answers select, backward must be configured; `409 REQ_STEP_INVALID` otherwise; a step with an exit ladder → `pending_approval` | ✅ |
 | `PATCH /requests/{id}/step-form` | `request.work` | draft answers `{data}` for the current step; checked only on leaving | ✅ |
-| `POST /requests/{id}/complete` | `request.work` | open sub-requests and an unraised checklist never block (24 ธ.ค. 2569) | ✅ |
+| `POST /requests/{id}/complete` | `request.work` | refused with `ORG_SUPERVISOR_MISSING`, nothing changed, when the type's result ladder has nobody to check it; open sub-requests and an unraised checklist never block (24 ธ.ค. 2569) | ✅ |
 | `GET /requests/{id}/sub-requests/summary` | `request.read` | what is open under it at every level, and checklist items never raised — for the dialogs that finish, close, cancel or hand on | ✅ |
-| `POST /requests/{id}/assign`, `/transfer` | `request.work` / `request.transfer` | `sub_request_ids` (optional): direct sub-requests the holder raised; the new person becomes their requester. One refusal stops the whole hand-over | ✅ |
+| `POST /requests/{id}/receive` | `request.work` | the named receiver takes a submitted request; or the person work was handed to in_progress / on_hold accepts it — status, step and clock unchanged | ✅ |
+| `POST /requests/{id}/decline` | `request.work` | `{reason}`; only the person work was handed to mid-way and has not accepted it: back to whoever held it, or to whoever handed it on when they have left | ✅ |
+| `POST /requests/{id}/assign`, `/transfer` | `request.work` / `request.transfer` | `sub_request_ids` (optional): direct sub-requests the holder raised; the new person becomes their requester. One refusal stops the whole hand-over. In in_progress / on_hold the new person must `receive` (or `decline`) before anybody works on it: `handoverAt` is set until then | ✅ |
 | `GET /reports/request-bottleneck` | `report.request.read` | REQ-09 | ✅ |
 | `GET /bi/menu` | `report.dashboard.read` | CD-92: BI menu — dashboards as short-lived signed Metabase embed URLs; `settings_url` only for `admin.bi.manage` | ✅ |
 | `POST /integrations/requests` | `integration.request.create` | service accounts; `"source":"system"` (REQ-10) | ✅ |
