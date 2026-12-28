@@ -12,16 +12,16 @@ Machine-level setup — runner, Docker, env files, Keycloak — is a separate, o
 ```yaml
 on:
   push:
-    branches: [deploys/labs]
+    branches: [deploy/labs]
   workflow_dispatch:
 ```
 
 **GitHub reads the workflow file from the branch being pushed to.** `deploy-labs.yml` exists
-only on `deploys/labs`, so:
+only on `deploy/labs`, so:
 
 - pushing to `main`, or to any feature branch, does **nothing** — the job is not skipped, the
   workflow is not visible at all
-- a commit deploys only once it is sitting **on `deploys/labs`**
+- a commit deploys only once it is sitting **on `deploy/labs`**
 
 Both repos work this way and each deploys only its own containers:
 
@@ -30,14 +30,14 @@ Both repos work this way and each deploys only its own containers:
 | `request-mangement-backend` | `rm-user`, `rm-core`, `rm-external`, `rm-runnumber` |
 | `request-management-frontend` | `rm-fe` |
 
-Merging into `deploys/labs` in one repo does not touch the other.
+Merging into `deploy/labs` in one repo does not touch the other.
 
 ---
 
 ## What the pipeline does
 
 ```
-push → deploys/labs
+push → deploy/labs
   │
   ├─ version            (ubuntu-latest)
   │     package.json version + short sha  →  tag, e.g. 1.0.0-a046161
@@ -69,12 +69,12 @@ fails its check turns the deploy red instead of being reported as shipped.
 git checkout -b feat/approval-ui main
 # … edit, commit
 
-git checkout deploys/labs
+git checkout deploy/labs
 git merge feat/approval-ui
-git push origin deploys/labs      # ← this line is the deploy
+git push origin deploy/labs      # ← this line is the deploy
 ```
 
-Or open a pull request with **base `deploys/labs`** and merge it — the merge commit is a push
+Or open a pull request with **base `deploy/labs`** and merge it — the merge commit is a push
 to that branch, so it deploys the same way.
 
 To redeploy the branch as it already stands, with no new commit: Actions → *Labs deploy* →
@@ -87,7 +87,7 @@ To redeploy the branch as it already stands, with no new commit: Actions → *La
 | | |
 |---|---|
 | **The runner checks out from GitHub, not from your machine** | An edit that is not committed and pushed does not exist as far as the deploy is concerned. This has already cost one debugging round on the env-file path. |
-| **Changes to compose, workflow, or Dockerfile behave the same** | They take effect when they land on `deploys/labs`, not when you save them. |
+| **Changes to compose, workflow, or Dockerfile behave the same** | They take effect when they land on `deploy/labs`, not when you save them. |
 | **`concurrency: cancel-in-progress: true`** | Two pushes in quick succession leave only the newer run. Deliberate: overlapping deploys would fight over the same containers. |
 | **No `paths:` filter** | Editing only a README still rebuilds and redeploys everything. Simpler to reason about than a filter that occasionally skips a build you needed. |
 | **Container names are shared with the manual `docker run` commands** | compose will not adopt a container it did not create. Start one by hand and the next deploy stops with `Conflict. The container name "/rm-core" is already in use` — fix with `docker rm -f rm-user rm-core rm-external rm-runnumber rm-fe`, then re-run. |
@@ -147,7 +147,7 @@ Two failures do **not** turn the deploy red, because they happen in use rather t
 
 ---
 
-## `deploys/labs` is ahead of `main`
+## `deploy/labs` is ahead of `main`
 
 The deploy configuration and two fixes live only on this branch:
 
@@ -157,5 +157,5 @@ The deploy configuration and two fixes live only on this branch:
 - both service Dockerfiles copied `libs/share/dist`, a directory no build produces — it fails
   on any clean checkout, which is every CI run
 
-A branch cut from `main` today inherits both. Merging `deploys/labs` back into `main` is
+A branch cut from `main` today inherits both. Merging `deploy/labs` back into `main` is
 outstanding work, not something this pipeline does.
