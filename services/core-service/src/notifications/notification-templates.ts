@@ -117,6 +117,18 @@ export const NOTIFICATION_TEMPLATES: readonly TemplateDefinition[] = [
     },
   },
   {
+    eventType: 'request.handover_declined',
+    label: 'ไม่รับงานที่โอนมา (ถึงผู้รับผิดชอบเดิมและคนที่โอน)',
+    title: 'คำขอ {{subject}} — {{actor_name}} ไม่รับงาน',
+    body: 'งานกลับไปอยู่กับ {{holder_name}} ทำต่อได้โดยไม่ต้องกดรับเรื่องอีก (เหตุผล: {{reason}})',
+    variables: {
+      subject: { label: 'คำขอ', sample: 'REQ-OSD-2609-0012 · ขอซื้ออุปกรณ์' },
+      actor_name: { label: 'คนที่ไม่รับงาน', sample: 'สมหญิง ติดตั้งไว' },
+      holder_name: { label: 'ผู้รับผิดชอบตอนนี้', sample: 'สมชาย ใจดี' },
+      reason: { label: 'เหตุผล', sample: 'ลาถึงสิ้นเดือน' },
+    },
+  },
+  {
     eventType: 'request.team_queued',
     label: 'คำขอเข้าคิวทีม รอคนในทีมกดรับ (ถึงสมาชิกทีม)',
     title: 'คำขอ {{subject}} รอทีม {{team}} รับ',

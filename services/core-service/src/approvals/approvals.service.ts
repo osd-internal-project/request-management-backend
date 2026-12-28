@@ -796,13 +796,18 @@ export class ApprovalsService {
     return this.matrix.hasEffective(companyId, subjectType, new Date());
   }
 
-  /** Resolves the chain without writing, so submit can refuse before it issues a number. */
+  /**
+   * Resolves the chain without writing, so submit can refuse before it issues a
+   * number, and finishing before it reports the work done.
+   */
   async assertRoutable(input: {
     subjectType: string;
     requesterId: string;
     chartOwnerId: string | null;
     companyId: string;
     authorization: string;
+    /** The request's answers, for level conditions; absent treats every level as applying. */
+    answers?: Readonly<Record<string, unknown>>;
   }): Promise<void> {
     if (
       !(await this.matrix.hasEffective(

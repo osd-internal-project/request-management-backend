@@ -1668,7 +1668,7 @@
   },
   {
     "name": "request_post_requests_ref_actions_action",
-    "description": "สั่งทำหนึ่ง action กับคำขอใบนี้ — `:action` ต้องเป็นค่าที่ `GET request/requests/{ref}/actions` คืนมาสำหรับคนนี้ **ณ ตอนนั้น** — รายการใน enum คือ action ทั้งหมดที่ระบบมี ไม่ใช่ที่ทำได้ตอนนี้\n\n**แต่ละ action ใช้คีย์ไม่เหมือนกัน และสลับกันไม่ได้**\n\n| action | คีย์ที่ต้องส่ง |\n|---|---|\n| `receive` | — |\n| `assign` | `assignee_user_id` (uuid) |\n| `hold`, `cancel` | `reason` |\n| `resume`, `close` | `note` (ไม่บังคับ) |\n| `complete` | `receiver_form_data` — **คนละฟอร์มกับตอนเปิดคำขอ** |\n| `return` | `reason_code` จาก `return_reason_codes` ของประเภทนั้น + `note` |\n| `resubmit` | `form_data` **ทั้งใบ** ระบบแทนที่ทั้งก้อนแล้วตรวจ required ใหม่ |\n| `approve` | `note` |\n| `reject`, `send_back` | `note` **บังคับ** ว่างแล้วได้ `400 VALIDATION_FAILED` |\n| `comment` | `body` |\n\nความยาวสูงสุด `reason`/`note` 2,000 ตัวอักษร · `body` 4,000\n\n`comment` คืนตัว comment ที่เพิ่งเขียน (ExternalCommentDto) ส่วน action อื่นคืนคำขอหลังเปลี่ยนสถานะ (ExternalRequestDto)",
+    "description": "สั่งทำหนึ่ง action กับคำขอใบนี้ — `:action` ต้องเป็นค่าที่ `GET request/requests/{ref}/actions` คืนมาสำหรับคนนี้ **ณ ตอนนั้น** — รายการใน enum คือ action ทั้งหมดที่ระบบมี ไม่ใช่ที่ทำได้ตอนนี้\n\n**แต่ละ action ใช้คีย์ไม่เหมือนกัน และสลับกันไม่ได้**\n\n| action | คีย์ที่ต้องส่ง |\n|---|---|\n| `receive` | — (รับเรื่องที่ส่งมา หรือรับงานที่ถูกโอน/มอบหมายมาระหว่างทำ) |\n| `decline` | `reason` — ไม่รับงานที่ถูกโอน/มอบหมายมาระหว่างทำ งานกลับไปหาคนเดิม |\n| `assign` | `assignee_user_id` (uuid) + `sub_request_ids` (ไม่บังคับ) คำขอย่อยที่โอนไปด้วย — งานที่กำลังทำหรือพักไว้ คนใหม่ต้อง `receive` ก่อนทำต่อ |\n| `transfer` | `assignee_user_id` (uuid) คนในทีมผู้รับ + `note`, `sub_request_ids` (ไม่บังคับ) — หัวหน้าทีมเท่านั้น |\n| `hold` | `reason` + `follow_up_date` (`YYYY-MM-DD` วันนี้หรือหลังจากนี้) **บังคับทั้งสอง** |\n| `cancel` | `reason` + `sub_requests` (`cancel` = ยกเลิกคำขอย่อยทุกชั้นด้วย, `keep` = ให้ทำต่อ) **บังคับเมื่อมีคำขอย่อยที่ยังไม่จบ** ไม่ส่งได้ `409 REQ_SUB_CHOICE_REQUIRED` พร้อมเลขที่ใน `details` |\n| `resume`, `close` | `note` (ไม่บังคับ) |\n| `reopen` | `reason` — ผู้ขอส่งงานที่เสร็จสิ้นแล้วกลับไปให้ผู้รับผิดชอบคนเดิมแก้ |\n| `complete` | `receiver_form_data` — **คนละฟอร์มกับตอนเปิดคำขอ** |\n| `return` | `reason_code` จาก `return_reason_codes` ของประเภทนั้น + `note` (ประเภทที่ไม่มีรายการ: `note` อย่างเดียว) |\n| `resubmit` | `form_data` **ทั้งใบ** ระบบแทนที่ทั้งก้อนแล้วตรวจ required ใหม่ |\n| `change_receiver` | `receiver_user_id` และ/หรือ `receiver_org_unit_id` อย่างน้อยหนึ่งอย่าง (ผู้ขอ; ตอนถูกส่งกลับหรือยังไม่มีใครรับ) |\n| `approve` | `note` |\n| `reject`, `send_back` | `note` **บังคับ** ว่างแล้วได้ `400 VALIDATION_FAILED` |\n| `comment` | `body` |\n\nความยาวสูงสุด `reason`/`note` 2,000 ตัวอักษร · `body` 4,000\n\n`comment` คืนตัว comment ที่เพิ่งเขียน (ExternalCommentDto) ส่วน action อื่นคืนคำขอหลังเปลี่ยนสถานะ (ExternalRequestDto)",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -1682,7 +1682,10 @@
             "submit",
             "resubmit",
             "receive",
+            "decline",
             "assign",
+            "transfer",
+            "change_receiver",
             "hold",
             "resume",
             "complete",
@@ -1693,6 +1696,7 @@
             "send_back",
             "cancel",
             "close",
+            "reopen",
             "comment"
           ],
           "type": "string",
@@ -1729,16 +1733,31 @@
             "type": "string"
           }
         },
+        "receiver_user_id": {
+          "type": "string",
+          "description": "**`change_receiver`** — id ของผู้รับเรื่องคนใหม่ · ไม่ส่ง = เข้าคิวของทีมใน `receiver_org_unit_id` · ใช้ได้ตอนคำขอถูกส่งกลับ หรือส่งแล้วแต่ยังไม่มีใครรับเรื่อง"
+        },
+        "receiver_org_unit_id": {
+          "type": "string",
+          "description": "**`change_receiver`** — id ของทีมผู้รับใหม่ · ต้องส่งอย่างน้อยหนึ่งอย่างกับ `receiver_user_id`"
+        },
         "reason_code": {
           "type": "string",
-          "description": "**`return`** — ต้องเป็นรหัสจาก `return_reason_codes` ของประเภทนั้น รหัสนอกรายการถูกปฏิเสธ (REQ-04) — รายการมีไว้ให้นับสาเหตุการตีกลับได้",
+          "description": "**`return`** — ต้องเป็นรหัสจาก `return_reason_codes` ของประเภทนั้น รหัสนอกรายการถูกปฏิเสธ (REQ-04) — รายการมีไว้ให้นับสาเหตุการตีกลับได้ · ถ้าประเภทนั้นไม่มี `return_reason_codes` ไม่ต้องส่ง แต่ต้องส่ง `note` แทน",
           "example": "INFO_INCOMPLETE"
         },
         "reason": {
           "type": "string",
-          "description": "**`hold`, `cancel`** — เหตุผล (สองตัวนี้ใช้ `reason` ไม่ใช่ `note`)",
+          "description": "**`hold`, `cancel`, `reopen`, `decline`** — เหตุผล (สี่ตัวนี้ใช้ `reason` ไม่ใช่ `note`)",
           "maxLength": 2000,
           "example": "รอใบเสนอราคาจาก vendor"
+        },
+        "follow_up_date": {
+          "type": "string",
+          "format": "date",
+          "description": "**`hold`** — วันที่จะติดตาม `YYYY-MM-DD` วันนี้หรือหลังจากนี้ตามเวลาไทย · **บังคับ**",
+          "example": "2027-01-15",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
         },
         "sub_requests": {
           "type": "string",
@@ -1759,6 +1778,11 @@
           "description": "**`approve`, `reject`, `send_back`** — เหตุผลการตัดสิน **บังคับทั้งสามตัว** ส่ง body ว่างหรือเว้นวรรคล้วนจะได้ `400 VALIDATION_FAILED` (field `note`, reason `required`) (สามตัวนี้ใช้ `note` ไม่ใช่ `reason`) · **`resume`, `close`, `return`** — หมายเหตุเพิ่มเติม ไม่บังคับ",
           "maxLength": 2000,
           "example": "ตรวจแล้ว ถูกต้อง"
+        },
+        "approval_step_id": {
+          "type": "string",
+          "description": "**`approve`, `reject`, `send_back`** — ไม่บังคับ: id ของขั้นอนุมัติที่การ์ด/ลิงก์นี้ส่งมาให้ตัดสิน (`approvalStepId` ที่ workflow \"อนุมัติผ่าน LINE\" ได้รับ) ถ้าขั้นนั้นตัดสินไปแล้ว ตอบ `409 CONFLICT` (field `approval_step_id`, reason `step_moved`) แทนที่จะไปตัดสินขั้นถัดไป",
+          "format": "uuid"
         }
       },
       "required": [

@@ -21,6 +21,7 @@ import { thaiToday } from '../crm/vendor-costs';
 import { LaborCostService } from '../hr/labor-cost.service';
 import { TimesheetsService } from '../hr/timesheets.service';
 import { PricesService } from '../pricing/prices.service';
+import { worksOn } from '../requests/available-actions';
 import { RequestRepository } from '../requests/request.repository';
 import {
   AddMaterialUseDto,
@@ -138,8 +139,11 @@ export class TimeMaterialsService {
         this.typeNames(companyId),
         this.requestRows.findFirst({
           where: { id: order.requestId },
-          select: { assigneeUserId: true },
-        }) as Promise<{ assigneeUserId: string | null } | null>,
+          select: { assigneeUserId: true, handoverAt: true },
+        }) as Promise<{
+          assigneeUserId: string | null;
+          handoverAt: Date | null;
+        } | null>,
         this.billings.findFirst({
           where: { workOrderId, status: { not: 'cancelled' } },
           select: { status: true, netTotal: true },
@@ -208,7 +212,7 @@ export class TimeMaterialsService {
       locked: billing?.status === 'confirmed',
       canEdit:
         actor.permissions.includes('service.asset.manage') ||
-        request?.assigneeUserId === actor.userId,
+        worksOn(request, actor.userId),
       time: {
         ...timeTotals(time),
         people: [...byPerson.values()],
@@ -538,9 +542,9 @@ export class TimeMaterialsService {
     if (!actor.permissions.includes('service.asset.manage')) {
       const request = (await this.requestRows.findFirst({
         where: { id: order.requestId },
-        select: { assigneeUserId: true },
-      })) as { assigneeUserId: string | null } | null;
-      if (request?.assigneeUserId !== actor.userId) {
+        select: { assigneeUserId: true, handoverAt: true },
+      })) as { assigneeUserId: string | null; handoverAt: Date | null } | null;
+      if (!worksOn(request, actor.userId)) {
         throw new AppError(
           'FORBIDDEN',
           'บันทึกวัสดุได้เฉพาะทีมบริการหรือผู้รับผิดชอบเคส',

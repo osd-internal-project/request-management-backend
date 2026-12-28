@@ -199,6 +199,16 @@ describe('disbursement — verify moves the ticket to the executive', () => {
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
+  it('not even them, until they accept the work handed to them (28 ธ.ค. 2569)', async () => {
+    const { service } = harness(row(), { assigneeUserId: 'acc-1', handoverAt: new Date() });
+    await expect(
+      service.verify(accountant, 'ADV-OSD-2026-00007', CHECKS, 't'),
+    ).rejects.toMatchObject({
+      code: 'CONFLICT',
+      message: expect.stringContaining('กดรับเรื่อง') as string,
+    });
+  });
+
   it('not the receiver who handed it on (23 ธ.ค. 2569)', async () => {
     const { service } = harness(row(), {
       receiverUserId: 'acc-1',

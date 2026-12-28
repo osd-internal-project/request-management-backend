@@ -557,6 +557,63 @@ export class RequestRepository extends BaseRepository<
   }
 
   /**
+   * The receiving team a hand-over still waiting for its answer replaced; null
+   * when it left the team alone. Read off the entry that opened it: a head
+   * moving it again meanwhile stays inside the team, and anything accepted
+   * since means the newer hand-over did not touch it.
+   */
+  async teamBeforeHandOver(request: {
+    readonly id: string;
+    readonly receiverOrgUnitId: string | null;
+    readonly handoverFromUserId: string | null;
+  }): Promise<{ orgUnitId: string | null } | null> {
+    const last = await this.prisma.requestEvent.findFirst({
+      where: {
+        requestId: request.id,
+        type: {
+          in: [
+            'ASSIGNED',
+            'HANDOVER',
+            'RECEIVED',
+            'HANDOVER_ACCEPTED',
+            'HANDOVER_DECLINED',
+          ],
+        },
+      },
+      orderBy: { seq: 'desc' },
+      select: { type: true, data: true },
+    });
+    if (last?.type !== 'ASSIGNED' && last?.type !== 'HANDOVER') return null;
+
+    const data = last.data as {
+      from?: string | null;
+      org_unit_from?: string | null;
+      org_unit_to?: string;
+    } | null;
+    return data?.org_unit_to &&
+      data.org_unit_to === request.receiverOrgUnitId &&
+      (data.from ?? null) === request.handoverFromUserId
+      ? { orgUnitId: data.org_unit_from ?? null }
+      : null;
+  }
+
+  /** The sub-requests that went to a new requester with this very hand-over of their main request. */
+  async subRequestIdsMovedWith(
+    main: { readonly id: string; readonly companyId: string },
+    handoverAt: Date,
+  ): Promise<string[]> {
+    const rows = await this.prisma.requestEvent.findMany({
+      where: {
+        type: 'request.requester_changed',
+        request: { companyId: main.companyId, parentRequestId: main.id },
+        data: { path: ['handover_at'], equals: handoverAt.toISOString() },
+      },
+      select: { requestId: true },
+    });
+    return rows.map((row) => row.requestId);
+  }
+
+  /**
    * Requests still open per person, counting each once whether they receive
    * it, hold it, or both — every type in the company.
    */

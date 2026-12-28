@@ -331,6 +331,28 @@ export class HoldRequestDto {
   @IsNotEmpty()
   @MaxLength(2000)
   reason!: string;
+
+  /** When somebody looks at it again (28 ธ.ค. 2569) — parked work without a date was forgotten. */
+  @ApiProperty({
+    format: 'date',
+    example: '2027-01-15',
+    description:
+      'วันที่จะติดตาม (`YYYY-MM-DD`) วันนี้หรือหลังจากนี้ตามเวลาไทย · บังคับ',
+  })
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'follow_up_date ต้องเป็นวันที่รูปแบบ YYYY-MM-DD',
+  })
+  follow_up_date!: string;
+}
+
+/** Why the person handed work mid-way does not take it (28 ธ.ค. 2569). */
+export class DeclineRequestDto {
+  @ApiProperty({ maxLength: 2000, example: 'ลาถึงสิ้นเดือน' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(2000)
+  reason!: string;
 }
 
 export class ResumeRequestDto {
@@ -620,13 +642,13 @@ export class CreateRequestTypeDto {
   @Min(1)
   sla_hours?: number;
 
-  /** `H24X7` (elapsed) · `H8X7` (office hours daily) · `H8X5` (working days). */
+  /** `H24X7` (elapsed) · `H8X7` (office hours daily) · `H8X5` (working days, default since 28 ธ.ค. 2569). */
   @ApiPropertyOptional({ enum: SlaCoverage, example: SlaCoverage.H8X5 })
   @IsOptional()
   @IsEnum(SlaCoverage)
   sla_coverage?: SlaCoverage;
 
-  /** `SUBMIT` counts from ยื่น · `RECEIVE` from the first รับ/มอบหมาย (default). */
+  /** `SUBMIT` counts from ยื่น (default since 28 ธ.ค. 2569) · `RECEIVE` from the first รับ/มอบหมาย. */
   @ApiPropertyOptional({ enum: SlaStart, example: SlaStart.SUBMIT })
   @IsOptional()
   @IsEnum(SlaStart)
@@ -774,7 +796,7 @@ export class UpdateRequestTypeDto {
   @IsEnum(SlaCoverage)
   sla_coverage?: SlaCoverage;
 
-  /** `SUBMIT` counts from ยื่น · `RECEIVE` from the first รับ/มอบหมาย (default). */
+  /** `SUBMIT` counts from ยื่น · `RECEIVE` from the first รับ/มอบหมาย. */
   @ApiPropertyOptional({ enum: SlaStart, example: SlaStart.SUBMIT })
   @IsOptional()
   @IsEnum(SlaStart)

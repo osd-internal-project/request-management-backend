@@ -27,6 +27,7 @@ export const OPEN_SUB_REQUEST_SELECT = {
   receiverUserId: true,
   assigneeUserId: true,
   stepHolderUserId: true,
+  handoverFromUserId: true,
   requestType: { select: { name: true } },
   flowVersion: { select: { schemaVersion: true } },
   requester: { select: { id: true, displayName: true } },

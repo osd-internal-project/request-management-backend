@@ -116,6 +116,7 @@ function serviceWith(options: {
         statusWrites.push(data.status);
         return Promise.resolve({ id: 'req-1', ...data });
       }),
+      updateMany: jest.fn(() => Promise.resolve({ count: 1 })),
     },
     approvalCase: { update: jest.fn(() => Promise.resolve({})) },
     $queryRaw: jest.fn(() => Promise.resolve([])),
@@ -148,6 +149,7 @@ function serviceWith(options: {
       hasPublishedMatrix: jest.fn(() =>
         Promise.resolve(options.hasLadder ?? true),
       ),
+      assertRoutable: jest.fn(() => Promise.resolve()),
       openCase,
     } as never,
     {

@@ -8,6 +8,7 @@ import {
   REQUEST_TRANSITIONS,
   TERMINAL_STATUSES,
 } from './request-state-machine';
+import { awaitsAcceptance } from './request-rules';
 
 /**
  * What can be done to a request right now, and by whom — as data.
@@ -40,6 +41,7 @@ import {
 export type RequestAction =
   | 'submit'
   | 'receive'
+  | 'decline'
   | 'assign'
   | 'transfer'
   | 'change_receiver'
@@ -77,6 +79,8 @@ export type Authority =
    * the taker the named receiver; it is still not a way to accept for someone.
    */
   | 'receiver_or_team'
+  /** Whoever work was handed to mid-way and who has not answered yet (28 ธ.ค. 2569). */
+  | 'handed_to'
   /** A head over the receiving team — `ledUnitIds` covers the team (17 ธ.ค. 2569). */
   | 'team_lead'
   /**
@@ -105,6 +109,8 @@ export interface ActionableRequest {
   readonly requesterId: string;
   readonly receiverUserId: string | null;
   readonly assigneeUserId: string | null;
+  /** Set while the assignee has yet to accept work handed to them mid-way. */
+  readonly handoverAt: Date | null;
   readonly requesterOrgUnitId: string | null;
   readonly receiverOrgUnitId: string | null;
   /** v2 flows: who holds a requester step after the requester handed it on. */
@@ -125,6 +131,22 @@ export function holderUserIdOf(
   request: Pick<ActionableRequest, 'receiverUserId' | 'assigneeUserId'>,
 ): string | null {
   return request.assigneeUserId ?? request.receiverUserId;
+}
+
+/**
+ * Whether the work is this person's to do: assigned to them and, when it was
+ * handed on mid-way, accepted (28 ธ.ค. 2569). For the modules that let whoever
+ * works a request record something of their own on it.
+ */
+export function worksOn(
+  request: Pick<ActionableRequest, 'assigneeUserId' | 'handoverAt'> | null,
+  userId: string,
+): boolean {
+  return (
+    request !== null &&
+    request.assigneeUserId === userId &&
+    !awaitsAcceptance(request)
+  );
 }
 
 /** One input an action needs, for a caller with no form to render. */
@@ -179,6 +201,15 @@ const LIVE_STATUSES = Object.values(RequestStatus).filter(
 );
 
 /**
+ * Where a hand-over waits to be accepted: work already under way (28 ธ.ค.
+ * 2569). Before that, รับเรื่อง is the acceptance.
+ */
+export const HANDOVER_STATUSES: readonly RequestStatus[] = [
+  'in_progress',
+  'on_hold',
+];
+
+/**
  * The statuses from which the flow permits a move to `target`.
  *
  * Derived rather than listed. `cancel` is the reason: the state machine's
@@ -226,6 +257,7 @@ export const ACTIONS: readonly ActionSpec[] = [
   },
   {
     action: 'receive',
+    // Also accepts work handed on mid-way, which moves no status — see `startsFrom`.
     from: ['submitted'],
     to: ['in_progress'],
     authority: 'receiver_or_team',
@@ -237,6 +269,15 @@ export const ACTIONS: readonly ActionSpec[] = [
     */
     scopePermission: null,
     fields: [],
+  },
+  {
+    // The other answer to work handed on mid-way: it goes back to whoever had it.
+    action: 'decline',
+    from: HANDOVER_STATUSES,
+    to: [],
+    authority: 'handed_to',
+    scopePermission: null,
+    fields: [{ name: 'reason', required: true }],
   },
   {
     // On screen this is "โอนงาน"; `transfer` below is "มอบหมายงาน" (23 ธ.ค. 2569).
@@ -297,7 +338,10 @@ export const ACTIONS: readonly ActionSpec[] = [
     to: ['on_hold'],
     authority: 'carrier',
     scopePermission: 'request.hold',
-    fields: [{ name: 'reason', required: true }],
+    fields: [
+      { name: 'reason', required: true },
+      { name: 'follow_up_date', required: true },
+    ],
   },
   {
     action: 'resume',
@@ -462,7 +506,9 @@ export function hasAuthority(
 ): boolean {
   const isRequester = request.requesterId === actor.userId;
   const isReceiver = request.receiverUserId === actor.userId;
-  const isCarrier = holderUserIdOf(request) === actor.userId;
+  // Handed on and not accepted: the work is nobody's to do, by name or by grant.
+  const pending = awaitsAcceptance(request);
+  const isCarrier = !pending && holderUserIdOf(request) === actor.userId;
   const granted = scopeGrants(request, actor, scopePermission);
 
   switch (authority) {
@@ -472,7 +518,10 @@ export function hasAuthority(
       return isRequester;
     case 'receiver':
       return isReceiver;
+    case 'handed_to':
+      return pending && request.assigneeUserId === actor.userId;
     case 'receiver_or_team':
+      if (pending) return request.assigneeUserId === actor.userId;
       return isReceiver || waitsForTeamOf(request, actor);
     case 'team_lead':
       return leadsReceivingTeam(request, actor);
@@ -486,9 +535,9 @@ export function hasAuthority(
       actions nobody granted them.
     */
     case 'carrier':
-      return isCarrier || granted;
+      return isCarrier || (granted && !pending);
     case 'carrier_or_lead':
-      return isCarrier || leads(request, actor) || granted;
+      return isCarrier || leads(request, actor) || (granted && !pending);
     case 'requester_or_lead':
       return isRequester || leads(request, actor) || granted;
     case 'decider':
@@ -497,7 +546,7 @@ export function hasAuthority(
       return request.flowVersion?.schemaVersion === 2 &&
         REQUESTER_SCOPES.includes(request.status)
         ? actor.userId === (request.stepHolderUserId ?? request.requesterId)
-        : isCarrier || granted;
+        : isCarrier || (granted && !pending);
   }
 }
 
@@ -662,7 +711,7 @@ export function availableActions(
 ): ActionSpec[] {
   return ACTIONS.filter(
     (spec) =>
-      spec.from.includes(request.status) &&
+      startsFrom(spec, request).includes(request.status) &&
       offeredOnFlow(spec.action, request) &&
       hasAuthority(
         spec.authority,
@@ -672,6 +721,16 @@ export function availableActions(
         spec.scopePermission,
       ),
   );
+}
+
+/** `receive` answers a pending hand-over where the work stands, not only at `submitted`. */
+function startsFrom(
+  spec: ActionSpec,
+  request: ActionableRequest,
+): readonly RequestStatus[] {
+  return spec.action === 'receive' && awaitsAcceptance(request)
+    ? HANDOVER_STATUSES
+    : spec.from;
 }
 
 /** Verbs a v2 flow replaces with `advance` along its own steps. */
@@ -771,6 +830,7 @@ export const ACTION_PERMISSIONS: Readonly<Record<RequestAction, Permission>> = {
   submit: 'request.create',
   resubmit: 'request.create',
   receive: 'request.work',
+  decline: 'request.work',
   assign: 'request.work',
   transfer: 'request.transfer',
   change_receiver: 'request.create',
