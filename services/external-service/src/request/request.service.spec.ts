@@ -631,6 +631,67 @@ describe('submit with form_data', () => {
   );
 });
 
+describe('วันที่ต้องการ (28 ธ.ค. 2569)', () => {
+  const ID = '11111111-2222-3333-4444-555555555555';
+
+  it('goes to core beside the form when a request is raised', async () => {
+    const { service, requests } = build();
+    const create = jest.fn().mockResolvedValue({ id: ID });
+    Object.assign(requests, {
+      create,
+      submit: jest.fn().mockResolvedValue({}),
+    });
+    requests.findOne.mockResolvedValue({ id: ID, status: 'submitted' });
+
+    await service.createAndSubmit(
+      {
+        type_code: 'BS-01',
+        form_data: { subject: 'x' },
+        needed_by_date: '2027-01-15',
+        receiver_user_id: 'u-1',
+      },
+      principal(),
+      'Bearer token',
+    );
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        form_data: { subject: 'x' },
+        needed_by_date: '2027-01-15',
+      }),
+      expect.anything(),
+    );
+  });
+
+  it.each(['2027-01-20', null])(
+    'a resubmit may change only the date (%p)',
+    async (needed_by_date) => {
+      const { service, requests } = build();
+      const update = jest.fn().mockResolvedValue({});
+      Object.assign(requests, {
+        update,
+        submit: jest.fn().mockResolvedValue({}),
+      });
+      requests.findOne.mockResolvedValue({ id: ID, status: 'returned' });
+
+      await service.perform(
+        ID,
+        'resubmit',
+        { needed_by_date },
+        principal(),
+        'Bearer token',
+        undefined,
+      );
+
+      expect(update).toHaveBeenCalledWith(
+        ID,
+        { form_data: undefined, needed_by_date },
+        expect.anything(),
+      );
+    },
+  );
+});
+
 describe('change_receiver', () => {
   it('sends the person, the team and the note (23 ธ.ค. 2569)', async () => {
     const { service, requests } = build();

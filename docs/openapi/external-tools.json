@@ -1618,9 +1618,16 @@
             "requester_department": "ฝ่ายขาย",
             "objective": "ทำ solution design เพื่อเสนอราคาลูกค้า",
             "customer_project": "บมจ. ตัวอย่าง / โครงการสาขาระยอง",
-            "urgency": "เร่งด่วน",
-            "needed_by": "2026-09-15"
+            "urgency": "เร่งด่วน"
           }
+        },
+        "needed_by_date": {
+          "type": "string",
+          "description": "วันที่ต้องการ `YYYY-MM-DD` — ไม่บังคับ ยกเว้น FI05 · หากกรอก จะนับ SLA ตามวันที่ต้องการ (ยกเว้น FI05, FI06 และเคส) · วันที่ผ่านไปแล้วได้ 422 `VALIDATION_FAILED` (reason `past`) · ส่งชื่อเดิม `form_data.needed_by_date` หรือ `form_data.needed_by` ก็ได้ ระบบย้ายมาไว้ช่องนี้ และตอบกลับเป็น `neededByDate` ไม่ใช่ใน `formData`",
+          "format": "date",
+          "nullable": true,
+          "example": "2027-01-15",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
         },
         "receiver_user_id": {
           "type": "string",
@@ -1668,7 +1675,7 @@
   },
   {
     "name": "request_post_requests_ref_actions_action",
-    "description": "สั่งทำหนึ่ง action กับคำขอใบนี้ — `:action` ต้องเป็นค่าที่ `GET request/requests/{ref}/actions` คืนมาสำหรับคนนี้ **ณ ตอนนั้น** — รายการใน enum คือ action ทั้งหมดที่ระบบมี ไม่ใช่ที่ทำได้ตอนนี้\n\n**แต่ละ action ใช้คีย์ไม่เหมือนกัน และสลับกันไม่ได้**\n\n| action | คีย์ที่ต้องส่ง |\n|---|---|\n| `receive` | — (รับเรื่องที่ส่งมา หรือรับงานที่ถูกโอน/มอบหมายมาระหว่างทำ) |\n| `decline` | `reason` — ไม่รับงานที่ถูกโอน/มอบหมายมาระหว่างทำ งานกลับไปหาคนเดิม |\n| `assign` | `assignee_user_id` (uuid) + `sub_request_ids` (ไม่บังคับ) คำขอย่อยที่โอนไปด้วย — งานที่กำลังทำหรือพักไว้ คนใหม่ต้อง `receive` ก่อนทำต่อ |\n| `transfer` | `assignee_user_id` (uuid) คนในทีมผู้รับ + `note`, `sub_request_ids` (ไม่บังคับ) — หัวหน้าทีมเท่านั้น |\n| `hold` | `reason` + `follow_up_date` (`YYYY-MM-DD` วันนี้หรือหลังจากนี้) **บังคับทั้งสอง** |\n| `cancel` | `reason` + `sub_requests` (`cancel` = ยกเลิกคำขอย่อยทุกชั้นด้วย, `keep` = ให้ทำต่อ) **บังคับเมื่อมีคำขอย่อยที่ยังไม่จบ** ไม่ส่งได้ `409 REQ_SUB_CHOICE_REQUIRED` พร้อมเลขที่ใน `details` |\n| `resume`, `close` | `note` (ไม่บังคับ) |\n| `reopen` | `reason` — ผู้ขอส่งงานที่เสร็จสิ้นแล้วกลับไปให้ผู้รับผิดชอบคนเดิมแก้ |\n| `complete` | `receiver_form_data` — **คนละฟอร์มกับตอนเปิดคำขอ** |\n| `return` | `reason_code` จาก `return_reason_codes` ของประเภทนั้น + `note` (ประเภทที่ไม่มีรายการ: `note` อย่างเดียว) |\n| `resubmit` | `form_data` **ทั้งใบ** ระบบแทนที่ทั้งก้อนแล้วตรวจ required ใหม่ |\n| `change_receiver` | `receiver_user_id` และ/หรือ `receiver_org_unit_id` อย่างน้อยหนึ่งอย่าง (ผู้ขอ; ตอนถูกส่งกลับหรือยังไม่มีใครรับ) |\n| `approve` | `note` |\n| `reject`, `send_back` | `note` **บังคับ** ว่างแล้วได้ `400 VALIDATION_FAILED` |\n| `comment` | `body` |\n\nความยาวสูงสุด `reason`/`note` 2,000 ตัวอักษร · `body` 4,000\n\n`comment` คืนตัว comment ที่เพิ่งเขียน (ExternalCommentDto) ส่วน action อื่นคืนคำขอหลังเปลี่ยนสถานะ (ExternalRequestDto)",
+    "description": "สั่งทำหนึ่ง action กับคำขอใบนี้ — `:action` ต้องเป็นค่าที่ `GET request/requests/{ref}/actions` คืนมาสำหรับคนนี้ **ณ ตอนนั้น** — รายการใน enum คือ action ทั้งหมดที่ระบบมี ไม่ใช่ที่ทำได้ตอนนี้\n\n**แต่ละ action ใช้คีย์ไม่เหมือนกัน และสลับกันไม่ได้**\n\n| action | คีย์ที่ต้องส่ง |\n|---|---|\n| `receive` | — (รับเรื่องที่ส่งมา หรือรับงานที่ถูกโอน/มอบหมายมาระหว่างทำ) |\n| `decline` | `reason` — ไม่รับงานที่ถูกโอน/มอบหมายมาระหว่างทำ งานกลับไปหาคนเดิม |\n| `assign` | `assignee_user_id` (uuid) + `sub_request_ids` (ไม่บังคับ) คำขอย่อยที่โอนไปด้วย — งานที่กำลังทำหรือพักไว้ คนใหม่ต้อง `receive` ก่อนทำต่อ |\n| `transfer` | `assignee_user_id` (uuid) คนในทีมผู้รับ + `note`, `sub_request_ids` (ไม่บังคับ) — หัวหน้าทีมเท่านั้น |\n| `hold` | `reason` + `follow_up_date` (`YYYY-MM-DD` วันนี้หรือหลังจากนี้) **บังคับทั้งสอง** |\n| `cancel` | `reason` + `sub_requests` (`cancel` = ยกเลิกคำขอย่อยทุกชั้นด้วย, `keep` = ให้ทำต่อ) **บังคับเมื่อมีคำขอย่อยที่ยังไม่จบ** ไม่ส่งได้ `409 REQ_SUB_CHOICE_REQUIRED` พร้อมเลขที่ใน `details` |\n| `resume`, `close` | `note` (ไม่บังคับ) |\n| `reopen` | `reason` — ผู้ขอส่งงานที่เสร็จสิ้นแล้วกลับไปให้ผู้รับผิดชอบคนเดิมแก้ |\n| `complete` | `receiver_form_data` — **คนละฟอร์มกับตอนเปิดคำขอ** |\n| `return` | `reason_code` จาก `return_reason_codes` ของประเภทนั้น + `note` (ประเภทที่ไม่มีรายการ: `note` อย่างเดียว) |\n| `submit`, `resubmit` | `form_data` **ทั้งใบ** ระบบแทนที่ทั้งก้อนแล้วตรวจ required ใหม่ · `needed_by_date` วันที่ต้องการ (ไม่ส่ง = คงวันเดิม) |\n| `change_receiver` | `receiver_user_id` และ/หรือ `receiver_org_unit_id` อย่างน้อยหนึ่งอย่าง (ผู้ขอ; ตอนถูกส่งกลับหรือยังไม่มีใครรับ) |\n| `approve` | `note` |\n| `reject`, `send_back` | `note` **บังคับ** ว่างแล้วได้ `400 VALIDATION_FAILED` |\n| `comment` | `body` |\n\nความยาวสูงสุด `reason`/`note` 2,000 ตัวอักษร · `body` 4,000\n\n`comment` คืนตัว comment ที่เพิ่งเขียน (ExternalCommentDto) ส่วน action อื่นคืนคำขอหลังเปลี่ยนสถานะ (ExternalRequestDto)",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -1715,6 +1722,14 @@
           "example": {
             "subject": "ออกแบบ solution ระบบ CCTV (แก้ไข)"
           }
+        },
+        "needed_by_date": {
+          "type": "string",
+          "description": "**`submit`, `resubmit`** — วันที่ต้องการ `YYYY-MM-DD` · null = ไม่ระบุ · ไม่ส่ง = คงวันเดิม",
+          "format": "date",
+          "nullable": true,
+          "example": "2027-01-15",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
         },
         "to_step": {
           "type": "string",

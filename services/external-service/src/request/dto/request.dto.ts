@@ -84,11 +84,28 @@ export class ExternalCreateRequestDto {
       objective: 'ทำ solution design เพื่อเสนอราคาลูกค้า',
       customer_project: 'บมจ. ตัวอย่าง / โครงการสาขาระยอง',
       urgency: 'เร่งด่วน',
-      needed_by: '2026-09-15',
     },
   })
   @IsObject()
   form_data!: Record<string, unknown>;
+
+  /** วันที่ต้องการ; the old `form_data` names are read when this is left out. */
+  @ApiPropertyOptional({
+    description:
+      'วันที่ต้องการ `YYYY-MM-DD` — ไม่บังคับ ยกเว้น FI05 · หากกรอก จะนับ SLA ตามวันที่ต้องการ ' +
+      '(ยกเว้น FI05, FI06 และเคส) · วันที่ผ่านไปแล้วได้ 422 `VALIDATION_FAILED` (reason `past`) · ' +
+      'ส่งชื่อเดิม `form_data.needed_by_date` หรือ `form_data.needed_by` ก็ได้ ระบบย้ายมาไว้ช่องนี้ ' +
+      'และตอบกลับเป็น `neededByDate` ไม่ใช่ใน `formData`',
+    type: String,
+    format: 'date',
+    nullable: true,
+    example: '2027-01-15',
+  })
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'needed_by_date ต้องเป็นวันที่รูปแบบ YYYY-MM-DD',
+  })
+  needed_by_date?: string | null;
 
   /** The person this ticket is handed to. Required — this call submits. */
   @ApiProperty({
@@ -308,6 +325,21 @@ export class ExternalActionDto {
   @IsOptional()
   @IsObject()
   form_data?: Record<string, unknown>;
+
+  /** วันที่ต้องการ; the old `form_data` names are read when this is left out. */
+  @ApiPropertyOptional({
+    description:
+      '**`submit`, `resubmit`** — วันที่ต้องการ `YYYY-MM-DD` · null = ไม่ระบุ · ไม่ส่ง = คงวันเดิม',
+    type: String,
+    format: 'date',
+    nullable: true,
+    example: '2027-01-15',
+  })
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'needed_by_date ต้องเป็นวันที่รูปแบบ YYYY-MM-DD',
+  })
+  needed_by_date?: string | null;
 
   /** `advance` — the step to move to; `GET …/actions` lists the choices. */
   @ApiPropertyOptional({

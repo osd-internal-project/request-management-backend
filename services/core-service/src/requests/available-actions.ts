@@ -242,6 +242,7 @@ export const ACTIONS: readonly ActionSpec[] = [
     scopePermission: null,
     fields: [
       { name: 'form_data', required: true, source: 'form_schema' },
+      { name: 'needed_by_date', required: false },
       // Not required since 17 ธ.ค. 2569: a team alone queues the request
       // (or picks a member, by the type's `receiveMode`).
       { name: 'receiver_user_id', required: false },
@@ -253,7 +254,10 @@ export const ACTIONS: readonly ActionSpec[] = [
     to: ['submitted', 'pending_approval'],
     authority: 'requester',
     scopePermission: null,
-    fields: [{ name: 'form_data', required: false, source: 'form_schema' }],
+    fields: [
+      { name: 'form_data', required: false, source: 'form_schema' },
+      { name: 'needed_by_date', required: false },
+    ],
   },
   {
     action: 'receive',
@@ -477,6 +481,7 @@ export const ACTIONS: readonly ActionSpec[] = [
     fields: [
       { name: 'type_code', required: true },
       { name: 'form_data', required: true, source: 'form_schema' },
+      { name: 'needed_by_date', required: false },
       { name: 'receiver_user_id', required: true },
     ],
   },

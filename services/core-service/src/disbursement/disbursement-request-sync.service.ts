@@ -16,6 +16,7 @@ import {
   type DomainEventName,
 } from '../events/event-catalog';
 import { readBound } from '../requests/form-binding';
+import { neededByText } from '../requests/needed-by-date';
 import { FormBindingRegistry } from '../requests/form-binding.registry';
 import { RequestRepository } from '../requests/request.repository';
 import { RequestsService } from '../requests/requests.service';
@@ -49,6 +50,7 @@ interface RequestFacts {
   status: string;
   requesterId: string;
   requesterOrgUnitId: string | null;
+  neededByDate: Date | null;
   formData: unknown;
   flowVersionId: string | null;
   currentStepCode: string | null;
@@ -324,6 +326,7 @@ export class DisbursementRequestSyncService implements OnModuleInit {
                 sourceSnapshot: {
                   requestNo: request.requestNo,
                   flowVersionId: request.flowVersionId,
+                  neededByDate: neededByText(request.neededByDate),
                   formData: asRecord(request.formData) as Prisma.InputJsonObject,
                   approvedAt: now.toISOString(),
                 },
@@ -491,6 +494,7 @@ export class DisbursementRequestSyncService implements OnModuleInit {
         status: true,
         requesterId: true,
         requesterOrgUnitId: true,
+        neededByDate: true,
         formData: true,
         flowVersionId: true,
         currentStepCode: true,
@@ -521,13 +525,20 @@ export function isLegacy(
   return !!settings.payStep && !!request.flowVersion?.steps.some((step) => step.code === settings.payStep);
 }
 
-/** The request form read through `x-bind`, in the key shape `headerFromForm` / `linesFromItems` take. */
+/**
+ * The request form read through `x-bind`, in the key shape `headerFromForm` / `linesFromItems` take.
+ * วันที่ต้องการ is the request's own column; only a request from before it has the date in its form.
+ */
 function formOf(request: RequestFacts): Record<string, unknown> {
   const schema =
     request.flowVersion?.steps.find((step) => step.scopeStatus === 'draft')?.formSchema ??
     asRecord(request.typeSnapshot).formSchema;
   const bound = readBound(schema, request.formData, 'disbursement', DISBURSEMENT_BINDINGS);
-  return { ...bound, expense_items: bound.lines };
+  return {
+    ...bound,
+    needed_by: neededByText(request.neededByDate) ?? bound.needed_by,
+    expense_items: bound.lines,
+  };
 }
 
 function headerData(

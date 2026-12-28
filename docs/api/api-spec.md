@@ -160,8 +160,8 @@ permissions" from "waiting for an admin".
 > `GET/POST/DELETE /approvals/delegations`, `GET /approvals/history`,
 > `GET/POST /admin/approval-matrix` (publish-only; no update path), and
 > `POST /integrations/approval-cases` (service account only).
-| `POST /requests` | `request.create` | draft; no number yet | ✅ |
-| `PATCH /requests/{id}` | `request.create` | requester only. draft/returned: every field. submitted/in_progress/on_hold: `form_data` only; a field another module reads (`x-bind` or its legacy name) or a ladder / flow exit tests → `422 VALIDATION_FAILED` naming it. Other statuses → `409 REQ_STATE_INVALID`. `expected_updated_at` that no longer matches → `409 REQ_STALE`. After submit writes `request.edited` (field, before, after; `x-sensitive` by name only) and notifies receiver + assignee | ✅ |
+| `POST /requests` | `request.create` | draft; no number yet. `needed_by_date` (วันที่ต้องการ, `YYYY-MM-DD` or null) goes to `neededByDate`; `form_data.needed_by_date` then `form_data.needed_by` are read when it is left out and never stored in `formData`. Not a real day → `400 VALIDATION_FAILED` field `needed_by_date` | ✅ |
+| `PATCH /requests/{id}` | `request.create` | requester only. draft/returned: every field. submitted/in_progress/on_hold: `form_data` only; a field another module reads (`x-bind` or its legacy name) or a ladder / flow exit tests → `422 VALIDATION_FAILED` naming it. Other statuses → `409 REQ_STATE_INVALID`. `needed_by_date` in draft / returned only: under any of its names it answers `400 VALIDATION_FAILED` reason `locked_after_submit` once sent. `expected_updated_at` that no longer matches → `409 REQ_STALE`. After submit writes `request.edited` (field, before, after; `x-sensitive` by name only) and notifies receiver + assignee | ✅ |
 | `POST /requests/{id}/edits/ack` | `request.read` | the other side has seen the edits: requester, or whoever is responsible for the work now; writes `request.edit_acknowledged` `{side}` | ✅ |
 | `POST /requests/{id}/attachments` | `request.create` | REQ-03 | ✅ |
 | `DELETE /requests/{id}/attachments/{attachmentId}` | `request.create` | the same statuses as `PATCH`; after submit only files the requester attached | ✅ |
@@ -293,7 +293,8 @@ single request.
 | Code | HTTP | Meaning |
 |---|---|---|
 | `COMPANY_FORBIDDEN` | 403 | caller does not belong to the company in `X-Company-Id` |
-| `REQ_FIELD_MISSING` | 422 | required form fields missing (listed in `details`) |
+| `REQ_FIELD_MISSING` | 422 | required form fields missing (listed in `details`); field `needed_by_date` = an advance (FI05) without วันที่ต้องการ |
+| `VALIDATION_FAILED` | 400, or 422 | a value is wrong (`details`). 422 only at submit, field `needed_by_date` reason `past`: วันที่ต้องการ is over (after the company's workday end, midnight for a 24x7 type). A resubmit with the date unchanged is not refused |
 | `REQ_DOC_MISSING` | 422 | required attachments missing |
 | `REQ_STATE_INVALID` | 409 | action does not match the current status |
 | `REQ_STALE` | 409 | the request was saved after the caller loaded it — reload, then edit |

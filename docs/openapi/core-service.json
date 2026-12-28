@@ -48524,6 +48524,14 @@
           "form_data": {
             "type": "object"
           },
+          "needed_by_date": {
+            "type": "string",
+            "format": "date",
+            "nullable": true,
+            "example": "2027-01-15",
+            "description": "วันที่ต้องการ `YYYY-MM-DD` · null = ไม่ระบุ · หากกรอก จะนับ SLA ตามวันที่ต้องการ (ยกเว้น FI05, FI06 และเคส) · FI05 ต้องมีก่อนยื่น · ยื่นด้วยวันที่ผ่านไปแล้วไม่ได้",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
           "severity": {
             "type": "string",
             "enum": [
@@ -48563,6 +48571,14 @@
         "properties": {
           "form_data": {
             "type": "object"
+          },
+          "needed_by_date": {
+            "type": "string",
+            "format": "date",
+            "nullable": true,
+            "example": "2027-01-15",
+            "description": "วันที่ต้องการ `YYYY-MM-DD` · null = ไม่ระบุ · หากกรอก จะนับ SLA ตามวันที่ต้องการ (ยกเว้น FI05, FI06 และเคส) · แก้ได้ตอนเป็นร่างหรือถูกส่งกลับเท่านั้น",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
           },
           "severity": {
             "type": "string",

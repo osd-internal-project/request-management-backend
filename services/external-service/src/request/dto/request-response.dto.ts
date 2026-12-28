@@ -487,10 +487,20 @@ export class ExternalRequestDto {
     example: {
       subject: 'ขอ Pre-Sales ออกแบบระบบจัดการคำขอ',
       urgency: 'ปกติ',
-      needed_by: '2026-09-30',
     },
   })
   formData!: Record<string, unknown>;
+
+  @ApiProperty({
+    description:
+      'วันที่ต้องการ — เที่ยงคืน UTC ของวันนั้น อ่านเฉพาะ 10 ตัวแรก · null = ไม่ระบุ · ' +
+      'ย้ายมาจาก `formData.needed_by_date` และ `formData.needed_by`',
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    example: '2027-01-15T00:00:00.000Z',
+  })
+  neededByDate!: string | null;
 
   @ApiProperty({
     description:

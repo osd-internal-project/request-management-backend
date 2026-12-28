@@ -99,7 +99,7 @@ python3 request-management-backend/scripts/extract-request-log.py
 | P | ความเร่งด่วน | `REQUEST.priority` | ใช่ | `formData.priority` (enum จาก `12_LIST_CODE`) |
 | Q | ช่องทางที่รับเรื่อง | `REQUEST.source_channel` | ใช่ | `formData.source_channel` (enum จาก `12_LIST_CODE`) |
 | R | วันที่ส่งคำขอ | `REQUEST.submitted_at` | ใช่ | **`Request.submittedAt`** |
-| S | วันที่ต้องการได้รับ | `REQUEST.needed_by_date` | ไม่ | `formData.needed_by_date` |
+| S | วันที่ต้องการได้รับ | `REQUEST.needed_by_date` | ไม่ | `formData.needed_by_date` · ตั้งแต่ 28 ธ.ค. 2569 อยู่ที่ **`Request.neededByDate`** |
 | T | SLA (วัน) | (derived) | ไม่ | ไม่ import — คือ `RequestType.slaHours` |
 | U | วันครบกำหนด | `SLA_CLOCK.due_at` | ไม่ | **`Request.dueAt`** |
 | V | สถานะปัจจุบัน | `REQUEST.status` | ใช่ | **`Request.status`** · `CLOSED` → ค่า enum `closed` ที่เพิ่มใหม่ |
