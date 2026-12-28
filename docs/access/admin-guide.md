@@ -146,7 +146,9 @@ file changed.
 Hours per type per company, with a warning lead time (D-09). The clock measures
 **the team's working time only**:
 
-- it starts at the first assignment (receive or assign), not at submit
+- it starts when somebody accepts the work or a head hands it out
+  (มอบหมายงาน), not at submit and not when a receiver passes it on
+  (โอนงาน) before accepting
 - it pauses on hold, on return to the requester, while waiting on a step's exit
   approval, and after `complete` while the result is being checked
 - a send-back after the check resumes it, so rework is counted
