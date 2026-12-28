@@ -23,6 +23,11 @@ spec:
     metadata:
       labels:
         app: {{ .Values.appName }}
+      # envFrom is read once at start: without these a deploy that only changes
+      # a secret or the configmap succeeds while the pod keeps the old values.
+      annotations:
+        checksum/configmap: {{ toJson .Values.configmap | sha256sum | quote }}
+        checksum/secrets: {{ toJson .Values.secrets | sha256sum | quote }}
     spec:
       imagePullSecrets:
         - name: {{ .Values.imagePullSecretName }}
