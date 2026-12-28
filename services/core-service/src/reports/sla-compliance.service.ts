@@ -116,6 +116,7 @@ export class SlaComplianceService {
               state: true,
               dueAt: true,
               breachedAt: true,
+              dueFixed: true,
               request: { select: REQUEST_SELECT },
             },
           }),

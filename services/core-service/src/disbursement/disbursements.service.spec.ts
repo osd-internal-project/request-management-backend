@@ -107,6 +107,7 @@ function harness(
   const notifications = {
     disbursementNotice: jest.fn(() => Promise.resolve()),
   };
+  const sla = { paid: jest.fn(() => Promise.resolve()) };
   const service = new DisbursementsService(
     disbursements as never,
     movements as never,
@@ -121,8 +122,9 @@ function harness(
     { record: jest.fn(() => Promise.resolve()) } as never,
     { execute: jest.fn((work: (p: unknown) => unknown) => work(tx)) } as never,
     { coveringFor: jest.fn(() => Promise.resolve([])) } as never,
+    sla as never,
   );
-  return { service, tx, requestRows, requests, notifications };
+  return { service, tx, requestRows, requests, notifications, sla };
 }
 
 const CLEARED = new Date('2026-10-08T03:00:00Z');
@@ -218,6 +220,24 @@ describe('disbursement — verify moves the ticket to the executive', () => {
 });
 
 describe('disbursement — pay, clear, close', () => {
+  it.each([
+    ['an advance paid in full', 'ADVANCE', 15000, 1],
+    ['its first instalment', 'ADVANCE', 5000, 0],
+    ['petty cash (FI06), as before', 'PETTY_CASH', 15000, 0],
+  ])(
+    'SLA ข้อ 11 (28 ธ.ค. 2569): %s (%s %d) judges the clock %d time(s)',
+    async (_name, kind, amount, times) => {
+      const { service, tx, sla } = harness(
+        row({ status: 'APPROVED', kind }),
+        {},
+        false,
+      );
+      await service.pay(accountant, 'ADV-OSD-2026-00007', { amount, method: 'transfer' }, 't');
+      expect(sla.paid).toHaveBeenCalledTimes(times);
+      if (times) expect(sla.paid).toHaveBeenCalledWith(tx, 'req-1', expect.any(Date));
+    },
+  );
+
   it('paying an advance records the money out and moves the ticket to clearing', async () => {
     const { service, tx, requests, notifications } = harness(
       row({ status: 'APPROVED', clearBy: new Date('2026-09-15T00:00:00Z') }),

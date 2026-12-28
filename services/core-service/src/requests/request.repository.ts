@@ -71,6 +71,8 @@ export type RequestListRow = RequestWithType & {
     state: string;
     dueAt: Date;
     breachedAt: Date | null;
+    /** Due on `neededByDate`, paused or not; null on a clock from before 28 ธ.ค. 2569. */
+    dueFixed: boolean | null;
     /** Working time used; a late clock's overrun is worked out from it. */
     accumulatedMs: number;
     /** Equal while no one has picked the work up — the `รอรับ` badge. */
@@ -130,6 +132,8 @@ const SLA_CLOCK_SELECT = {
   state: true,
   dueAt: true,
   breachedAt: true,
+  // The deadline is the requester's own date: no pause moves it.
+  dueFixed: true,
   // Phase 3: a late clock's overrun is worked out from it on read.
   accumulatedMs: true,
   // A waiting clock is created with pausedAt = startedAt (`SlaService.pausedBudget`).

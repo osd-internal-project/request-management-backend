@@ -7,6 +7,7 @@ import {
 } from '@request-management/share';
 import type { PageQueryDto, Principal } from '@request-management/share';
 import type { ApprovalCase, ApprovalStep, Prisma } from '@prisma/client';
+import { bangkokDateTime, timeLeft } from './deadline-text';
 import { NotificationTransport } from './notification-transport';
 import {
   handOverRecipients,
@@ -732,18 +733,24 @@ export class NotificationsService {
     });
   }
 
-  /** SUP-02 — the deadline is near; told to whoever holds the work. */
+  /** SUP-02 — the deadline is near; told to whoever holds the work, with the time really left. */
   async slaWarning(
     userId: string,
     companyId: string,
     requestId: string,
     requestNo: string | null,
+    deadline: { dueAt: Date; at: Date },
   ): Promise<void> {
+    const { dueAt, at } = deadline;
     await this.emit({
       userId,
       companyId,
       eventType: 'sla.warning',
-      values: { request_no: requestNo ?? requestId },
+      values: {
+        request_no: requestNo ?? requestId,
+        time_left: timeLeft(dueAt.getTime() - at.getTime()),
+        due_at: bangkokDateTime(dueAt),
+      },
       resourceType: 'request',
       resourceId: requestId,
     });

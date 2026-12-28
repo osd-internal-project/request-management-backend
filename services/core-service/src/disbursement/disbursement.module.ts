@@ -3,6 +3,7 @@ import { ApprovalsModule } from '../approvals/approvals.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { RequestsModule } from '../requests/requests.module';
 import { RunNumberClientModule } from '../run-number/run-number-client.module';
+import { SlaModule } from '../sla/sla.module';
 import { DisbursementRequestSyncService } from './disbursement-request-sync.service';
 import { DisbursementsService } from './disbursements.service';
 import { PettyCashService } from './petty-cash.service';
@@ -23,6 +24,7 @@ import {
     ApprovalsModule,
     NotificationsModule,
     RunNumberClientModule,
+    SlaModule,
   ],
   providers: [
     DisbursementsService,

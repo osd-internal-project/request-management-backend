@@ -16,6 +16,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { RequestRepository } from '../requests/request.repository';
 import { holderUserIdOf } from '../requests/available-actions';
 import { RequestsService } from '../requests/requests.service';
+import { SlaService } from '../sla/sla.service';
 import {
   DisbursementKind,
   DisbursementStatus,
@@ -98,6 +99,7 @@ export class DisbursementsService {
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
     private readonly approvals: ApprovalsService,
+    private readonly sla: SlaService,
   ) {}
 
   async list(actor: Principal, query: ListDisbursementsQueryDto) {
@@ -255,6 +257,10 @@ export class DisbursementsService {
             actedBy: actor.userId,
           },
         });
+        // The request's SLA is accounting's promise to pay; clearing is the requester's.
+        if (full && row.kind === 'ADVANCE') {
+          await this.sla.paid(prisma, row.requestId, now);
+        }
       },
       { amount: fromSatang(amount), paidAmount: fromSatang(paid) },
     );

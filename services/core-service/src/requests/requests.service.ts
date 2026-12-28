@@ -22,7 +22,7 @@ import type { ApiKeyContext } from '../principal/api-key.service';
 import { Prisma } from '@prisma/client';
 import type { RequestSeverity, RequestStatus } from '@prisma/client';
 import { toFormFields } from './form-schema';
-import { SLA_RULES } from './request-rules';
+import { followsSlaRules, SLA_RULES } from './request-rules';
 import {
   assertTransition,
   OPEN_STATUSES,
@@ -2216,7 +2216,10 @@ export class RequestsService {
         await this.sla.resume(prisma, id);
       }
       // CD-67 — handing it to someone counts as the receiving side responding.
-      await this.sla.markResponded(id, new Date(), prisma);
+      if (respondsByHandOver(before)) {
+        await this.sla.markResponded(id, new Date(), prisma);
+      }
+      if (followsSlaRules(before)) await this.sla.handedOver(prisma, id);
 
       await this.recordEvent(prisma, {
         requestId: id,
@@ -2585,10 +2588,15 @@ export class RequestsService {
 
       // D9: a RECEIVE type counts from the first รับ/มอบหมาย — a transfer is
       // one. Not while on hold: that clock is paused for its own reason.
-      if (before.status === 'submitted' || before.status === 'in_progress') {
+      // Since 28 ธ.ค. 2569 it counts from รับเรื่อง alone (ข้อ 13).
+      if (
+        (before.status === 'submitted' || before.status === 'in_progress') &&
+        respondsByHandOver(before)
+      ) {
         await this.sla.resume(prisma, id);
         await this.sla.markResponded(id, new Date(), prisma);
       }
+      if (followsSlaRules(before)) await this.sla.handedOver(prisma, id);
 
       await this.recordEvent(prisma, {
         requestId: id,
@@ -3152,7 +3160,12 @@ export class RequestsService {
 
       // Paused, not stopped: a send-back after the check resumes it, and
       // acceptance stops it with met/breached judged from the time used.
-      await this.sla.pause(prisma, id);
+      // A fixed deadline is judged here: the check is not the worker's time.
+      if (followsSlaRules(before)) {
+        await this.sla.landedOn(prisma, id, 'completed');
+      } else {
+        await this.sla.pause(prisma, id);
+      }
 
       await this.audit.record(
         {
@@ -3582,9 +3595,12 @@ export class RequestsService {
       });
 
       // SUP-01: the clock is created paused and runs once somebody accepts it;
-      // a resubmit leaves it paused until the work is received again.
+      // a resubmit leaves it paused until the work is received again — unless it
+      // counts from submit or to a date (`resubmitted`, 28 ธ.ค. 2569).
       if (!before.requestNo) {
         await this.sla.start(prisma, updated, now);
+      } else if (followsSlaRules(before)) {
+        await this.sla.resubmitted(prisma, updated, now);
       }
 
       await this.audit.record(
@@ -4324,6 +4340,8 @@ export class RequestsService {
       // D7: a v2 clock runs through every step once work has reached a worker.
       if (scopeOf(target) === 'in_progress') {
         await this.sla.resume(prisma, before.id);
+      } else if (followsSlaRules(before)) {
+        await this.sla.landedOn(prisma, before.id, scopeOf(target));
       }
       return approval;
     });
@@ -4401,6 +4419,9 @@ export class RequestsService {
     });
     // SUP-01: created paused; the first worker step starts it.
     if (!before.requestNo) await this.sla.start(prisma, updated, now);
+    else if (followsSlaRules(before)) {
+      await this.sla.resubmitted(prisma, updated, now);
+    }
 
     await this.audit.record(
       {
@@ -4536,8 +4557,14 @@ export class RequestsService {
         await this.sla.resume(prisma, before.id);
       }
       // CD-67 — handing on the receiving side's step counts as responding.
-      if (before.status === 'submitted' || before.status === 'in_progress') {
+      if (
+        (before.status === 'submitted' || before.status === 'in_progress') &&
+        respondsByHandOver(before)
+      ) {
         await this.sla.markResponded(before.id, new Date(), prisma);
+      }
+      if (!requesterStep && followsSlaRules(before)) {
+        await this.sla.handedOver(prisma, before.id);
       }
       await this.recordEvent(prisma, {
         requestId: before.id,
@@ -4765,8 +4792,9 @@ export class RequestsService {
 
   /**
    * Adds the figures a stopped clock's badge reads: `overrunMs` for a late
-   * finish, `paused` (budget, remaining, started) for a clock on hold, so
-   * neither counts against today. Only `breached` and `paused` rows cost a lookup.
+   * finish, `paused` (budget, remaining, started) for a clock on hold — not one
+   * with a fixed deadline — so neither counts against today. Only `breached` and
+   * `paused` rows cost a lookup.
    */
   private async withSlaFigures<
     T extends ClockSubject & {
@@ -4775,6 +4803,8 @@ export class RequestsService {
         accumulatedMs: number;
         startedAt: Date;
         pausedAt: Date | null;
+        dueAt: Date;
+        dueFixed: boolean | null;
       } | null;
     },
   >(row: T): Promise<T> {
@@ -5414,6 +5444,10 @@ function snapshotOf(request: RequestWithType): Record<string, unknown> {
  * request that finished late is `late`, counted by the SLA report, not in a
  * queue of work still owed (Phase 3, 14 Dec 2026). `SlaClock` is indexed on
  * `[state, dueAt]`, so both branches are range scans.
+ *
+ * A fixed deadline (วันที่ต้องการ, 28 ธ.ค. 2569) is late by its date alone: also
+ * while paused, and not for a breach before the requester moved the date out.
+ * `dueFixed: null` is spelled out because `NOT` skips nulls in SQL.
  */
 /** A person whose name, email, username or HR staff number contains `term`. */
 export function personMatchWhere(term: string): Prisma.UserWhereInput {
@@ -5431,8 +5465,13 @@ export function personMatchWhere(term: string): Prisma.UserWhereInput {
 export function overdueClockWhere(): Prisma.SlaClockWhereInput {
   return {
     OR: [
-      { state: { in: ['running', 'paused'] }, breachedAt: { not: null } },
+      {
+        state: { in: ['running', 'paused'] },
+        breachedAt: { not: null },
+        OR: [{ dueFixed: null }, { dueFixed: false }],
+      },
       { state: 'running', dueAt: { lt: new Date() } },
+      { state: 'paused', dueFixed: true, dueAt: { lt: new Date() } },
     ],
   };
 }
@@ -5513,6 +5552,16 @@ function holderColumnsFor(status: RequestStatus, userId: string) {
   return status === 'submitted'
     ? { receiverUserId: userId, assigneeUserId: userId }
     : { assigneeUserId: userId };
+}
+
+/**
+ * CD-67 — whether handing the work on answers for the receiving side. Before
+ * anyone has accepted it, not since 28 ธ.ค. 2569 (ข้อ 13): only รับเรื่อง does.
+ */
+function respondsByHandOver(
+  request: Pick<RequestWithType, 'status' | 'slaRules'>,
+): boolean {
+  return request.status !== 'submitted' || !followsSlaRules(request);
 }
 
 function holderColumnsOf(
