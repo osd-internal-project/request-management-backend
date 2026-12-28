@@ -23,7 +23,7 @@ function principal(userId: string, company = OSD): Principal {
     userId,
     activeCompanyId: company,
     username: userId,
-    permissions: ['request.complete', 'request.create', 'request.submit'],
+    permissions: ['request.work', 'request.create', 'request.submit'],
     // Only the fields these paths read.
   } as unknown as Principal;
 }

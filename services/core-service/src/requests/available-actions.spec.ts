@@ -20,7 +20,7 @@ const DEPT = 'unit-dept';
 /** The permissions the actions under test declare, named once. */
 const RETURN = 'request.return';
 const CANCEL = 'request.cancel.any';
-const COMPLETE = 'request.complete';
+const COMPLETE = 'request.work';
 
 function request(
   overrides: Partial<ActionableRequest> = {},
@@ -332,7 +332,7 @@ describe('authority matches the handler, role by role', () => {
   it('lets a grant carry the carrier actions, and never gives them to a head', () => {
     const worker = actor(STRANGER, {
       scopedByPermission: {
-        'request.complete': { unitIds: [DEPT], userIds: [] },
+        'request.work': { unitIds: [DEPT], userIds: [] },
       },
     });
 
@@ -553,7 +553,7 @@ describe('a team queue and its head (17 ธ.ค. 2569)', () => {
   it('is never reached by a scope grant — leading the team is the authority', () => {
     const granted = actor(STRANGER, {
       scopedByPermission: {
-        'request.complete': { unitIds: [TEAM], userIds: [] },
+        'request.work': { unitIds: [TEAM], userIds: [] },
       },
     });
 

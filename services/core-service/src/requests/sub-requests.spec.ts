@@ -24,7 +24,7 @@ const principal = (userId: string, overrides: Partial<Principal> = {}) =>
     orgUnitId: null,
     ledUnitIds: [],
     memberUnitIds: [],
-    permissions: ['request.create', 'request.complete', 'request.read'],
+    permissions: ['request.create', 'request.work', 'request.read'],
     ...overrides,
   }) as unknown as Principal;
 

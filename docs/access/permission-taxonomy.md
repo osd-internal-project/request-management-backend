@@ -13,7 +13,7 @@
 | `read` | ดูแถวของตัวเอง ทีม และหน่วยที่ได้รับ scope |
 | `read.all` | ดูทั้งบริษัท |
 | `manage` | สร้าง แก้ ปิด |
-| verb เฉพาะทาง | คงชื่อเดิม เช่น `financial.read`, `sensitive.read`, `dedup.override`, `override`, `pay`, `verify` |
+| verb เฉพาะทาง | คงชื่อเดิม เช่น `financial.read`, `sensitive.read`, `dedup.override`, `override`, `pay`, `verify`, `request.work` (ดำเนินการคำขอ: รับ โอน ทำเสร็จ — เดิม `request.complete` จนถึง 28 ธ.ค. 2569) |
 
 - **หนึ่ง module ย่อยต่อหนึ่งงานที่ role ต้องแยกได้** — ถ้ามีคนต้องการ "ทำได้แค่ X" ได้จริง X ต้องมีสิทธิ์ของตัวเอง. สิทธิ์ตัวเดียวที่คุมหลายหน้าจอ (`crm.sales.*` คุม 9 หน้า) คือสิ่งที่ไฟล์นี้มีไว้กัน.
 - **ชื่อ module ย่อยเป็นเอกพจน์** — `crm.customer`, `crm.lead`, `pm.project`, `service.asset`.

@@ -165,9 +165,9 @@ permissions" from "waiting for an admin".
 | `POST /requests/{id}/edits/ack` | `request.read` | the other side has seen the edits: requester, or whoever is responsible for the work now; writes `request.edit_acknowledged` `{side}` | ✅ |
 | `POST /requests/{id}/attachments` | `request.create` | REQ-03 | ✅ |
 | `DELETE /requests/{id}/attachments/{attachmentId}` | `request.create` | the same statuses as `PATCH`; after submit only files the requester attached | ✅ |
-| `POST /requests/{id}/work-attachments` | `request.complete` | a file of the work (multipart `file`, no doc code) by whoever is responsible for it (assignee, or the receiver while there is none; scope grant) in in_progress / on_hold / completed, else `409 REQ_STATE_INVALID`; after completed the requester is notified | ✅ |
-| `DELETE /requests/{id}/work-attachments/{attachmentId}` | `request.complete` | same statuses; only a file the caller attached | ✅ |
-| `PATCH /requests/{id}/receiver-form` | `request.complete` | `{data, expected_updated_at?}` merged into the receiver form without finishing. in_progress / on_hold: a draft, completeness not checked. completed: must stay complete (`422 REQ_FIELD_MISSING`), writes `request.edited` and notifies the requester. Not for flow v2 (`409 REQ_STEP_INVALID`) | ✅ |
+| `POST /requests/{id}/work-attachments` | `request.work` | a file of the work (multipart `file`, no doc code) by whoever is responsible for it (assignee, or the receiver while there is none; scope grant) in in_progress / on_hold / completed, else `409 REQ_STATE_INVALID`; after completed the requester is notified | ✅ |
+| `DELETE /requests/{id}/work-attachments/{attachmentId}` | `request.work` | same statuses; only a file the caller attached | ✅ |
+| `PATCH /requests/{id}/receiver-form` | `request.work` | `{data, expected_updated_at?}` merged into the receiver form without finishing. in_progress / on_hold: a draft, completeness not checked. completed: must stay complete (`422 REQ_FIELD_MISSING`), writes `request.edited` and notifies the requester. Not for flow v2 (`409 REQ_STEP_INVALID`) | ✅ |
 | `POST /requests/{id}/submit` | `request.create` | issues the number, starts the clock, creates the approval case. Missing docs → `422 REQ_DOC_MISSING`; no supervisor → `422 ORG_SUPERVISOR_MISSING` | ✅ |
 | `GET /requests?view=mine\|involved` | `request.read` | REQ-08 | ✅ |
 | `GET /requests/{id}` | `request.read` | masked per SCOPE-04; out of scope → 404 | ✅ |
@@ -177,11 +177,11 @@ permissions" from "waiting for an admin".
 | `POST /requests/{id}/cancel` | `request.cancel.own` / `.any` | reason required (REQ-05); with sub-requests still open under it `sub_requests: cancel\|keep` is required → `409 REQ_SUB_CHOICE_REQUIRED` naming them; `cancel` takes every level, finished ones stay; answers `sub_requests: {cancelled, skipped}` | ✅ |
 | `POST /requests/{id}/hold` | `request.hold` | §7.1 amendment; in_progress only; reason required; pauses the clock | ✅ |
 | `POST /requests/{id}/resume` | `request.hold` | on_hold only; clock resumes owing the same remaining hours | ✅ |
-| `POST /requests/{id}/advance` | `request.complete` | flow step move `{to_step}`; forward must be the exit the answers select, backward must be configured; `409 REQ_STEP_INVALID` otherwise; a step with an exit ladder → `pending_approval` | ✅ |
-| `PATCH /requests/{id}/step-form` | `request.complete` | draft answers `{data}` for the current step; checked only on leaving | ✅ |
-| `POST /requests/{id}/complete` | `request.complete` | open sub-requests and an unraised checklist never block (24 ธ.ค. 2569) | ✅ |
+| `POST /requests/{id}/advance` | `request.work` | flow step move `{to_step}`; forward must be the exit the answers select, backward must be configured; `409 REQ_STEP_INVALID` otherwise; a step with an exit ladder → `pending_approval` | ✅ |
+| `PATCH /requests/{id}/step-form` | `request.work` | draft answers `{data}` for the current step; checked only on leaving | ✅ |
+| `POST /requests/{id}/complete` | `request.work` | open sub-requests and an unraised checklist never block (24 ธ.ค. 2569) | ✅ |
 | `GET /requests/{id}/sub-requests/summary` | `request.read` | what is open under it at every level, and checklist items never raised — for the dialogs that finish, close, cancel or hand on | ✅ |
-| `POST /requests/{id}/assign`, `/transfer` | `request.complete` / `request.transfer` | `sub_request_ids` (optional): direct sub-requests the holder raised; the new person becomes their requester. One refusal stops the whole hand-over | ✅ |
+| `POST /requests/{id}/assign`, `/transfer` | `request.work` / `request.transfer` | `sub_request_ids` (optional): direct sub-requests the holder raised; the new person becomes their requester. One refusal stops the whole hand-over | ✅ |
 | `GET /reports/request-bottleneck` | `report.request.read` | REQ-09 | ✅ |
 | `GET /bi/menu` | `report.dashboard.read` | CD-92: BI menu — dashboards as short-lived signed Metabase embed URLs; `settings_url` only for `admin.bi.manage` | ✅ |
 | `POST /integrations/requests` | `integration.request.create` | service accounts; `"source":"system"` (REQ-10) | ✅ |

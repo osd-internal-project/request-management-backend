@@ -5222,7 +5222,7 @@ export class RequestsService {
    *
    * **This is the gate, now that the role is not.** Until 2 ก.ย. 2569 the only
    * thing standing between an employee and somebody else's request was the
-   * `request.complete` permission, held by one role. Authority over the request
+   * `request.work` permission, held by one role. Authority over the request
    * menu now follows the org chart and involvement instead — which is only safe
    * if the involvement is actually checked, so it is checked here.
    *

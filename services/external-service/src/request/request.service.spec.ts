@@ -424,7 +424,7 @@ describe('step flow — advance through the external API', () => {
       REF,
       'advance',
       { to_step: 'INSTALL' },
-      principal({ permissions: ['request.complete'] }),
+      principal({ permissions: ['request.work'] }),
       'Bearer token',
       undefined,
     );
@@ -445,14 +445,14 @@ describe('step flow — advance through the external API', () => {
         REF,
         'advance',
         {},
-        principal({ permissions: ['request.complete'] }),
+        principal({ permissions: ['request.work'] }),
         'Bearer token',
         undefined,
       ),
     ).rejects.toEqual(expect.objectContaining({ code: 'VALIDATION_FAILED' }));
   });
 
-  it('refuses a person without request.complete', async () => {
+  it('refuses a person without request.work', async () => {
     const { service } = build();
 
     await expect(
@@ -612,7 +612,7 @@ describe('assign', () => {
     const assign = jest.fn<Promise<{ id: string }>, unknown[]>();
     assign.mockResolvedValue({ id: 'req-1' });
     (requests as unknown as { assign: typeof assign }).assign = assign;
-    const holder = principal({ permissions: ['request.complete'] });
+    const holder = principal({ permissions: ['request.work'] });
     const ref = '11111111-2222-3333-4444-555555555555';
 
     await service.perform(
@@ -658,7 +658,7 @@ describe('transfer — a head hands a team request to a member (17 ธ.ค. 2569
     );
   });
 
-  it('needs request.transfer — request.complete is not enough', async () => {
+  it('needs request.transfer — request.work is not enough', async () => {
     const { service } = build();
 
     await expect(
@@ -666,7 +666,7 @@ describe('transfer — a head hands a team request to a member (17 ธ.ค. 2569
         REF,
         'transfer',
         { assignee_user_id: 'u-member' },
-        principal({ permissions: ['request.complete'] }),
+        principal({ permissions: ['request.work'] }),
         'Bearer token',
         undefined,
       ),

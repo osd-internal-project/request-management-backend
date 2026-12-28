@@ -795,7 +795,7 @@ flowchart TD
   </div>
 
   <div class="callout warn">
-    <p><b><code>admin</code> ไม่มี <code>approval.decide</code> เลย</b> — separation of duties ตาม §5.4 ผู้ดูแลระบบตั้งค่าตารางอำนาจได้ แต่อนุมัติแทนใครไม่ได้ บังคับด้วย <code>assertSeparationOfDuties</code> · และ <code>receiver</code> เป็น role เดียวนอกจาก <code>employee</code> ที่ถือ <code>request.complete</code> — REQ-08 จะไม่มีคนทำเลยถ้าไม่มี role นี้</p>
+    <p><b><code>admin</code> ไม่มี <code>approval.decide</code> เลย</b> — separation of duties ตาม §5.4 ผู้ดูแลระบบตั้งค่าตารางอำนาจได้ แต่อนุมัติแทนใครไม่ได้ บังคับด้วย <code>assertSeparationOfDuties</code> · และ <code>receiver</code> เป็น role เดียวนอกจาก <code>employee</code> ที่ถือ <code>request.work</code> — REQ-08 จะไม่มีคนทำเลยถ้าไม่มี role นี้</p>
   </div>
 </section>
 
@@ -5017,10 +5017,10 @@ const ACTIONS = [
  [1,"submit","draft","submitted ∥ pending_approval","requester","—","form_data✱ · receiver_user_id✱"],
  [2,"resubmit","returned","submitted ∥ pending_approval","requester","—","form_data"],
  [3,"receive","submitted","in_progress","receiver","—","—"],
- [4,"assign",LIVE,"ไม่เปลี่ยน","carrier","request.complete","assignee_user_id✱"],
+ [4,"assign",LIVE,"ไม่เปลี่ยน","carrier","request.work","assignee_user_id✱"],
  [5,"hold","in_progress","on_hold","carrier","request.hold","reason✱"],
  [6,"resume","on_hold","in_progress","carrier","request.hold","note"],
- [7,"complete","in_progress","completed","carrier","request.complete","receiver_form_data✱"],
+ [7,"complete","in_progress","completed","carrier","request.work","receiver_form_data✱"],
  [8,"return","submitted · in_progress","returned","carrier_or_lead","request.return","reason_code✱ · note"],
  [9,"approve","pending_approval","submitted ∥ approved","decider","—","note"],
  [10,"reject","pending_approval","rejected","decider","—","note✱"],
@@ -5047,17 +5047,17 @@ document.getElementById("authf").addEventListener("click",e=>{
 
 /* ── role × permission, ตรงกับ seed.ts ── */
 const ROLE_PERMS = {
- emp:["request.create","request.read","request.cancel.own","request.complete","request.return","request.hold","approval.decide","notification.read"],
+ emp:["request.create","request.read","request.cancel.own","request.work","request.return","request.hold","approval.decide","notification.read"],
  lead:["request.create","request.read","request.cancel.own","request.return","approval.decide","approval.delegate","notification.read","user.read"],
  mgr:["request.create","request.read","request.cancel.any","request.return","request.sensitive.read","approval.decide","approval.delegate","approval.history.read","report.request.read","report.dashboard.read","notification.read","user.read"],
  exec:["request.read","request.sensitive.read","approval.decide","approval.delegate","approval.history.read","report.request.read","report.dashboard.read","notification.read","user.read"],
  cfo:["request.read","request.sensitive.read","approval.decide","approval.delegate","approval.history.read","report.request.read","report.dashboard.read","notification.read","user.read"],
  ceo:["request.read","request.sensitive.read","approval.decide","approval.delegate","approval.history.read","report.request.read","report.dashboard.read","notification.read","user.read"],
- recv:["request.create","request.read","request.cancel.own","request.return","request.complete","request.sensitive.read","report.request.read","notification.read","user.read"],
+ recv:["request.create","request.read","request.cancel.own","request.return","request.work","request.sensitive.read","report.request.read","notification.read","user.read"],
  admin:["admin.role.manage","admin.org.manage","admin.request-type.manage","admin.approval-matrix.manage","admin.sla.manage","admin.bi.manage","admin.identity.manage","audit.read","user.read","notification.read","request.read","request.read.all"],
  audit:["request.read","request.read.all","request.sensitive.read","approval.history.read","report.request.read","report.dashboard.read","audit.read","user.read"]
 };
-const PERMS = ["request.create","request.read","request.read.all","request.cancel.own","request.cancel.any","request.complete","request.return","request.hold","request.sensitive.read","approval.decide","approval.delegate","approval.history.read","report.request.read","report.dashboard.read","notification.read","user.read","audit.read","admin.role.manage","admin.org.manage","admin.request-type.manage","admin.approval-matrix.manage","admin.sla.manage","admin.bi.manage","admin.identity.manage","integration.request.create","integration.approval.create"];
+const PERMS = ["request.create","request.read","request.read.all","request.cancel.own","request.cancel.any","request.work","request.return","request.hold","request.sensitive.read","approval.decide","approval.delegate","approval.history.read","report.request.read","report.dashboard.read","notification.read","user.read","audit.read","admin.role.manage","admin.org.manage","admin.request-type.manage","admin.approval-matrix.manage","admin.sla.manage","admin.bi.manage","admin.identity.manage","integration.request.create","integration.approval.create"];
 const COLS = ["emp","lead","mgr","exec","cfo","ceo","recv","admin","audit"];
 document.querySelector("#rptbl tbody").innerHTML = PERMS.map(p=>
   `<tr><td>${p}</td>`+COLS.map(c=>`<td>${ROLE_PERMS[c].includes(p)?'<span class="dot"></span>':''}</td>`).join("")+"</tr>"

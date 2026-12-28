@@ -747,7 +747,7 @@ async function importStaff(
       The role the job title implies, on top of `employee`.
 
       Without this every imported person held `employee` alone, which carries
-      neither `approval.decide` nor `request.complete` — nobody in the company
+      neither `approval.decide` nor `request.work` — nobody in the company
       could accept a ticket, check one, or finish one. A ticket system where no
       ticket can move is not a smaller feature set; it is no feature at all.
     */

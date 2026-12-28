@@ -3406,7 +3406,7 @@
           "requests"
         ],
         "x-permission": [
-          "request.complete"
+          "request.work"
         ]
       }
     },
@@ -3456,7 +3456,7 @@
           "requests"
         ],
         "x-permission": [
-          "request.complete"
+          "request.work"
         ]
       }
     },
@@ -3514,7 +3514,7 @@
           "requests"
         ],
         "x-permission": [
-          "request.complete"
+          "request.work"
         ]
       }
     },
@@ -3572,7 +3572,7 @@
           "requests"
         ],
         "x-permission": [
-          "request.complete"
+          "request.work"
         ]
       }
     },
@@ -3622,7 +3622,7 @@
           "requests"
         ],
         "x-permission": [
-          "request.complete"
+          "request.work"
         ]
       }
     },

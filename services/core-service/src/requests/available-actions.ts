@@ -247,7 +247,7 @@ export const ACTIONS: readonly ActionSpec[] = [
     to: [],
     // A v2 requester step is handed on by its holder; elsewhere this is `carrier`.
     authority: 'step_holder',
-    scopePermission: 'request.complete',
+    scopePermission: 'request.work',
     fields: [
       { name: 'assignee_user_id', required: true },
       { name: 'sub_request_ids', required: false },
@@ -312,7 +312,7 @@ export const ACTIONS: readonly ActionSpec[] = [
     from: ['in_progress'],
     to: ['completed'],
     authority: 'carrier',
-    scopePermission: 'request.complete',
+    scopePermission: 'request.work',
     fields: [
       {
         name: 'receiver_form_data',
@@ -330,7 +330,7 @@ export const ACTIONS: readonly ActionSpec[] = [
     from: ['submitted', 'returned', 'in_progress', 'approved'],
     to: [],
     authority: 'step_holder',
-    scopePermission: 'request.complete',
+    scopePermission: 'request.work',
     fields: [{ name: 'to_step', required: true }],
   },
   {
@@ -770,15 +770,15 @@ export { REQUEST_TRANSITIONS };
 export const ACTION_PERMISSIONS: Readonly<Record<RequestAction, Permission>> = {
   submit: 'request.create',
   resubmit: 'request.create',
-  receive: 'request.complete',
-  assign: 'request.complete',
+  receive: 'request.work',
+  assign: 'request.work',
   transfer: 'request.transfer',
   change_receiver: 'request.create',
   comment: 'request.read',
   hold: 'request.hold',
   resume: 'request.hold',
-  complete: 'request.complete',
-  advance: 'request.complete',
+  complete: 'request.work',
+  advance: 'request.work',
   return: 'request.return',
   approve: 'approval.decide',
   reject: 'approval.decide',
