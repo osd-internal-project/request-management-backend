@@ -24,6 +24,11 @@ const SUBJECT = {
   sample: 'REQ-OSD-2609-0012 · ขออนุมัติส่วนลด',
 };
 
+const REQUEST_SUBJECT = {
+  label: 'คำขอ',
+  sample: 'REQ-OSD-2609-0012 · ขอซื้ออุปกรณ์',
+};
+
 /** CD-84 — what every handover notice may say. */
 const HANDOVER_VARIABLES = {
   opportunity_code: { label: 'รหัสโอกาสการขาย', sample: 'OPP-OSD-0042' },
@@ -158,6 +163,156 @@ export const NOTIFICATION_TEMPLATES: readonly TemplateDefinition[] = [
       subject: { label: 'คำขอ', sample: 'REQ-OSD-2609-0012 · ขอซื้ออุปกรณ์' },
       actor_name: { label: 'ผู้ขอ', sample: 'สมชาย ใจดี' },
       reason: { label: 'เหตุผล (ถ้ามี)', sample: ' (เหตุผล: ส่งผิดคน)' },
+    },
+  },
+  {
+    eventType: 'request.received_notice',
+    label: 'มีคนรับเรื่องแล้ว (ถึงผู้ขอ)',
+    title: 'คำขอ {{subject}} มีคนรับเรื่องแล้ว',
+    body: '{{actor_name}} รับเรื่องนี้แล้ว',
+    variables: {
+      subject: REQUEST_SUBJECT,
+      actor_name: { label: 'ผู้รับเรื่อง', sample: 'สมชาย ใจดี' },
+    },
+  },
+  {
+    eventType: 'request.held_notice',
+    label: 'งานถูกพักไว้ (ถึงผู้ขอ)',
+    title: 'คำขอ {{subject}} ถูกพักไว้',
+    body: '{{actor_name}} พักงานนี้ไว้{{reason}}{{follow_up}}',
+    variables: {
+      subject: REQUEST_SUBJECT,
+      actor_name: { label: 'ผู้พักงาน', sample: 'สมชาย ใจดี' },
+      reason: { label: 'เหตุผล (ถ้ามี)', sample: ' (เหตุผล: รอ vendor)' },
+      follow_up: {
+        label: 'วันติดตาม (ถ้ามี)',
+        sample: ' · วันติดตาม 5/1/2570',
+      },
+    },
+  },
+  {
+    eventType: 'request.resumed_notice',
+    label: 'งานที่พักไว้ทำต่อแล้ว (ถึงผู้ขอ)',
+    title: 'คำขอ {{subject}} ทำต่อแล้ว',
+    body: '{{actor_name}} กลับมาดำเนินการต่อ{{note}}',
+    variables: {
+      subject: REQUEST_SUBJECT,
+      actor_name: { label: 'ผู้กดทำต่อ', sample: 'สมชาย ใจดี' },
+      note: { label: 'หมายเหตุ (ถ้ามี)', sample: ' (หมายเหตุ: ได้ของแล้ว)' },
+    },
+  },
+  {
+    eventType: 'request.commented_notice',
+    label: 'มีความเห็นใหม่ในคำขอ (ถึงอีกฝ่าย)',
+    title: 'คำขอ {{subject}} มีความเห็นใหม่',
+    body: '{{actor_name}}: {{comment}}',
+    variables: {
+      subject: REQUEST_SUBJECT,
+      actor_name: { label: 'ผู้แสดงความเห็น', sample: 'สมชาย ใจดี' },
+      comment: { label: 'ความเห็น', sample: 'ขอเอกสารเพิ่มอีกหนึ่งใบ' },
+    },
+  },
+  {
+    eventType: 'request.closed_notice',
+    label: 'ผู้ขอปิดคำขอแล้ว (ถึงผู้รับผิดชอบ)',
+    title: 'คำขอ {{subject}} ปิดแล้ว',
+    body: '{{actor_name}} ปิดคำขอนี้แล้ว{{note}}',
+    variables: {
+      subject: REQUEST_SUBJECT,
+      actor_name: { label: 'ผู้ปิดคำขอ', sample: 'สมชาย ใจดี' },
+      note: { label: 'หมายเหตุ (ถ้ามี)', sample: ' (หมายเหตุ: ครบถ้วนดี)' },
+    },
+  },
+  {
+    eventType: 'request.auto_closed_notice',
+    label: 'ระบบปิดคำขอให้ (ถึงผู้ขอและผู้รับผิดชอบ)',
+    title: 'คำขอ {{subject}} ระบบปิดให้แล้ว',
+    body: 'งานเสร็จครบ {{days}} วันทำการแล้วผู้ขอไม่ได้ปิด ระบบจึงปิดคำขอนี้ให้',
+    variables: {
+      subject: REQUEST_SUBJECT,
+      days: { label: 'รอมาแล้ว (วันทำการ)', sample: '5' },
+    },
+  },
+  {
+    eventType: 'request.receive_overdue',
+    label: 'ยังไม่มีคนกดรับเรื่อง (ถึงหัวหน้าทีมผู้รับ)',
+    title: 'คำขอ {{subject}} ยังไม่มีคนกดรับเรื่อง',
+    body: 'ส่งถึง {{waiting_for}} เกิน {{hours}} ชั่วโมงทำการแล้ว ยังไม่มีคนกดรับเรื่อง — ตามงานหรือมอบหมายงานได้ที่หน้าคำขอ',
+    variables: {
+      subject: REQUEST_SUBJECT,
+      waiting_for: { label: 'ผู้รับเรื่องหรือทีมผู้รับ', sample: 'ฝ่ายไอที' },
+      hours: { label: 'รอมาแล้ว (ชั่วโมงทำการ)', sample: '4' },
+    },
+  },
+  {
+    eventType: 'request.handover_overdue',
+    label: 'โอนงานแล้วยังไม่กดรับ (ถึงหัวหน้าและคนที่โอน)',
+    title: 'คำขอ {{subject}} โอนแล้วยังไม่มีคนกดรับ',
+    body: '{{waiting_for}} ยังไม่กดรับงานที่โอนให้ เกิน {{hours}} ชั่วโมงทำการแล้ว',
+    variables: {
+      subject: REQUEST_SUBJECT,
+      waiting_for: { label: 'คนที่ต้องกดรับ', sample: 'สมหญิง ขยันดี' },
+      hours: { label: 'รอมาแล้ว (ชั่วโมงทำการ)', sample: '2' },
+    },
+  },
+  {
+    eventType: 'request.hold_due',
+    label: 'ถึงวันติดตามของงานที่พักไว้ (ถึงผู้รับผิดชอบ)',
+    title: 'ถึงวันติดตามคำขอ {{subject}}',
+    body: 'งานนี้พักไว้ วันติดตาม {{follow_up_date}}{{reason}} — กดทำต่อเมื่อพร้อม',
+    variables: {
+      subject: REQUEST_SUBJECT,
+      follow_up_date: { label: 'วันติดตาม', sample: '5/1/2570' },
+      reason: { label: 'เหตุผล (ถ้ามี)', sample: ' (เหตุผล: รอ vendor)' },
+    },
+  },
+  {
+    eventType: 'request.hold_overdue',
+    label: 'งานที่พักไว้เลยวันติดตาม (ถึงหัวหน้าผู้รับผิดชอบ)',
+    title: 'คำขอ {{subject}} ยังพักอยู่ เลยวันติดตามแล้ว',
+    body: '{{holder_name}} พักงานนี้ไว้ วันติดตาม {{follow_up_date}} เลยมา {{days}} วันทำการแล้ว{{reason}}',
+    variables: {
+      subject: REQUEST_SUBJECT,
+      holder_name: { label: 'ผู้รับผิดชอบ', sample: 'สมหญิง ขยันดี' },
+      follow_up_date: { label: 'วันติดตาม', sample: '5/1/2570' },
+      days: { label: 'เลยมาแล้ว (วันทำการ)', sample: '2' },
+      reason: { label: 'เหตุผล (ถ้ามี)', sample: ' (เหตุผล: รอ vendor)' },
+    },
+  },
+  {
+    eventType: 'request.returned_reminder',
+    label: 'คำขอที่ถูกส่งกลับยังไม่แก้ (ถึงผู้ขอ)',
+    title: 'คำขอ {{subject}} รอคุณแก้ไข',
+    body: 'คำขอนี้ถูกส่งกลับมาแล้ว {{days}} วันทำการ{{reason}} — แก้แล้วยื่นใหม่ หรือยกเลิกคำขอ',
+    variables: {
+      subject: REQUEST_SUBJECT,
+      days: { label: 'รอมาแล้ว (วันทำการ)', sample: '2' },
+      reason: { label: 'เหตุผล (ถ้ามี)', sample: ' (เหตุผล: ข้อมูลไม่ครบ)' },
+    },
+  },
+  {
+    eventType: 'request.returned_stale',
+    label: 'ผู้ขอยังไม่แก้คำขอที่ส่งกลับ (ถึงฝ่ายผู้รับ)',
+    title: 'คำขอ {{subject}} ผู้ขอยังไม่แก้ไข',
+    body: 'ส่งกลับให้ {{requester_name}} มาแล้ว {{days}} วันทำการ — รอต่อได้ หรือให้หัวหน้าทีมผู้รับยกเลิกคำขอ',
+    variables: {
+      subject: REQUEST_SUBJECT,
+      requester_name: { label: 'ผู้ขอ', sample: 'สมชาย ใจดี' },
+      days: { label: 'รอมาแล้ว (วันทำการ)', sample: '7' },
+    },
+  },
+  {
+    eventType: 'request.confirm_reminder',
+    label: 'งานเสร็จแล้วรอปิดคำขอ (ถึงผู้ขอ)',
+    title: 'คำขอ {{subject}} เสร็จแล้ว รอคุณปิดคำขอ',
+    body: 'งานเสร็จมาแล้ว {{days}} วันทำการ — ตรวจผลแล้วปิดคำขอ{{auto_close}}',
+    variables: {
+      subject: REQUEST_SUBJECT,
+      days: { label: 'รอมาแล้ว (วันทำการ)', sample: '3' },
+      auto_close: {
+        label: 'ระบบจะปิดเองเมื่อไร (ว่างถ้าระบบไม่ปิดให้)',
+        sample: ' (ครบ 5 วันทำการแล้วไม่ปิด ระบบจะปิดให้)',
+      },
     },
   },
   {
