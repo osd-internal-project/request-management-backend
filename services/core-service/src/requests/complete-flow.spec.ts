@@ -11,7 +11,7 @@ function principal(userId: string = WORKER): Principal {
     userId,
     activeCompanyId: OSD,
     username: 'worker',
-    permissions: ['request.complete', 'request.create'],
+    permissions: ['request.work', 'request.create'],
     // Only the fields this path reads. Double cast because a partial
     // principal no longer overlaps the full one enough for a single one.
   } as unknown as Principal;

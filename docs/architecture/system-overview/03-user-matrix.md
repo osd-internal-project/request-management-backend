@@ -7,7 +7,7 @@
 ด่านที่ 2  hasAuthority()     →  คนนี้เป็นอะไรกับคำขอ *ใบนี้*               (ต่อคำขอ)
 ```
 
-ผ่านด่านเดียวไม่พอ — `receiver` role ถือ `request.complete` แต่ complete ใบที่ตัวเองไม่ได้ถือไม่ได้
+ผ่านด่านเดียวไม่พอ — `receiver` role ถือ `request.work` แต่ complete ใบที่ตัวเองไม่ได้ถือไม่ได้
 และ requester ถือ authority `requester` แต่ถ้า role ไม่มี `request.create` ก็ submit ไม่ได้
 
 ---
@@ -332,7 +332,7 @@ APV-02             →  คุณเอ ≠ คุณบี  →  ผ่าน
 | `request.read.all` | | | | | | | | ● | ● |
 | `request.cancel.own` | ● | ● | | | | | ● | | |
 | `request.cancel.any` | | | ● | | | | | | |
-| `request.complete` | ● | | | | | | ● | | |
+| `request.work` | ● | | | | | | ● | | |
 | `request.return` | ● | ● | ● | | | | ● | | |
 | `request.hold` | ● | | | | | | | | |
 | `request.sensitive.read` | | | ● | ● | ● | ● | ● | | ● |
@@ -378,7 +378,7 @@ APV-02             →  คุณเอ ≠ คุณบี  →  ผ่าน
 - **`admin` ไม่มี `approval.decide` และ `request.create`** — ผู้ดูแลระบบตั้งค่าได้ แต่ทำงานผ่านบทบาทงานของตัวเองที่ถือคู่
   (กฎแยกหน้าที่ §5.4 ถูกยกเลิก 14 ธ.ค. 2569 ตามการตัดสินของผู้ใช้ — `admin` ดูช่อง `x-sensitive` ได้)
 - **`integration.*` ไม่ได้อยู่ใน role ของคนเลยสักตัว** (AUTH-06) — เป็น scope ของ service account เท่านั้น
-- **`receiver` เป็น role เดียวนอกจาก `employee` ที่ถือ `request.complete`** — REQ-08 จะไม่มีคนทำเลยถ้าไม่มี role นี้
+- **`receiver` เป็น role เดียวนอกจาก `employee` ที่ถือ `request.work`** — REQ-08 จะไม่มีคนทำเลยถ้าไม่มี role นี้
 - `cfo` / `ceo` มีอยู่เพราะ `roleHolders()` ค้นด้วย code เหล่านี้ตรง ๆ ถ้าไม่มี executive จะถูกใช้ตอบแทนทั้งสองชั้น → บันไดสามชั้นจะ resolve เป็นคนเดิมซ้ำ
 
 ---
@@ -392,10 +392,10 @@ APV-02             →  คุณเอ ≠ คุณบี  →  ผ่าน
 | 1 | `submit` | `draft` | `submitted` \| `pending_approval` | requester | — | `form_data`✱, `receiver_user_id`✱ |
 | 2 | `resubmit` | `returned` | `submitted` \| `pending_approval` | requester | — | `form_data` |
 | 3 | `receive` | `submitted` | `in_progress` | **receiver** | — | — |
-| 4 | `assign` | ทุกสถานะที่ยังไม่ terminal (8) | ไม่เปลี่ยน | carrier | `request.complete` | `assignee_user_id`✱ |
+| 4 | `assign` | ทุกสถานะที่ยังไม่ terminal (8) | ไม่เปลี่ยน | carrier | `request.work` | `assignee_user_id`✱ |
 | 5 | `hold` | `in_progress` | `on_hold` | carrier | `request.hold` | `reason`✱ |
 | 6 | `resume` | `on_hold` | `in_progress` | carrier | `request.hold` | `note` |
-| 7 | `complete` | `in_progress` | `completed` | carrier | `request.complete` | `receiver_form_data`✱ |
+| 7 | `complete` | `in_progress` | `completed` | carrier | `request.work` | `receiver_form_data`✱ |
 | 8 | `return` | `submitted`, `in_progress` | `returned` | carrier_or_lead | `request.return` | `reason_code`✱, `note` |
 | 9 | `approve` | `pending_approval` | `submitted` \| `approved` | decider | — | `note` |
 | 10 | `reject` | `pending_approval` | `rejected` | decider | — | `note`✱ |
@@ -458,7 +458,7 @@ grant ที่รับแทนได้เงียบ ๆ จะดึงใ
 
 | permission | ปลดล็อก action |
 |---|---|
-| `request.complete` | `assign`, `complete` |
+| `request.work` | `assign`, `complete` |
 | `request.hold` | `hold`, `resume` |
 | `request.return` | `return` |
 | `request.cancel.any` | `cancel` |
@@ -501,8 +501,8 @@ scope grant จึงเข้าไม่ถึงเลยไม่ว่า�
 | action ผ่าน chat | ต้องเป็น | ต้องถือ permission | หมายเหตุ |
 |---|---|---|---|
 | เปิดคำขอ | ตัวเอง | `request.create` | + type ต้องเปิดให้ org unit นั้น |
-| รับเรื่อง | receiver ของใบนั้น | `request.complete` | คนอื่นแทนไม่ได้ |
-| มอบหมาย / พัก / ทำต่อ / ทำเสร็จ | carrier | `request.complete` / `request.hold` | |
+| รับเรื่อง | receiver ของใบนั้น | `request.work` | คนอื่นแทนไม่ได้ |
+| มอบหมาย / พัก / ทำต่อ / ทำเสร็จ | carrier | `request.work` / `request.hold` | |
 | ตีกลับ | carrier หรือหัวหน้ากลุ่ม | `request.return` | ต้องใช้ `reason_code` ของ type นั้น |
 | อนุมัติ / ไม่อนุมัติ / ส่งกลับ | decider ของ step ปัจจุบัน | `approval.decide` | อนุมัติใบตัวเองไม่ได้ |
 | ยกเลิก | requester หรือหัวหน้ากลุ่ม | `request.cancel.own` / `.any` | |

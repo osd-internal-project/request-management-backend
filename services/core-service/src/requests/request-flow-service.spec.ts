@@ -11,7 +11,7 @@ function principal(userId = WORKER, company = OSD): Principal {
     userId,
     activeCompanyId: company,
     username: userId,
-    permissions: ['request.complete', 'request.create'],
+    permissions: ['request.work', 'request.create'],
     // Only the fields these paths read.
   } as unknown as Principal;
 }

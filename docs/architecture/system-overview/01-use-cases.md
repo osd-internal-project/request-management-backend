@@ -53,7 +53,7 @@ Actor **receiver เท่านั้น** — scope grant ก็แทนไ�
 Endpoint `POST /requests/:id/receive` · **Chat ✅**
 
 ### UC-R04 โอนงาน (assign)
-Actor carrier (+ scope `request.complete`) · ไม่เปลี่ยนสถานะ · ทำได้ทุกสถานะที่ยังไม่ terminal
+Actor carrier (+ scope `request.work`) · ไม่เปลี่ยนสถานะ · ทำได้ทุกสถานะที่ยังไม่ terminal
 Endpoint `POST /requests/:id/assign` body `assignee_user_id` · **Chat ⚠️** — ต้องรู้ user id แต่ไม่มี endpoint หารายชื่อคน (G-03)
 
 ### UC-R05 พักงาน / ทำต่อ (hold / resume)

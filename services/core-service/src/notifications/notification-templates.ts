@@ -150,6 +150,17 @@ export const NOTIFICATION_TEMPLATES: readonly TemplateDefinition[] = [
     },
   },
   {
+    eventType: 'request.receiver_changed_notice',
+    label: 'ผู้ขอเปลี่ยนผู้รับ (ถึงคนที่ถืองานเดิม)',
+    title: 'คำขอ {{subject}} เปลี่ยนผู้รับแล้ว',
+    body: '{{actor_name}} ส่งคำขอนี้ให้ผู้รับอื่น คุณไม่ต้องดำเนินการต่อ{{reason}}',
+    variables: {
+      subject: { label: 'คำขอ', sample: 'REQ-OSD-2609-0012 · ขอซื้ออุปกรณ์' },
+      actor_name: { label: 'ผู้ขอ', sample: 'สมชาย ใจดี' },
+      reason: { label: 'เหตุผล (ถ้ามี)', sample: ' (เหตุผล: ส่งผิดคน)' },
+    },
+  },
+  {
     eventType: 'approval.overdue',
     label: 'รายการรออนุมัติเกินเวลา (ถึงผู้อนุมัติ)',
     title: 'รายการรออนุมัติเกินเวลาที่ตั้งไว้',

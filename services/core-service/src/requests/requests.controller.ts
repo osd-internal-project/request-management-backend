@@ -191,7 +191,7 @@ export class RequestsController {
 
   /** A file of the work, by whoever carries it (multipart `file`). */
   @Post('requests/:id/work-attachments')
-  @Permissions('request.complete')
+  @Permissions('request.work')
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {
@@ -216,7 +216,7 @@ export class RequestsController {
 
   /** Withdraws a work file the caller attached. Soft delete. */
   @Delete('requests/:id/work-attachments/:attachmentId')
-  @Permissions('request.complete')
+  @Permissions('request.work')
   @HttpCode(HttpStatus.NO_CONTENT)
   async removeWorkAttachment(
     @Param('id') id: string,
@@ -228,7 +228,7 @@ export class RequestsController {
 
   /** Saves the receiver form without finishing: a draft, or a correction once completed. */
   @Patch('requests/:id/receiver-form')
-  @Permissions('request.complete')
+  @Permissions('request.work')
   saveReceiverForm(
     @Param('id') id: string,
     @Body() dto: ReceiverFormDto,
@@ -341,14 +341,14 @@ export class RequestsController {
 
   /** The named receiver accepts the ticket — the working clock starts here. */
   @Post('requests/:id/receive')
-  @Permissions('request.complete')
+  @Permissions('request.work')
   receive(@Param('id') id: string, @CurrentPrincipal() principal: Principal) {
     return this.requests.receive(id, principal);
   }
 
   /** Hands the work on. `ASSIGNED` the first time, `HANDOVER` afterwards. */
   @Post('requests/:id/assign')
-  @Permissions('request.complete')
+  @Permissions('request.work')
   assign(
     @Param('id') id: string,
     @Body() dto: AssignRequestDto,
@@ -393,7 +393,7 @@ export class RequestsController {
    * approval chain resolves across a service boundary.
    */
   @Post('requests/:id/complete')
-  @Permissions('request.complete')
+  @Permissions('request.work')
   complete(
     @Param('id') id: string,
     @Body() dto: CompleteRequestDto,
@@ -405,7 +405,7 @@ export class RequestsController {
 
   /** Moves the work to another step of the type's flow (forward or back). */
   @Post('requests/:id/advance')
-  @Permissions('request.complete')
+  @Permissions('request.work')
   advance(
     @Param('id') id: string,
     @Body() dto: AdvanceRequestDto,
@@ -417,7 +417,7 @@ export class RequestsController {
 
   /** Saves draft answers to the current step's form. */
   @Patch('requests/:id/step-form')
-  @Permissions('request.complete')
+  @Permissions('request.work')
   saveStepForm(
     @Param('id') id: string,
     @Body() dto: StepFormDto,

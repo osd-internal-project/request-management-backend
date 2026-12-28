@@ -190,7 +190,7 @@ on them.
 | `request.cancel.own` | ✓ | ✓ | ✓ | ✓ | ✓ | — | — |
 | `request.cancel.any` | — | — | — | ✓ | ✓ | — | — |
 | `request.return` | — | ✓* | ✓* | ✓* | ✓* | — | — |
-| `request.complete` | — | — | ✓* | — | — | — | — |
+| `request.work` | — | — | ✓* | — | — | — | — |
 | `request.sensitive.read` | — (own entries only) | ✓* | ✓ types their team receives | ✓* | ✓ | — | ✓ |
 | `approval.decide` | — | ✓* | — | ✓* | ✓* | — | — |
 | `approval.history.read` | — | — | — | — | ✓ | — | ✓ |
@@ -940,7 +940,7 @@ LDAP ใช้ล็อกอินเท่านั้น — **ผังท�
     กำหนดเฉพาะว่า role ทำอะไรได้ · แก้แล้วมีผลทันทีกับ API call ถัดไป"*
   - `REQUEST` — `request.create ยื่นคำขอ` · `request.return ตีกลับ` ·
     `request.cancel.own ยกเลิกของตน` · `request.cancel.any ยกเลิกแทน` ·
-    `request.complete ปิดงาน` · `request.sensitive.read เห็น margin`
+    `request.work ดำเนินการคำขอ` (เดิม `request.complete ปิดงาน` จนถึง 28 ธ.ค. 2569) · `request.sensitive.read เห็น margin`
   - `APPROVAL · REPORT` — `approval.decide อนุมัติ` ·
     `approval.history.read ประวัติอำนาจ` · `report.request.read รายงานทีม` ·
     `user.read ค้นผู้ใช้`

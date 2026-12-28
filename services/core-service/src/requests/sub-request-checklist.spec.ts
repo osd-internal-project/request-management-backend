@@ -15,7 +15,7 @@ function principal(overrides: Partial<Principal> = {}): Principal {
     activeCompanyId: OSD,
     username: 'worker',
     orgUnitId: null,
-    permissions: ['request.complete', 'request.create'],
+    permissions: ['request.work', 'request.create'],
     ...overrides,
     // Only the fields these paths read.
   } as unknown as Principal;
