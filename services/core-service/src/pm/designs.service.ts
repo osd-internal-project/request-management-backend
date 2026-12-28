@@ -37,6 +37,7 @@ import {
   ProjectRepository,
 } from './project.repositories';
 import { ProjectsService } from './projects.service';
+import { FileRegistry } from '../files/file-registry.service';
 
 interface DesignRow {
   id: string;
@@ -110,6 +111,7 @@ export class DesignsService implements OnModuleInit {
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
+    private readonly registry: FileRegistry,
   ) {}
 
   onModuleInit(): void {
@@ -143,6 +145,10 @@ export class DesignsService implements OnModuleInit {
       ...rows.map((row) => row.submittedBy),
       ...rows.flatMap((row) => row.files.map((file) => file.uploadedBy)),
     ]);
+    const numbers = await this.registry.numbersOf(
+      access.project.companyId,
+      rows.flatMap((row) => row.files.map((file) => file.storageKey)),
+    );
     const inForce = designInForce(rows);
     const open = openVersion(rows);
     return {
@@ -179,6 +185,7 @@ export class DesignsService implements OnModuleInit {
         files: row.files.map((file) => ({
           id: file.id,
           fileName: file.fileName,
+          fileNo: numbers.get(file.storageKey) ?? null,
           sizeBytes: file.sizeBytes,
           uploadedAt: file.uploadedAt,
           uploadedByName: names.get(file.uploadedBy) ?? null,
@@ -349,12 +356,19 @@ export class DesignsService implements OnModuleInit {
     }
     const name = safeFileName(file.originalname);
     const key = `projects/${projectId}/designs/${designId}/${randomUUID()}/${name}`;
-    await this.storage.put(key, file.buffer, {
-      contentType: file.mimetype,
-      size: file.size,
+    const stored = await this.registry.store(this.storage, {
+      companyId: access.project.companyId,
+      group: 'PROJECT',
+      sourceId: projectId,
+      storageKey: key,
+      fileName: name,
+      mimeType: file.mimetype,
+      content: file.buffer,
+      uploadedBy: actor.userId,
     });
     try {
       await this.transactions.execute(async (prisma) => {
+        await this.registry.register(stored, { prisma });
         await this.files.create(
           {
             data: {
@@ -377,7 +391,7 @@ export class DesignsService implements OnModuleInit {
             ...auditActor(actor),
             resourceType: 'project',
             resourceId: projectId,
-            after: { designId, fileName: name },
+            after: { designId, fileName: name, fileNo: stored.fileNo },
           },
           { prisma },
         );
@@ -398,13 +412,17 @@ export class DesignsService implements OnModuleInit {
   ) {
     const access = await this.writer(projectId, actor);
     const current = await this.requireDraft(projectId, designId);
-    if (!current.files.some((file) => file.id === fileId)) {
-      throw new AppError('NOT_FOUND', 'ไม่พบไฟล์');
-    }
+    const removed = current.files.find((file) => file.id === fileId);
+    if (!removed) throw new AppError('NOT_FOUND', 'ไม่พบไฟล์');
     await this.transactions.execute(async (prisma) => {
       await this.files.update(
         { where: { id: fileId }, data: { deletedAt: new Date() } },
         { prisma },
+      );
+      const fileNo = await this.registry.markDeleted(
+        access.project.companyId,
+        removed.storageKey,
+        { prisma, sharedIn: 'projectDesignFile' },
       );
       await this.audit.record(
         {
@@ -413,7 +431,7 @@ export class DesignsService implements OnModuleInit {
           ...auditActor(actor),
           resourceType: 'project',
           resourceId: projectId,
-          before: { designId, fileId },
+          before: { designId, fileId, fileNo },
         },
         { prisma },
       );

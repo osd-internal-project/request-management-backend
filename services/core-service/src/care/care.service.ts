@@ -85,6 +85,9 @@ import {
   type ContactMatch,
 } from './care.repositories';
 import { DocumentNumbersService } from '../run-number/document-numbers.service';
+import { FileRegistry } from '../files/file-registry.service';
+
+type FileNumbers = Awaited<ReturnType<FileRegistry['numbersOf']>>;
 
 const MANAGE = 'service.care.manage';
 const READ_ALL = 'service.care.read.all';
@@ -197,6 +200,7 @@ export class CareService implements OnModuleInit, OnModuleDestroy {
     private readonly channels: RequestIntakeChannelRepository,
     private readonly timeline: CustomerTimelineService,
     private readonly numbers: DocumentNumbersService,
+    private readonly registry: FileRegistry,
   ) {}
 
   onModuleInit(): void {
@@ -603,6 +607,10 @@ export class CareService implements OnModuleInit, OnModuleDestroy {
       conversation.agentUserId,
       ...messages.map((m) => m.authorUserId),
     ]);
+    const numbers = await this.registry.numbersOf(
+      conversation.companyId,
+      messages.flatMap((m) => this.filesOf(m).map((a) => a.key)),
+    );
     return {
       ...context,
       agent: conversation.agentUserId
@@ -613,7 +621,7 @@ export class CareService implements OnModuleInit, OnModuleDestroy {
           }
         : null,
       messages: messages.map((m) => ({
-        ...this.message(m),
+        ...this.message(m, numbers),
         authorName: m.authorUserId ? (names.get(m.authorUserId) ?? null) : null,
         delivery: m.delivery,
         deliveryError: m.deliveryError,
@@ -1282,18 +1290,20 @@ export class CareService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  private message(m: MessageRow) {
+  private filesOf(m: MessageRow): Attachment[] {
+    return Array.isArray(m.attachments) ? (m.attachments as Attachment[]) : [];
+  }
+
+  private message(m: MessageRow, numbers?: FileNumbers) {
     return {
       id: m.id,
       direction: m.direction,
       author: m.author,
       text: m.text,
       // CD-285 — whether each file is here, coming, or lost; never the storage key
-      attachments: (Array.isArray(m.attachments)
-        ? (m.attachments as Attachment[])
-        : []
-      ).map((a) => ({
+      attachments: this.filesOf(m).map((a) => ({
         name: a.name,
+        fileNo: numbers?.get(a.key) ?? null,
         type: a.type ?? null,
         url: a.url ?? null,
         size: a.size ?? null,

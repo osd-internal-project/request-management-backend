@@ -1,3 +1,4 @@
+import { DEFAULT_OPPORTUNITY_STAGES } from '../crm/opportunity-stages';
 import type { Principal } from '@request-management/share';
 import { MockMailClient } from './mock-mail.client';
 import { SalesMailService } from './sales-mail.service';
@@ -147,6 +148,9 @@ function harness(
     notifications as never,
     { emit: jest.fn() } as never,
     audit as never,
+    {
+      list: jest.fn(() => Promise.resolve(DEFAULT_OPPORTUNITY_STAGES)),
+    } as never,
   );
   return { service, lead, leads, emails, sent, notifications, audit, llm };
 }

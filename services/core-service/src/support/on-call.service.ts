@@ -315,7 +315,8 @@ export class OnCallService implements OnModuleInit, OnModuleDestroy {
     const sent = await this.transactions.execute(async (prisma) => {
       const moved = await prisma.request.updateMany({
         where: { id: requestId, status: 'submitted' },
-        data: { receiverUserId: target.userId },
+        // The rota's person is responsible, and still accepts it themselves.
+        data: { receiverUserId: target.userId, assigneeUserId: target.userId },
       });
       if (!moved.count) return null;
       const row = await prisma.serviceOnCallDispatch.create({
@@ -445,7 +446,7 @@ export class OnCallService implements OnModuleInit, OnModuleDestroy {
           status: 'submitted',
           receiverUserId: row.userId,
         },
-        data: { receiverUserId: backup.userId },
+        data: { receiverUserId: backup.userId, assigneeUserId: backup.userId },
       });
       await prisma.serviceOnCallDispatch.update({
         where: { id: row.id },

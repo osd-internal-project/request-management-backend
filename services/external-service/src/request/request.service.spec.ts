@@ -210,14 +210,16 @@ describe('G-09 — create_child is a fact, not an action', () => {
     );
   });
 
-  it('says no once the request is finished', async () => {
+  it('says yes under a closed request, no under a cancelled one', async () => {
     const { requests, service } = build();
+    const allowed = async (status: string) => {
+      requests.findOne.mockResolvedValue(requestAt(status));
+      return (await service.actionsFor(REF, principal())).can_create_child;
+    };
 
-    requests.findOne.mockResolvedValue(requestAt('closed'));
-
-    expect((await service.actionsFor(REF, principal())).can_create_child).toBe(
-      false,
-    );
+    expect(await allowed('closed')).toBe(true);
+    expect(await allowed('cancelled')).toBe(false);
+    expect(await allowed('rejected')).toBe(false);
   });
 
   it('strips it from every row of a list too', async () => {
@@ -422,7 +424,7 @@ describe('step flow — advance through the external API', () => {
       REF,
       'advance',
       { to_step: 'INSTALL' },
-      principal({ permissions: ['request.complete'] }),
+      principal({ permissions: ['request.work'] }),
       'Bearer token',
       undefined,
     );
@@ -443,14 +445,14 @@ describe('step flow — advance through the external API', () => {
         REF,
         'advance',
         {},
-        principal({ permissions: ['request.complete'] }),
+        principal({ permissions: ['request.work'] }),
         'Bearer token',
         undefined,
       ),
     ).rejects.toEqual(expect.objectContaining({ code: 'VALIDATION_FAILED' }));
   });
 
-  it('refuses a person without request.complete', async () => {
+  it('refuses a person without request.work', async () => {
     const { service } = build();
 
     await expect(
@@ -553,24 +555,80 @@ describe('submit with form_data', () => {
     ['returned', 1],
     ['draft', 1],
     ['in_progress', 0],
-  ])('on a %s request applies the form %i time(s) before submitting', async (status, times) => {
+  ])(
+    'on a %s request applies the form %i time(s) before submitting',
+    async (status, times) => {
+      const { service, requests } = build();
+      const update = jest.fn().mockResolvedValue({});
+      const submit = jest.fn().mockResolvedValue({});
+      Object.assign(requests, { update, submit });
+      requests.findOne.mockResolvedValue({ id: ID, status });
+
+      await service.perform(
+        ID,
+        'resubmit',
+        { form_data: { note: 'แก้แล้ว' } },
+        principal(),
+        'Bearer token',
+        undefined,
+      );
+
+      expect(update).toHaveBeenCalledTimes(times);
+      expect(submit).toHaveBeenCalledTimes(1);
+    },
+  );
+});
+
+describe('change_receiver', () => {
+  it('sends the person, the team and the note (23 ธ.ค. 2569)', async () => {
     const { service, requests } = build();
-    const update = jest.fn().mockResolvedValue({});
-    const submit = jest.fn().mockResolvedValue({});
-    Object.assign(requests, { update, submit });
-    requests.findOne.mockResolvedValue({ id: ID, status });
+    const changeReceiver = jest.fn<Promise<{ id: string }>, unknown[]>();
+    changeReceiver.mockResolvedValue({ id: 'req-1' });
+    Object.assign(requests, { changeReceiver });
+    const requester = principal({ permissions: ['request.create'] });
+    const ref = '11111111-2222-3333-4444-555555555555';
+    const body = {
+      receiver_user_id: 'u-new',
+      receiver_org_unit_id: 'ou-new',
+      note: 'ส่งผิดคน',
+    };
 
     await service.perform(
-      ID,
-      'resubmit',
-      { form_data: { note: 'แก้แล้ว' } },
-      principal(),
+      ref,
+      'change_receiver',
+      body,
+      requester,
+      'Bearer token',
+      ['integration.request.create'],
+    );
+
+    expect(changeReceiver).toHaveBeenCalledWith(ref, body, requester);
+  });
+});
+
+describe('assign', () => {
+  it('keeps the note, so the log says why the work moved (23 ธ.ค. 2569)', async () => {
+    const { service, requests } = build();
+    const assign = jest.fn<Promise<{ id: string }>, unknown[]>();
+    assign.mockResolvedValue({ id: 'req-1' });
+    (requests as unknown as { assign: typeof assign }).assign = assign;
+    const holder = principal({ permissions: ['request.work'] });
+    const ref = '11111111-2222-3333-4444-555555555555';
+
+    await service.perform(
+      ref,
+      'assign',
+      { assignee_user_id: 'u-member', note: 'ช่วยดูต่อ' },
+      holder,
       'Bearer token',
       undefined,
     );
 
-    expect(update).toHaveBeenCalledTimes(times);
-    expect(submit).toHaveBeenCalledTimes(1);
+    expect(assign).toHaveBeenCalledWith(
+      ref,
+      { assignee_user_id: 'u-member', note: 'ช่วยดูต่อ' },
+      holder,
+    );
   });
 });
 
@@ -600,7 +658,7 @@ describe('transfer — a head hands a team request to a member (17 ธ.ค. 2569
     );
   });
 
-  it('needs request.transfer — request.complete is not enough', async () => {
+  it('needs request.transfer — request.work is not enough', async () => {
     const { service } = build();
 
     await expect(
@@ -608,7 +666,7 @@ describe('transfer — a head hands a team request to a member (17 ธ.ค. 2569
         REF,
         'transfer',
         { assignee_user_id: 'u-member' },
-        principal({ permissions: ['request.complete'] }),
+        principal({ permissions: ['request.work'] }),
         'Bearer token',
         undefined,
       ),
@@ -629,5 +687,40 @@ describe('transfer — a head hands a team request to a member (17 ธ.ค. 2569
         undefined,
       ),
     ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  });
+});
+
+describe('reopen', () => {
+  const requester = principal({ permissions: ['request.create'] });
+  const ref = '11111111-2222-3333-4444-555555555555';
+
+  function withReopen() {
+    const { service, requests } = build();
+    const reopen = jest.fn<Promise<{ id: string }>, unknown[]>();
+    reopen.mockResolvedValue({ id: 'req-1' });
+    Object.assign(requests, { reopen });
+    return { service, reopen };
+  }
+
+  it('sends the reason (23 ธ.ค. 2569)', async () => {
+    const { service, reopen } = withReopen();
+    const body = { reason: 'ยังไม่ได้ส่งไฟล์' };
+
+    await service.perform(ref, 'reopen', body, requester, 'Bearer token', [
+      'integration.request.create',
+    ]);
+
+    expect(reopen).toHaveBeenCalledWith(ref, body, requester);
+  });
+
+  it('refuses without one', async () => {
+    const { service, reopen } = withReopen();
+
+    await expect(
+      service.perform(ref, 'reopen', {}, requester, 'Bearer token', [
+        'integration.request.create',
+      ]),
+    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    expect(reopen).not.toHaveBeenCalled();
   });
 });

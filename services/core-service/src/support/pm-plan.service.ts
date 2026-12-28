@@ -89,7 +89,7 @@ interface RoundRow {
 const day = (value: Date) => value.toISOString().slice(0, 10);
 const asDate = (value: string) => new Date(`${value}T00:00:00Z`);
 const RENEWAL_RULE = 'contract.renewal';
-const OPEN_STAGES = ['qualifying', 'proposing', 'negotiating'];
+const OPEN_STAGES = { notIn: ['won', 'lost'] };
 /** Every permission the plan's owner acts with when the system opens a round. */
 const OWNER_PERMISSIONS = [
   'request.create',
@@ -763,7 +763,7 @@ export class PmPlanService implements OnModuleInit, OnModuleDestroy {
       });
       if (claimed.count !== 1) continue;
       const deal = (await this.opportunities.findFirst({
-        where: { id: offer.opportunityId, stage: { in: OPEN_STAGES as never } },
+        where: { id: offer.opportunityId, stage: OPEN_STAGES },
         select: { id: true, opportunityCode: true, ownerUserId: true },
       })) as {
         id: string;

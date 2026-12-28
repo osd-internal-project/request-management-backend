@@ -9,6 +9,7 @@ import {
   CareConversationRepository,
   CareMessageRepository,
 } from './care.repositories';
+import { FilesModule } from '../files/files.module';
 
 /**
  * The screen-facing routes of {@link CareModule}, and (CD-285) the copying
@@ -17,6 +18,7 @@ import {
  */
 @Module({
   imports: [
+    FilesModule,
     CareModule,
     StorageModule.forRootAsync({
       inject: [ConfigService],

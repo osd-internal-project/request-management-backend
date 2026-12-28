@@ -35,11 +35,13 @@ type CaseWithSteps = ApprovalCase & { steps: ApprovalStep[] };
 const HAND_OVER_ACTION_LABELS: Record<HandOverAction, string> = {
   submit: 'ส่งคำขอ',
   receive: 'รับเรื่อง',
-  assign: 'มอบหมายงาน',
-  transfer: 'โอนงาน',
+  assign: 'โอนงาน',
+  transfer: 'มอบหมายงาน',
+  change_receiver: 'เปลี่ยนผู้รับ',
   advance: 'เลื่อนขั้นงาน',
   complete: 'ดำเนินการเสร็จ',
   return: 'ส่งกลับให้แก้ไข',
+  reopen: 'ส่งกลับให้แก้งาน',
   approval: 'อนุมัติ',
 };
 
@@ -296,7 +298,11 @@ export class NotificationsService {
       request.status === 'submitted' &&
       !request.receiverUserId &&
       request.receiverOrgUnitId !== null;
-    const wasQueued = before?.status === 'submitted' && !before.receiverUserId;
+    // The same team's queue — moved to another team, that team has not heard yet.
+    const wasQueued =
+      before?.status === 'submitted' &&
+      !before.receiverUserId &&
+      before.receiverOrgUnitId === request.receiverOrgUnitId;
     if (queued && !wasQueued) {
       await this.requestQueuedToTeam(
         requestId,
@@ -466,6 +472,66 @@ export class NotificationsService {
         resourceId: request.id,
       },
     );
+  }
+
+  /** The requester sent it to somebody else: whoever had it stops working on it (25 ธ.ค. 2569). */
+  async requestSentAway(
+    request: {
+      id: string;
+      companyId: string;
+      requestNo: string | null;
+      typeName: string;
+    },
+    fromUserId: string,
+    actor: { userId: string; displayName: string },
+    reason: string | null,
+  ): Promise<void> {
+    if (fromUserId === actor.userId) return;
+    await this.emit({
+      userId: fromUserId,
+      companyId: request.companyId,
+      eventType: 'request.receiver_changed_notice',
+      values: {
+        subject: [request.requestNo, request.typeName]
+          .filter(Boolean)
+          .join(' · '),
+        actor_name: actor.displayName,
+        reason: reason ? ` (เหตุผล: ${reason})` : '',
+      },
+      resourceType: 'request',
+      resourceId: request.id,
+    });
+  }
+
+  /** A sub-request's new requester, when its main request was handed to them (24 ธ.ค. 2569). */
+  async subRequestMoved(
+    request: {
+      id: string;
+      companyId: string;
+      requestNo: string | null;
+      typeName: string;
+      status: string;
+    },
+    toUserId: string,
+    actor: { userId: string; displayName: string },
+  ): Promise<void> {
+    if (toUserId === actor.userId) return;
+    await this.emit({
+      userId: toUserId,
+      companyId: request.companyId,
+      eventType: 'request.handed_over',
+      values: {
+        subject: [request.requestNo, request.typeName]
+          .filter(Boolean)
+          .join(' · '),
+        actor_name: actor.displayName,
+        action: 'โอนคำขอย่อยให้คุณเป็นผู้ขอ',
+        status: REQUEST_STATUS_LABELS[request.status] ?? request.status,
+        reason: '',
+      },
+      resourceType: 'request',
+      resourceId: request.id,
+    });
   }
 
   /** What a notification names and links to: the request when there is one. */

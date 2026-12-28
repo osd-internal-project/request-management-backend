@@ -109,7 +109,9 @@ export const REQUEST_TRANSITIONS: Readonly<
   // The branch: a type with an approval matrix is checked; one without stays
   // `completed` (nobody approved it) until the requester closes. `approved`
   // remains for a ladder whose every level was skipped.
-  completed: ['pending_approval', 'approved', 'closed'],
+  // `in_progress`: the requester found the work unfinished and sent it back to
+  // whoever did it (`reopen`, 23 ธ.ค. 2569).
+  completed: ['pending_approval', 'approved', 'closed', 'in_progress'],
   // Sending back goes to `in_progress` — the work returns to the team that did
   // it. `returned` means "back with the requester", which is a different place.
   /*
@@ -146,9 +148,8 @@ export const TERMINAL_STATUSES: readonly RequestStatus[] = [
 /**
  * The statuses at which a request is still somebody's to finish.
  *
- * A parent may not be completed while any child is in one of these — closing a
- * chain from the top while work continues underneath it is how a request looks
- * finished and is not.
+ * A child in one of these never holds its parent back: finishing or closing the
+ * parent names it on screen, and cancelling the parent asks what becomes of it.
  */
 export const OPEN_STATUSES: readonly RequestStatus[] = [
   'draft',

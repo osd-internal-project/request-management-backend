@@ -198,7 +198,7 @@ stateDiagram-v2
 | ค่าคงที่ | สมาชิก | ใช้ทำอะไร |
 |---|---|---|
 | `TERMINAL_STATUSES` | `rejected` `closed` `cancelled` | จบแล้ว ทำอะไรต่อไม่ได้ |
-| `OPEN_STATUSES` | ทุกสถานะยกเว้น 3 ตัวข้างบน (8 ตัว) | ใบแม่ complete ไม่ได้ถ้าใบลูกยังอยู่ในเซตนี้ |
+| `OPEN_STATUSES` | ทุกสถานะยกเว้น 3 ตัวข้างบน (8 ตัว) | ใบลูกในเซตนี้ถูกเตือนตอนใบแม่เสร็จหรือปิด (ไม่กัน) และต้องเลือกตอนยกเลิกใบแม่ |
 | `CARRIER_QUEUE_STATUSES` | `OPEN_STATUSES` ลบ `draft` (7 ตัว) | สถานะที่ยังมีคน "ถืองาน" อยู่ |
 | `EDITABLE_STATUSES` | `draft` `returned` | แก้ `formData` ได้เฉพาะสองสถานะนี้ |
 | `CLOCK_PAUSED_IN` | `returned` `draft` `on_hold` `submitted` | SLA หยุดเดิน |

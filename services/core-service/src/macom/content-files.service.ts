@@ -6,12 +6,14 @@ import {
   AuditWriter,
   auditActor,
   OBJECT_STORAGE,
+  PrismaTransactionService,
 } from '@request-management/share';
 import type { ObjectStorage, Principal } from '@request-management/share';
 import { safeFileName } from '../requests/attachments.service';
 import { editable } from './content-rules';
 import { ContentService } from './content.service';
 import { ContentFileRepository } from './macom.repositories';
+import { FileRegistry } from '../files/file-registry.service';
 
 /** What a post may carry: pictures, short video, PDF. */
 export const CONTENT_MEDIA_TYPES = [
@@ -37,6 +39,8 @@ export class ContentFilesService {
     private readonly files: ContentFileRepository,
     private readonly audit: AuditWriter,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
+    private readonly registry: FileRegistry,
+    private readonly transactions: PrismaTransactionService,
   ) {}
 
   async attach(
@@ -81,21 +85,33 @@ export class ContentFilesService {
     }
     const name = safeFileName(file.originalname);
     const key = `content/${contentId}/${randomUUID()}/${name}`;
-    await this.storage.put(key, file.buffer, {
-      contentType: file.mimetype,
-      size: file.size,
+    const stored = await this.registry.store(this.storage, {
+      companyId: item.companyId,
+      group: 'CONTENT',
+      sourceId: contentId,
+      storageKey: key,
+      fileName: name,
+      mimeType: file.mimetype,
+      content: file.buffer,
+      uploadedBy: actor.userId,
     });
     try {
-      await this.files.create({
-        data: {
-          companyId: item.companyId,
-          contentId,
-          fileName: name,
-          mimeType: file.mimetype,
-          sizeBytes: file.size,
-          storageKey: key,
-          uploadedBy: actor.userId,
-        },
+      await this.transactions.execute(async (prisma) => {
+        await this.registry.register(stored, { prisma });
+        await this.files.create(
+          {
+            data: {
+              companyId: item.companyId,
+              contentId,
+              fileName: name,
+              mimeType: file.mimetype,
+              sizeBytes: file.size,
+              storageKey: key,
+              uploadedBy: actor.userId,
+            },
+          },
+          { prisma },
+        );
       });
     } catch (error) {
       await this.storage.remove(key).catch(() => undefined);
@@ -107,7 +123,7 @@ export class ContentFilesService {
       ...auditActor(actor),
       resourceType: 'content_item',
       resourceId: contentId,
-      after: { fileName: name },
+      after: { fileName: name, fileNo: stored.fileNo },
     });
     return this.content.one(actor, contentId);
   }
@@ -120,22 +136,27 @@ export class ContentFilesService {
         'คอนเทนต์ที่เผยแพร่หรือยกเลิกแล้วแก้ไม่ได้',
       );
     }
-    const found = await this.files.findFirst({
+    const found = (await this.files.findFirst({
       where: { id: fileId, contentId, removedAt: null },
-      select: { id: true, fileName: true },
-    });
+      select: { id: true, fileName: true, storageKey: true },
+    })) as { id: string; fileName: string; storageKey: string } | null;
     if (!found) throw new AppError('NOT_FOUND', 'ไม่พบไฟล์นี้');
     await this.files.update({
       where: { id: fileId },
       data: { removedAt: new Date() },
     });
+    const fileNo = await this.registry.markDeleted(
+      item.companyId,
+      found.storageKey,
+      { sharedIn: 'contentFile' },
+    );
     await this.audit.record({
       eventType: 'macom.content.file_removed',
       companyId: item.companyId,
       ...auditActor(actor),
       resourceType: 'content_item',
       resourceId: contentId,
-      before: { fileId },
+      before: { fileId, fileName: found.fileName, fileNo },
     });
     return this.content.one(actor, contentId);
   }

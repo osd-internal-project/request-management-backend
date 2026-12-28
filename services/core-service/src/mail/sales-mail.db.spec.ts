@@ -84,6 +84,7 @@ const DB_URL = process.env.CORE_DB_TEST_URL;
       { salesEmailReceived: jest.fn() } as never,
       events as never,
       { record: jest.fn() } as never,
+      { list: jest.fn(() => Promise.resolve([])) } as never,
     );
   });
 

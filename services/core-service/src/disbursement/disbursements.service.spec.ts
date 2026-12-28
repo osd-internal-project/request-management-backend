@@ -199,6 +199,16 @@ describe('disbursement — verify moves the ticket to the executive', () => {
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
+  it('not the receiver who handed it on (23 ธ.ค. 2569)', async () => {
+    const { service } = harness(row(), {
+      receiverUserId: 'acc-1',
+      assigneeUserId: 'someone-else',
+    });
+    await expect(
+      service.verify(accountant, 'ADV-OSD-2026-00007', CHECKS, 't'),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
   it('a ticket that will not move is reported, the checks stay recorded', async () => {
     const { service, requests } = harness(row());
     requests.advance.mockRejectedValueOnce(new Error('ขั้นนี้ไปต่อไม่ได้'));

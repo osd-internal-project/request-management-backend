@@ -1,6 +1,7 @@
 import type { Principal } from '@request-management/share';
 import { AcceptanceCertificatesService } from './acceptance-certificates.service';
 import { documentNumbersStub } from '../run-number/document-numbers.stub';
+import { fileRegistryStub } from '../files/file-registry.stub';
 
 const actor = {
   userId: 'u',
@@ -34,6 +35,7 @@ function harness(canEdit: boolean, cert: Record<string, unknown> | null) {
     {} as never,
     { record: () => Promise.resolve() } as never,
     documentNumbersStub(),
+    fileRegistryStub(),
   );
 }
 

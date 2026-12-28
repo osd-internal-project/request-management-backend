@@ -6,6 +6,7 @@ import {
 import { AuthModule } from '../auth/auth.module';
 import { NoFileStorage } from '../common/no-file-storage';
 import { ExternalProjectsController } from './projects.controller';
+import { FilesModule } from '@request-management/core-service';
 
 /**
  * `api/v1/pm/*` — projects from outside.
@@ -15,7 +16,7 @@ import { ExternalProjectsController } from './projects.controller';
  * declared here; listing milestones never touches a file.
  */
 @Module({
-  imports: [CorePmModule, AuthModule],
+  imports: [FilesModule, CorePmModule, AuthModule],
   controllers: [ExternalProjectsController],
   providers: [MilestonesService, NoFileStorage],
   exports: [CorePmModule],

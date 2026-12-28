@@ -64,7 +64,7 @@ export function ApiExternalWriteErrors(): MethodDecorator & ClassDecorator {
       status: 409,
       description:
         '`REQ_STATE_INVALID` — ทำ action นี้ไม่ได้ในสถานะปัจจุบัน ' +
-        '(เช่นสั่ง `receive` ซ้ำ); `REQ_CHILDREN_OPEN` — ปิดใบพ่อทั้งที่ใบลูกยังเปิดอยู่; ' +
+        '(เช่นสั่ง `receive` ซ้ำ); `REQ_SUB_CHOICE_REQUIRED` — ยกเลิกคำขอที่มีคำขอย่อยค้างโดยไม่ส่ง `sub_requests`; ' +
         '`IDEMPOTENCY_KEY_REUSED` — ใช้ `Idempotency-Key` เดิมกับ body ที่ต่างออกไป',
       type: ExternalErrorDto,
     }),

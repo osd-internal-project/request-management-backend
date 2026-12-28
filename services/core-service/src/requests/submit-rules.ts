@@ -633,7 +633,10 @@ export function assertUsableSubRequestTypes(
   throw new AppError('VALIDATION_FAILED', 'รายการคำขอย่อยไม่ถูกต้อง', details);
 }
 
-/** Required checklist codes with no child of that type other than a cancelled one. */
+/**
+ * Checklist codes to warn about (`required`) with no child of that type — one
+ * that was cancelled or not approved does not count (24 ธ.ค. 2569).
+ */
 export function missingRequiredSubRequests(
   items: readonly SubRequestTypeRule[],
   children: readonly { typeCode: string; status: string }[],
@@ -644,7 +647,9 @@ export function missingRequiredSubRequests(
       (item) =>
         !children.some(
           (child) =>
-            child.typeCode === item.code && child.status !== 'cancelled',
+            child.typeCode === item.code &&
+            child.status !== 'cancelled' &&
+            child.status !== 'rejected',
         ),
     )
     .map((item) => item.code);

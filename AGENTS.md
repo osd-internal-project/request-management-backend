@@ -69,6 +69,7 @@ afterwards.
 **Code finished in a session where the user has said to deploy is committed and pushed through all three branches in that same session — never left in the working tree with "ask about commit" under next steps.** On 14 Dec 2026 the employee-id and SLA work sat uncommitted while another session deployed "everything", and the user found it missing on screen.
 
 **"Push" is done when the user's own folders show nothing left: every finished change in them, from any session, is on all three branches, and the folders are synced to `origin/main` (back up with `git stash -u` first).** On 15 Dec 2026 a push covered only this session's work and the user still saw 45 changed files.
+Exception: a stray file that belongs to work kept on its own branch (IAM lives on `feat/iam-login` / `uat/iam-login`, UAT only) is moved there, not pushed with main — check `git branch -a` for a matching branch first. On 25 Dec 2026 `iam-provision.ts` went to main, prod and labs this way.
 
 **Prod's env values come from the user, never from the chart files in this repo.** On 15 Dec 2026 `values-prd.yaml` still said `MINIO_*` while prod already ran on `S3_*`; reading the chart as prod, the storage work was reverted to `MINIO_*` and the user had to correct it.
 
@@ -231,15 +232,13 @@ See "Build traps" below for the four config pieces that make that work.
 
 เขียนโค้ดที่แตะกลุ่มเหล่านี้ ต้องทำครบ:
 1. **สร้างเอกสารใหม่ ทุกจุด** → ขอเลขผ่าน `DocumentNumbersService.next` หรือ `RunNumberClient.issueUnused` ห้ามนับแถว + 1 หรือต่อ string เอง เลขที่คนพิมพ์หรือรหัสจาก SAP ไม่ใช่เหตุผลให้ข้าม
-2. **เก็บไฟล์** → ผ่าน `FileRegistry` ใน `core-service/src/files/` (`issue` → `storage.put` → `register` ใน transaction เดียวกับแถวไฟล์) ห้ามเรียก `storage.put` เปล่า ๆ
-3. **ลบหรือแทนไฟล์** → เรียก `markFileDeleted` (`files/stored-files.ts`) เมื่อไม่มีแถวอื่นใช้ `storageKey` นี้แล้ว
+2. **เก็บไฟล์** → ผ่าน `FileRegistry` ใน `core-service/src/files/` (`store` แล้ว `register` ใน transaction เดียวกับแถวไฟล์) ห้ามเรียก `storage.put` เอง
+3. **ลบหรือแทนไฟล์** → เรียก `FileRegistry.markDeleted` ถ้าตารางนั้นมีหลายแถวใช้ไฟล์เดียวกันได้ ต้องใส่ `sharedIn`
 4. **คัดลอกแถวที่ใช้ไฟล์เดิม** → ใช้ `storageKey` เดิม ไม่ขอเลขใหม่
 5. **ส่งข้อมูลไฟล์ออก API** → ส่งเลขไฟล์ไปด้วย
 6. **เพิ่มกลุ่มหรือที่แนบไฟล์ใหม่** → เพิ่มใน `RUN_NUMBER_GROUPS` ในงานเดียวกัน หน้า setting จะแสดงเอง
 
 ไฟล์ที่ตั้งใจไม่ให้เลขต้องอยู่ในรายการยกเว้นของ `run-number-coverage.spec.ts` พร้อมเหตุผล
-
-ไฟล์ของคำขอและการเบิกออกเลขแล้ว จุดแนบอื่นและ `run-number-coverage.spec.ts` มาในเฟส 4 ของ `docs/plans/file-run-number/plan.md` (โฟลเดอร์แม่ของ repo)
 
 ## Identity and Keycloak
 

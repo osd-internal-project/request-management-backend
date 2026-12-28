@@ -42,6 +42,7 @@ export type RequestAction =
   | 'receive'
   | 'assign'
   | 'transfer'
+  | 'change_receiver'
   | 'comment'
   | 'hold'
   | 'resume'
@@ -54,6 +55,7 @@ export type RequestAction =
   | 'send_back'
   | 'cancel'
   | 'close'
+  | 'reopen'
   | 'create_child';
 
 /**
@@ -77,7 +79,10 @@ export type Authority =
   | 'receiver_or_team'
   /** A head over the receiving team — `ledUnitIds` covers the team (17 ธ.ค. 2569). */
   | 'team_lead'
-  /** Whoever is carrying the work: the receiver, or the assignee. */
+  /**
+   * Whoever is responsible for the work now — one person ({@link holderUserIdOf}).
+   * Handing it on ends the previous holder's say over it (23 ธ.ค. 2569).
+   */
   | 'carrier'
   | 'carrier_or_lead'
   | 'requester_or_lead'
@@ -85,6 +90,12 @@ export type Authority =
   | 'decider'
   /** Whoever holds the current flow step: the requester (or their stand-in) under a requester scope, else the carrier. */
   | 'step_holder'
+  /**
+   * The people a sub-request may come from (24 ธ.ค. 2569): whoever asked,
+   * whoever is responsible now, or a head over the receiving team. Not somebody
+   * who handed the work on, nor an approver — and no scope grant reaches it.
+   */
+  | 'party'
   /** Anybody the visibility rules already let read it. */
   | 'viewer';
 
@@ -101,6 +112,19 @@ export interface ActionableRequest {
   readonly flowVersionId?: string | null;
   /** The pinned flow's schema: 1 moves only inside in_progress, 2 owns the whole path. */
   readonly flowVersion?: { readonly schemaVersion: number } | null;
+}
+
+/**
+ * The one person responsible for the work: the assignee, or the named receiver
+ * while nobody has been made responsible yet (user decision 23 ธ.ค. 2569).
+ *
+ * Until then the receiver kept every right of the holder after handing the work
+ * on, so one request had two people who could finish, park or return it.
+ */
+export function holderUserIdOf(
+  request: Pick<ActionableRequest, 'receiverUserId' | 'assigneeUserId'>,
+): string | null {
+  return request.assigneeUserId ?? request.receiverUserId;
 }
 
 /** One input an action needs, for a caller with no form to render. */
@@ -215,15 +239,19 @@ export const ACTIONS: readonly ActionSpec[] = [
     fields: [],
   },
   {
+    // On screen this is "โอนงาน"; `transfer` below is "มอบหมายงาน" (23 ธ.ค. 2569).
     action: 'assign',
     // Handing the work on does not move the request; it changes who carries
-    // it. Allowed wherever the request is still open.
+    // it. Narrowed per flow by `assignableFrom`.
     from: LIVE_STATUSES,
     to: [],
     // A v2 requester step is handed on by its holder; elsewhere this is `carrier`.
     authority: 'step_holder',
-    scopePermission: 'request.complete',
-    fields: [{ name: 'assignee_user_id', required: true }],
+    scopePermission: 'request.work',
+    fields: [
+      { name: 'assignee_user_id', required: true },
+      { name: 'sub_request_ids', required: false },
+    ],
   },
   {
     action: 'transfer',
@@ -240,6 +268,26 @@ export const ACTIONS: readonly ActionSpec[] = [
     scopePermission: null,
     fields: [
       { name: 'assignee_user_id', required: true },
+      { name: 'note', required: false },
+      { name: 'sub_request_ids', required: false },
+    ],
+  },
+  {
+    action: 'change_receiver',
+    /*
+      The requester sends it to somebody else (user decision 23 ธ.ค. 2569): while
+      nobody has accepted it, or once it is back with them. Decided by the
+      status alone — whatever the reason it came back, and whether or not the
+      type fixes a receiver. Once accepted, moving it is the holder's or head's.
+    */
+    from: ['submitted', 'returned'],
+    to: [],
+    authority: 'requester',
+    scopePermission: null,
+    // One of the two: a team alone waits in its queue, as at the first submit.
+    fields: [
+      { name: 'receiver_user_id', required: false },
+      { name: 'receiver_org_unit_id', required: false },
       { name: 'note', required: false },
     ],
   },
@@ -264,7 +312,7 @@ export const ACTIONS: readonly ActionSpec[] = [
     from: ['in_progress'],
     to: ['completed'],
     authority: 'carrier',
-    scopePermission: 'request.complete',
+    scopePermission: 'request.work',
     fields: [
       {
         name: 'receiver_form_data',
@@ -282,7 +330,7 @@ export const ACTIONS: readonly ActionSpec[] = [
     from: ['submitted', 'returned', 'in_progress', 'approved'],
     to: [],
     authority: 'step_holder',
-    scopePermission: 'request.complete',
+    scopePermission: 'request.work',
     fields: [{ name: 'to_step', required: true }],
   },
   {
@@ -336,7 +384,11 @@ export const ACTIONS: readonly ActionSpec[] = [
     to: ['cancelled'],
     authority: 'requester_or_lead',
     scopePermission: 'request.cancel.any',
-    fields: [{ name: 'reason', required: true }],
+    fields: [
+      { name: 'reason', required: true },
+      // `cancel` / `keep` — required once a sub-request is open under it.
+      { name: 'sub_requests', required: false },
+    ],
   },
   {
     action: 'close',
@@ -346,6 +398,17 @@ export const ACTIONS: readonly ActionSpec[] = [
     authority: 'requester',
     scopePermission: null,
     fields: [{ name: 'note', required: false }],
+  },
+  {
+    // The other answer to a completed result: it is not done, so it goes back
+    // to the person responsible (23 ธ.ค. 2569). `approved` is not offered —
+    // an approver already judged that one.
+    action: 'reopen',
+    from: ['completed'],
+    to: ['in_progress'],
+    authority: 'requester',
+    scopePermission: null,
+    fields: [{ name: 'reason', required: true }],
   },
   {
     action: 'comment',
@@ -358,10 +421,14 @@ export const ACTIONS: readonly ActionSpec[] = [
   {
     // A piece of work that breaks into another department's request, kept
     // linked to this one. Not a status change on this request at all.
+    // A closed request may still lead to more; one that was called off or not
+    // approved may not (user decision 24 ธ.ค. 2569, replacing 23 ธ.ค.).
     action: 'create_child',
-    from: LIVE_STATUSES,
+    from: Object.values(RequestStatus).filter(
+      (status) => status !== 'cancelled' && status !== 'rejected',
+    ),
     to: [],
-    authority: 'viewer',
+    authority: 'party',
     scopePermission: null,
     fields: [
       { name: 'type_code', required: true },
@@ -395,7 +462,7 @@ export function hasAuthority(
 ): boolean {
   const isRequester = request.requesterId === actor.userId;
   const isReceiver = request.receiverUserId === actor.userId;
-  const isCarrier = isReceiver || request.assigneeUserId === actor.userId;
+  const isCarrier = holderUserIdOf(request) === actor.userId;
   const granted = scopeGrants(request, actor, scopePermission);
 
   switch (authority) {
@@ -408,10 +475,9 @@ export function hasAuthority(
     case 'receiver_or_team':
       return isReceiver || waitsForTeamOf(request, actor);
     case 'team_lead':
-      return (
-        request.receiverOrgUnitId !== null &&
-        (actor.ledUnitIds ?? []).includes(request.receiverOrgUnitId)
-      );
+      return leadsReceivingTeam(request, actor);
+    case 'party':
+      return isRequester || isCarrier || leadsReceivingTeam(request, actor);
     /*
       A grant reaches `carrier` since 7 ก.ย. 2569 — "that team may work on our
       tickets". Deliberately **not** routed through `leads()`: heads of groups
@@ -433,6 +499,16 @@ export function hasAuthority(
         ? actor.userId === (request.stepHolderUserId ?? request.requesterId)
         : isCarrier || granted;
   }
+}
+
+function leadsReceivingTeam(
+  request: Pick<ActionableRequest, 'receiverOrgUnitId'>,
+  actor: Pick<ScopeActor, 'ledUnitIds'>,
+): boolean {
+  return (
+    request.receiverOrgUnitId !== null &&
+    (actor.ledUnitIds ?? []).includes(request.receiverOrgUnitId)
+  );
 }
 
 /** Statuses whose flow steps the requester holds. */
@@ -484,9 +560,9 @@ export function waitsForTeamOf(
  * own roles already hold *and* one the grant names — a grant that handed out a
  * permission on its own would be a second, unaudited way to give someone a right.
  *
- * The grant is matched against the same four columns the read rules use, so
- * "may act on RND's work" means the requests RND raised or receives, and a
- * grant written to one person follows that person's work wherever it sits.
+ * The grant is matched against the units the read rules use, so "may act on
+ * RND's work" means the requests RND raised or receives; a grant written to one
+ * person follows the requests they raised and the work they hold now.
  */
 function scopeGrants(
   request: ActionableRequest,
@@ -507,12 +583,12 @@ function scopeGrants(
 
   if (byUnit) return true;
 
+  // A grant over a person reaches the work they hold, not work they handed on.
+  const holder = holderUserIdOf(request);
+
   return (
     reach.userIds.includes(request.requesterId) ||
-    (request.receiverUserId !== null &&
-      reach.userIds.includes(request.receiverUserId)) ||
-    (request.assigneeUserId !== null &&
-      reach.userIds.includes(request.assigneeUserId))
+    (holder !== null && reach.userIds.includes(holder))
   );
 }
 
@@ -602,9 +678,27 @@ export function availableActions(
 const REPLACED_BY_FLOW_V2: ReadonlySet<RequestAction> = new Set([
   'complete',
   'close',
+  'reopen',
   'resubmit',
   'return',
 ]);
+
+/**
+ * Where work can be handed on (user decision 23 ธ.ค. 2569): only while the
+ * receiving side has it. A draft, a returned request or finished work is with
+ * the requester, and one waiting for approval is with its approvers — the old
+ * holder pressing โอนงาน there moved work nobody had.
+ *
+ * A v2 flow also has steps the requester holds, handed on by the requester.
+ * Its approval steps are handed on through delegation, not `assign`.
+ */
+export function assignableFrom(
+  schemaVersion: number | null | undefined,
+): readonly RequestStatus[] {
+  return schemaVersion === 2
+    ? LIVE_STATUSES.filter((status) => status !== 'pending_approval')
+    : ['submitted', 'in_progress', 'on_hold'];
+}
 
 /** `advance` exists only on a flow (v1: inside in_progress); a v2 flow retires the fixed verbs. */
 function offeredOnFlow(
@@ -617,10 +711,11 @@ function offeredOnFlow(
   if (action === 'advance') {
     return schema === 2 || (schema === 1 && request.status === 'in_progress');
   }
-  // An approval step is handed on through delegation, not `assign`.
-  if (action === 'assign' && schema === 2) {
-    return request.status !== 'pending_approval';
+  if (action === 'assign') {
+    return assignableFrom(schema).includes(request.status);
   }
+  // Imported work may name nobody: there is no one to send it back to.
+  if (action === 'reopen' && !holderUserIdOf(request)) return false;
   return !(schema === 2 && REPLACED_BY_FLOW_V2.has(action));
 }
 
@@ -675,20 +770,22 @@ export { REQUEST_TRANSITIONS };
 export const ACTION_PERMISSIONS: Readonly<Record<RequestAction, Permission>> = {
   submit: 'request.create',
   resubmit: 'request.create',
-  receive: 'request.complete',
-  assign: 'request.complete',
+  receive: 'request.work',
+  assign: 'request.work',
   transfer: 'request.transfer',
+  change_receiver: 'request.create',
   comment: 'request.read',
   hold: 'request.hold',
   resume: 'request.hold',
-  complete: 'request.complete',
-  advance: 'request.complete',
+  complete: 'request.work',
+  advance: 'request.work',
   return: 'request.return',
   approve: 'approval.decide',
   reject: 'approval.decide',
   send_back: 'approval.decide',
   cancel: 'request.cancel.own',
   close: 'request.create',
+  reopen: 'request.create',
   /*
     Listed for completeness, never reached: a child request is an ordinary
     request raised through the create route, and the dispatcher refuses this

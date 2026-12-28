@@ -275,6 +275,8 @@ function requestsWith(request: Record<string, unknown>, routable = true) {
     {
       findWithType: jest.fn(() => Promise.resolve(request)),
       findReceiver: jest.fn(() => Promise.resolve({ id: 'user-receiver' })),
+      maySeeWorkThrough: jest.fn(() => Promise.resolve(true)),
+      findOpenDescendants: jest.fn(() => Promise.resolve([])),
     } as never,
     {} as never,
     {} as never,

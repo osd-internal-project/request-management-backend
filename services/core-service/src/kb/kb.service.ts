@@ -34,6 +34,7 @@ import {
   type ArticleStatus,
 } from './kb-rules';
 import { DocumentNumbersService } from '../run-number/document-numbers.service';
+import { FileRegistry } from '../files/file-registry.service';
 
 export interface SaveArticle {
   title: string;
@@ -124,6 +125,7 @@ export class KbService {
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly semantic: KbSemanticService,
     private readonly numbers: DocumentNumbersService,
+    private readonly registry: FileRegistry,
   ) {}
 
   // --- articles ---------------------------------------------------------------
@@ -284,6 +286,10 @@ export class KbService {
             })
           : Promise.resolve(null),
       ]);
+    const numbers = await this.registry.numbersOf(
+      row.companyId,
+      files.map((f) => f.storageKey),
+    );
     const manage = hasPermission(actor, MANAGE);
     const canEdit = this.canEdit(actor, row);
     const isOwner = row.ownerId === actor.userId;
@@ -303,6 +309,7 @@ export class KbService {
       files: files.map((f) => ({
         id: f.id,
         fileName: f.fileName,
+        fileNo: numbers.get(f.storageKey) ?? null,
         mimeType: f.mimeType,
         sizeBytes: f.sizeBytes,
         url: `kb/articles/${id}/files/${f.id}`,
@@ -482,8 +489,10 @@ export class KbService {
       this.prisma.kbArticleRating.deleteMany({ where: { articleId: id } }),
       this.prisma.kbArticle.delete({ where: { id } }),
     ]);
-    for (const f of files)
+    for (const f of files) {
+      await this.registry.markDeleted(row.companyId, f.storageKey);
       await this.storage.remove(f.storageKey).catch(() => undefined);
+    }
     await this.record(actor, row.companyId, 'kb.article.deleted', id, {
       articleNo: row.articleNo,
       title: row.title,
@@ -567,21 +576,30 @@ export class KbService {
     const fileId = randomUUID();
     const name = safeFileName(file.originalname);
     const key = `kb/${row.companyId}/${id}/${fileId}/${name}`;
-    await this.storage.put(key, file.buffer, {
-      contentType: file.mimetype,
-      size: file.size,
+    const stored = await this.registry.store(this.storage, {
+      companyId: row.companyId,
+      group: 'KB_ARTICLE',
+      sourceId: id,
+      storageKey: key,
+      fileName: name,
+      mimeType: file.mimetype,
+      content: file.buffer,
+      uploadedBy: actor.userId,
     });
     try {
-      await this.prisma.kbArticleFile.create({
-        data: {
-          id: fileId,
-          articleId: id,
-          fileName: name,
-          mimeType: file.mimetype,
-          sizeBytes: file.size,
-          storageKey: key,
-          uploadedBy: actor.userId,
-        },
+      await this.prisma.$transaction(async (prisma) => {
+        await this.registry.register(stored, { prisma });
+        await prisma.kbArticleFile.create({
+          data: {
+            id: fileId,
+            articleId: id,
+            fileName: name,
+            mimeType: file.mimetype,
+            sizeBytes: file.size,
+            storageKey: key,
+            uploadedBy: actor.userId,
+          },
+        });
       });
     } catch (error) {
       await this.storage.remove(key).catch(() => undefined);
@@ -590,6 +608,7 @@ export class KbService {
     return {
       id: fileId,
       fileName: name,
+      fileNo: stored.fileNo,
       mimeType: file.mimetype,
       sizeBytes: file.size,
       url: `kb/articles/${id}/files/${fileId}`,
@@ -608,6 +627,7 @@ export class KbService {
       where: { id: fileId },
       data: { deletedAt: new Date() },
     });
+    await this.registry.markDeleted(row.companyId, file.storageKey);
     return { removed: true };
   }
 

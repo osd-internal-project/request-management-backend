@@ -30,6 +30,7 @@ import {
   softwareDocsStatus,
   targetRelease,
 } from './software-docs-rules';
+import { FileRegistry } from '../files/file-registry.service';
 
 interface DocumentRow {
   id: string;
@@ -92,6 +93,7 @@ export class SoftwareDocsService {
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
+    private readonly registry: FileRegistry,
   ) {}
 
   async view(projectId: string, actor: Principal) {
@@ -110,6 +112,10 @@ export class SoftwareDocsService {
       documents.map((row) => row.uploadedBy),
     );
     const version = new Map(releases.map((row) => [row.id, row.version]));
+    const numbered = await this.registry.numbered(
+      access.project.companyId,
+      documents,
+    );
     return {
       software,
       canEdit: access.canEdit,
@@ -125,7 +131,7 @@ export class SoftwareDocsService {
           )
           .map((row) => row.id),
       })),
-      documents: documents.map(({ storageKey: _key, ...row }) => ({
+      documents: numbered.map((row) => ({
         ...row,
         version: version.get(row.releaseId) ?? '',
         uploadedByName: names.get(row.uploadedBy) ?? null,
@@ -185,12 +191,19 @@ export class SoftwareDocsService {
     const id = randomUUID();
     const name = safeFileName(file.originalname);
     const key = `projects/${projectId}/software-docs/${id}/${name}`;
-    await this.storage.put(key, file.buffer, {
-      contentType: file.mimetype,
-      size: file.size,
+    const stored = await this.registry.store(this.storage, {
+      companyId: access.project.companyId,
+      group: 'PROJECT',
+      sourceId: projectId,
+      storageKey: key,
+      fileName: name,
+      mimeType: file.mimetype,
+      content: file.buffer,
+      uploadedBy: actor.userId,
     });
     try {
       await this.transactions.execute(async (prisma) => {
+        await this.registry.register(stored, { prisma });
         await this.documents.create(
           {
             data: {
@@ -222,6 +235,7 @@ export class SoftwareDocsService {
               title,
               version: release.version,
               fileName: name,
+              fileNo: stored.fileNo,
             },
           },
           { prisma },
@@ -325,6 +339,11 @@ export class SoftwareDocsService {
         },
         { prisma },
       );
+      const fileNo = await this.registry.markDeleted(
+        access.project.companyId,
+        found.storageKey,
+        { prisma, sharedIn: 'projectSoftwareDocument' },
+      );
       await this.audit.record(
         {
           eventType: 'pm.software_doc.removed',
@@ -332,7 +351,7 @@ export class SoftwareDocsService {
           ...auditActor(actor),
           resourceType: 'project',
           resourceId: projectId,
-          before: { documentId, title: found.title },
+          before: { documentId, title: found.title, fileNo },
         },
         { prisma },
       );

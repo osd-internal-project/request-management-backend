@@ -22,6 +22,7 @@ import {
   CareConversationRepository,
   CareMessageRepository,
 } from './care.repositories';
+import { FileRegistry } from '../files/file-registry.service';
 
 const MANAGE = 'service.care.manage';
 const DEFAULT_INTERVAL_MS = 60_000;
@@ -48,6 +49,7 @@ export class CareAttachmentsService implements OnModuleInit, OnModuleDestroy {
     private readonly lookup: CareContactLookupRepository,
     private readonly config: ConfigService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
+    private readonly registry: FileRegistry,
   ) {}
 
   onModuleInit(): void {
@@ -116,11 +118,23 @@ export class CareAttachmentsService implements OnModuleInit, OnModuleDestroy {
           if (body.length > MAX_BYTES) throw new Error('ไฟล์ใหญ่เกิน 25 MB');
           const contentType =
             response.headers.get('content-type') ?? 'application/octet-stream';
-          const key = `care/${conversation.companyId}/${row.conversationId}/${row.id}/${randomUUID()}-${safeFileName(a.name)}`;
-          await this.storage.put(key, body, {
-            contentType,
-            size: body.length,
-          });
+          const fileName = safeFileName(a.name);
+          const key = `care/${conversation.companyId}/${row.conversationId}/${row.id}/${randomUUID()}-${fileName}`;
+          const stored = await this.registry.store(
+            this.storage,
+            {
+              companyId: conversation.companyId,
+              group: 'CARE_CONVERSATION',
+              sourceId: row.conversationId,
+              storageKey: key,
+              fileName,
+              mimeType: contentType,
+              content: body,
+              uploadedBy: null,
+            },
+            { numberOptional: true },
+          );
+          await this.registry.register(stored);
           next.push({ ...a, key, contentType, size: body.length });
           copied += 1;
         } catch (error) {
@@ -160,6 +174,7 @@ export class CareAttachmentsService implements OnModuleInit, OnModuleDestroy {
       const next: Attachment[] = [];
       for (const a of list) {
         if (a.key) {
+          await this.registry.markDeleted(row.companyId, a.key);
           await this.storage.remove(a.key).catch(() => undefined);
           cleared += 1;
         }

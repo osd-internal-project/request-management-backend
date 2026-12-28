@@ -12,11 +12,13 @@ import {
 } from '@request-management/share';
 import { CompanyMemberRepository } from '../access/company-member.repository';
 import {
+  LeadActivityRepository,
   OpportunityActivityRepository,
   OpportunityRepository,
 } from './sales.repositories';
 import { CustomerTimelineService } from './customer-timeline.service';
 import { CreateLeadActivityDto, UpdateLeadActivityDto } from './dto/sales.dto';
+import { FileRegistry } from '../files/file-registry.service';
 
 interface VisibleOpportunity {
   id: string;
@@ -24,6 +26,16 @@ interface VisibleOpportunity {
   stage: string;
   customerId: string | null;
 }
+
+type ActivityRow = {
+  id: string;
+  createdAt: Date;
+  createdBy: string;
+  completedBy: string | null;
+} & Record<string, unknown>;
+
+type PhotoRow = { storageKey: string } & Record<string, unknown>;
+type OwnActivityRow = ActivityRow & { photos: PhotoRow[] };
 
 /**
  * CD-65 กิจกรรมและการติดตามบนโอกาสการขาย — "บันทึกการโทร ประชุม อีเมล และ
@@ -39,38 +51,69 @@ export class OpportunityActivitiesService {
   constructor(
     private readonly opportunities: OpportunityRepository,
     private readonly activities: OpportunityActivityRepository,
+    private readonly leadActivities: LeadActivityRepository,
     private readonly members: CompanyMemberRepository,
     private readonly timeline: CustomerTimelineService,
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
+    private readonly registry: FileRegistry,
   ) {}
 
-  /** กิจกรรมทั้งหมดของโอกาสการขายนี้ ใหม่สุดก่อน — อ่านได้แม้ปิดแล้ว. */
+  /**
+   * กิจกรรมทั้งหมดของโอกาสการขายนี้ ใหม่สุดก่อน — อ่านได้แม้ปิดแล้ว.
+   *
+   * รวมกิจกรรมของ Lead ที่ดีลนี้แปลงมาด้วย (`source: 'lead'`): Lead ยังเปิดอยู่
+   * หลังแปลง (ปิดตอนลูกค้าตอบรับ) นัดที่ลงไว้บน Lead จึงยังเป็นงานค้างของดีล
+   * เดียวกัน — ไม่โชว์ที่นี่ = คนเปิดหน้าโอกาสการขายเห็นว่า "ไม่มีนัดค้าง" ทั้งที่มี.
+   * แถวของ Lead ยังอยู่ในตารางของ Lead และแก้ผ่าน `leads/:id/activities/:id`.
+   */
   async list(id: string, actor: Principal) {
     await this.requireVisible(id, actor);
 
-    const rows = (await this.activities.findMany({
-      where: { opportunityId: id },
-      orderBy: { createdAt: 'desc' },
-      // CD-75 — the visit photos, newest last; the bytes are fetched per photo.
-      include: {
-        photos: {
-          where: { deletedAt: null },
-          orderBy: { uploadedAt: 'asc' },
-          select: {
-            id: true,
-            fileName: true,
-            mimeType: true,
-            sizeBytes: true,
-            uploadedBy: true,
-            uploadedAt: true,
+    const [own, fromLead] = (await Promise.all([
+      this.activities.findMany({
+        where: { opportunityId: id },
+        orderBy: { createdAt: 'desc' },
+        // CD-75 — the visit photos, newest last; the bytes are fetched per photo.
+        include: {
+          photos: {
+            where: { deletedAt: null },
+            orderBy: { uploadedAt: 'asc' },
+            select: {
+              id: true,
+              fileName: true,
+              mimeType: true,
+              sizeBytes: true,
+              uploadedBy: true,
+              uploadedAt: true,
+              storageKey: true,
+            },
           },
         },
-      },
-    })) as ({ createdBy: string; completedBy: string | null } & Record<
-      string,
-      unknown
-    >)[];
+      }),
+      this.leadActivities.findMany({
+        where: {
+          companyId: actor.activeCompanyId,
+          lead: { convertedOpportunityId: id },
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ])) as unknown as [OwnActivityRow[], ActivityRow[]];
+
+    const numbers = await this.registry.numbersOf(
+      actor.activeCompanyId,
+      own.flatMap((row) => row.photos.map((photo) => photo.storageKey)),
+    );
+
+    const rows = [
+      ...own.map((row) => ({ ...row, source: 'opportunity' as const })),
+      ...fromLead.map((row) => ({
+        ...row,
+        source: 'lead' as const,
+        opportunityId: id,
+        photos: [] as PhotoRow[],
+      })),
+    ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 
     const nameOf = await this.displayNames(
       rows.flatMap((row) => [row.createdBy, row.completedBy]),
@@ -78,6 +121,10 @@ export class OpportunityActivitiesService {
 
     return rows.map((row) => ({
       ...row,
+      photos: row.photos.map(({ storageKey, ...photo }) => ({
+        ...photo,
+        fileNo: numbers.get(storageKey) ?? null,
+      })),
       createdByName: nameOf.get(row.createdBy) ?? row.createdBy,
       completedByName: row.completedBy
         ? (nameOf.get(row.completedBy) ?? row.completedBy)

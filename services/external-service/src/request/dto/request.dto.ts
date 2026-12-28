@@ -1,6 +1,8 @@
 import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { Expose, Transform } from 'class-transformer';
 import {
+  ArrayUnique,
+  IsArray,
   IsBoolean,
   IsIn,
   IsNotEmpty,
@@ -10,19 +12,32 @@ import {
   IsUUID,
   MaxLength,
 } from 'class-validator';
+import {
+  SUB_REQUEST_CHOICES,
+  type SubRequestChoice,
+} from '@request-management/core-service';
 import { PageQueryDto } from '@request-management/share';
 import { REQUEST_STATUSES } from './request-response.dto';
 
 // Callers (workflow nodes, generic HTTP tools) often name the term `search`;
 // `whitelist` would otherwise drop it silently and the list would come back unfiltered.
-function qOrSearch({ value, obj }: { value: unknown; obj: Record<string, unknown> }) {
+function qOrSearch({
+  value,
+  obj,
+}: {
+  value: unknown;
+  obj: Record<string, unknown>;
+}) {
   return value ?? obj['search'];
 }
 
 /** Filters for the request-type list an integration may offer. */
 export class ExternalTypeQueryDto {
   /** Matches the code or the name — what a person types into a chat. */
-  @ApiPropertyOptional({ example: 'pre-sales', description: 'ส่งเป็น `search` ก็ได้' })
+  @ApiPropertyOptional({
+    example: 'pre-sales',
+    description: 'ส่งเป็น `search` ก็ได้',
+  })
   @IsOptional()
   @Expose()
   @Transform(qOrSearch)
@@ -190,7 +205,9 @@ export class ExternalListRequestsDto extends PageQueryDto {
   @IsString()
   ref_id?: string;
 
-  @ApiPropertyOptional({ description: 'ค้นหาเลขที่ / อ้างอิง · ส่งเป็น `search` ก็ได้' })
+  @ApiPropertyOptional({
+    description: 'ค้นหาเลขที่ / อ้างอิง · ส่งเป็น `search` ก็ได้',
+  })
   @IsOptional()
   @Expose()
   @Transform(qOrSearch)
@@ -312,6 +329,38 @@ export class ExternalActionDto {
   @IsString()
   assignee_user_id?: string;
 
+  /** `assign`, `transfer` — sub-requests that go along. */
+  @ApiPropertyOptional({
+    type: [String],
+    description:
+      '**`assign`, `transfer`** — uuid ของคำขอย่อยชั้นแรกที่ผู้รับผิดชอบเดิมสร้างและยังไม่จบ ' +
+      'คนใหม่จะเป็นผู้ขอของใบเหล่านั้นแทน · ไม่ส่ง = ไม่โอน',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsString({ each: true })
+  sub_request_ids?: string[];
+
+  /** `change_receiver` — who the requester sends it to instead. */
+  @ApiPropertyOptional({
+    description:
+      '**`change_receiver`** — id ของผู้รับเรื่องคนใหม่ · ไม่ส่ง = เข้าคิวของทีมใน `receiver_org_unit_id` · ' +
+      'ใช้ได้ตอนคำขอถูกส่งกลับ หรือส่งแล้วแต่ยังไม่มีใครรับเรื่อง',
+  })
+  @IsOptional()
+  @IsString()
+  receiver_user_id?: string;
+
+  /** `change_receiver` — the team, when it is not the new receiver's own. */
+  @ApiPropertyOptional({
+    description:
+      '**`change_receiver`** — id ของทีมผู้รับใหม่ · ต้องส่งอย่างน้อยหนึ่งอย่างกับ `receiver_user_id`',
+  })
+  @IsOptional()
+  @IsString()
+  receiver_org_unit_id?: string;
+
   /** `return` — one of the type's own `returnReasonCodes` (REQ-04). */
   @ApiPropertyOptional({
     description:
@@ -324,10 +373,10 @@ export class ExternalActionDto {
   @IsString()
   reason_code?: string;
 
-  /** `hold`, `cancel` — why. */
+  /** `hold`, `cancel`, `reopen` — why. */
   @ApiPropertyOptional({
     description:
-      '**`hold`, `cancel`** — เหตุผล (สองตัวนี้ใช้ `reason` ไม่ใช่ `note`)',
+      '**`hold`, `cancel`, `reopen`** — เหตุผล (สามตัวนี้ใช้ `reason` ไม่ใช่ `note`)',
     maxLength: 2000,
     example: 'รอใบเสนอราคาจาก vendor',
   })
@@ -335,6 +384,17 @@ export class ExternalActionDto {
   @IsString()
   @MaxLength(2000)
   reason?: string;
+
+  /** `cancel` — what becomes of the sub-requests still open under it. */
+  @ApiPropertyOptional({
+    enum: SUB_REQUEST_CHOICES,
+    description:
+      '**`cancel`** — คำขอย่อยที่ยังไม่จบ ทุกชั้น: `cancel` = ยกเลิกด้วย · `keep` = ให้ทำต่อ · ' +
+      'บังคับเมื่อมีคำขอย่อยที่ยกเลิกได้',
+  })
+  @IsOptional()
+  @IsIn([...SUB_REQUEST_CHOICES])
+  sub_requests?: SubRequestChoice;
 
   /** `comment` — the message body. */
   @ApiPropertyOptional({

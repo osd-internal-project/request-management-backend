@@ -1,9 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type {
-  OpportunityDealType,
-  OpportunityStage,
-  Prisma,
-} from '@prisma/client';
+import type { OpportunityDealType, Prisma } from '@prisma/client';
 import {
   AppError,
   AuditWriter,
@@ -35,11 +31,13 @@ import {
   UpdateOpportunityDto,
 } from './dto/sales.dto';
 
-const OPEN_STAGES: OpportunityStage[] = [
-  'qualifying',
-  'proposing',
-  'negotiating',
-];
+import {
+  isOpenOpportunityStage,
+  OPEN_OPPORTUNITY_STAGE_FILTER,
+  opportunityStagesOf,
+  startingOpportunityStage,
+  type OpportunityStageOption,
+} from './opportunity-stages';
 
 /**
  * CRM โอกาสการขาย — ขั้น มูลค่า ความน่าจะเป็น วันคาดปิด; ปิดแพ้เป็น endpoint
@@ -102,7 +100,6 @@ export class OpportunitiesService {
       probability: number | null;
     }[];
 
-    const open = new Set<string>(OPEN_STAGES);
     const byStage = new Map<
       string,
       { count: number; amount: number; weighted: number }
@@ -120,18 +117,44 @@ export class OpportunitiesService {
       byStage.set(row.stage, bucket);
     }
 
-    return [...OPEN_STAGES, 'won', 'lost'].map((stage) => {
+    // ตามลำดับที่บริษัทตั้ง; ขั้นที่ปิดใช้งานแสดงต่อเมื่อยังมีดีลค้าง และรหัสที่
+    // หลุดจากรายการไปแล้วต่อท้าย — ยอดรวมต้องตรงกับแถวเสมอ
+    const configured = await this.stagesOf(actor.activeCompanyId);
+    const codes = [
+      ...configured
+        .filter((row) => row.active || byStage.has(row.code))
+        .map((row) => row.code),
+      ...[...byStage.keys()].filter(
+        (code) => !configured.some((row) => row.code === code),
+      ),
+    ];
+
+    return codes.map((stage) => {
       const bucket = byStage.get(stage) ?? { count: 0, amount: 0, weighted: 0 };
       return {
         stage,
         count: bucket.count,
         amount: Math.round(bucket.amount * 100) / 100,
         // ถ่วงน้ำหนักมีความหมายเฉพาะดีลที่ยังเปิด — ชนะ/แพ้ ปิดไปแล้ว.
-        weighted_amount: open.has(stage)
+        weighted_amount: isOpenOpportunityStage(stage)
           ? Math.round(bucket.weighted * 100) / 100
           : null,
       };
     });
+  }
+
+  /** ขั้นของโอกาสการขายของบริษัท ตามลำดับที่แสดง — รวมที่ปิดใช้งาน (ดีลเดิมยังต้องมีชื่อ). */
+  listStages(actor: Principal): Promise<OpportunityStageOption[]> {
+    return this.stagesOf(actor.activeCompanyId);
+  }
+
+  private async stagesOf(companyId: string): Promise<OpportunityStageOption[]> {
+    const config = (await this.configs.findFirst({
+      where: { companyId },
+      select: { opportunityStages: true },
+    })) as { opportunityStages: unknown } | null;
+
+    return opportunityStagesOf(config?.opportunityStages);
   }
 
   /** เงื่อนไขของหน้ารายการ — ใช้ร่วมกันกับ `stageSummary` ให้ตัวเลขตรงกับแถว (SCOPE-02). */
@@ -142,23 +165,23 @@ export class OpportunitiesService {
     const filters: Prisma.OpportunityWhereInput = {};
 
     if (query.stage) filters.stage = query.stage;
-    if (query.open === 'true') filters.stage = { in: OPEN_STAGES };
+    if (query.open === 'true') filters.stage = OPEN_OPPORTUNITY_STAGE_FILTER;
     if (query.customer_id) filters.customerId = query.customer_id;
     if (query.deal_type) filters.dealType = query.deal_type;
     if (query.view === 'mine') filters.ownerUserId = actor.userId;
     if (query.follow_up === 'overdue') {
       filters.nextFollowUpAt = { lt: new Date() };
-      filters.stage = { in: OPEN_STAGES };
+      filters.stage = OPEN_OPPORTUNITY_STAGE_FILTER;
     }
     if (query.follow_up === 'stale') {
       filters.staleAlertedAt = { not: null };
-      filters.stage = { in: OPEN_STAGES };
+      filters.stage = OPEN_OPPORTUNITY_STAGE_FILTER;
     }
     if (query.closing_within_days) {
       filters.expectedCloseAt = {
         lte: new Date(Date.now() + query.closing_within_days * 86_400_000),
       };
-      filters.stage = { in: OPEN_STAGES };
+      filters.stage = OPEN_OPPORTUNITY_STAGE_FILTER;
     }
     if (query.search) {
       const q = query.search.trim();
@@ -318,11 +341,16 @@ export class OpportunitiesService {
       (code) => this.opportunities.codeTaken(code),
     );
 
+    const stage = startingOpportunityStage(
+      await this.stagesOf(actor.activeCompanyId),
+    );
+
     const created = await this.transactions.execute(async (prisma) => {
       const row = (await this.opportunities.create(
         {
           data: {
             opportunityCode,
+            stage,
             companyId: actor.activeCompanyId,
             customerId: customer?.id ?? null,
             ...(prospect ?? {}),
@@ -412,10 +440,15 @@ export class OpportunitiesService {
       (code) => this.opportunities.codeTaken(code),
     );
 
+    const stage = startingOpportunityStage(
+      await this.stagesOf(input.companyId),
+    );
+
     return this.transactions.execute(async (prisma) => {
       const row = (await this.opportunities.create(
         {
           data: {
+            stage,
             opportunityCode,
             companyId: input.companyId,
             customerId: input.customerId,
@@ -471,6 +504,18 @@ export class OpportunitiesService {
 
   async update(id: string, dto: UpdateOpportunityDto, actor: Principal) {
     const found = await this.requireOpen(id, actor);
+    if (dto.stage !== undefined && dto.stage !== found.stage) {
+      // ขั้นเปิดจากรายการของบริษัทเท่านั้น — ปิดชนะ/แพ้มี endpoint ของตัวเอง
+      const stages = await this.stagesOf(actor.activeCompanyId);
+      const target = stages.find((row) => row.code === dto.stage);
+      if (!target || !target.active || !isOpenOpportunityStage(target.code)) {
+        throw new AppError(
+          'VALIDATION_FAILED',
+          'ไม่พบสถานะโอกาสการขายที่ระบุ หรือสถานะนั้นปิดใช้งาน',
+          [{ field: 'stage', reason: dto.stage }],
+        );
+      }
+    }
     if (dto.product_codes !== undefined) {
       await this.catalog.assertCodes(
         actor.activeCompanyId,
@@ -697,7 +742,7 @@ export class OpportunitiesService {
 interface OpenOpportunity {
   id: string;
   opportunityCode: string;
-  stage: OpportunityStage;
+  stage: string;
   /** null = ผู้มุ่งหวัง (ยังไม่เปิดใบสั่งขาย). */
   customerId: string | null;
 }

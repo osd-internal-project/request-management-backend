@@ -16,6 +16,10 @@ import { BrandService, type VersionRow } from './brand.service';
 import { CreateBrandAssetDto } from './macom.dto';
 import { BrandAssetVersionRepository } from './macom.repositories';
 import { DocumentNumbersService } from '../run-number/document-numbers.service';
+import {
+  FileRegistry,
+  type StoredUpload,
+} from '../files/file-registry.service';
 
 type Upload =
   | { originalname: string; mimetype: string; size: number; buffer: Buffer }
@@ -35,6 +39,7 @@ export class BrandFilesService {
     private readonly audit: AuditWriter,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly numbers: DocumentNumbersService,
+    private readonly registry: FileRegistry,
   ) {}
 
   /** A new asset with its first version (waiting for approval). */
@@ -43,10 +48,16 @@ export class BrandFilesService {
     const upload = this.check(file);
     const runNo = await this.numbers.next('BRAND_ASSET', actor.activeCompanyId);
     const assetId = randomUUID();
-    const stored = await this.store(assetId, upload);
+    const stored = await this.store(
+      actor.activeCompanyId,
+      assetId,
+      upload,
+      actor.userId,
+    );
     const versionId = randomUUID();
     try {
       await this.transactions.execute(async (prisma) => {
+        await this.registry.register(stored, { prisma });
         await prisma.brandAsset.create({
           data: {
             id: assetId,
@@ -73,7 +84,7 @@ export class BrandFilesService {
             companyId: actor.activeCompanyId,
             assetId,
             versionNo: 1,
-            ...stored,
+            ...versionFile(stored),
             note: dto.note?.trim() || null,
             uploadedBy: actor.userId,
           },
@@ -85,7 +96,12 @@ export class BrandFilesService {
             ...auditActor(actor),
             resourceType: 'brand_asset',
             resourceId: assetId,
-            after: { name: dto.name, category: dto.category },
+            after: {
+              name: dto.name,
+              category: dto.category,
+              fileName: stored.fileName,
+              fileNo: stored.fileNo,
+            },
           },
           { prisma },
         );
@@ -137,20 +153,31 @@ export class BrandFilesService {
       );
     }
     const versionNo = nextVersionNo(existing.map((row) => row.versionNo));
-    const stored = await this.store(assetId, upload);
-    let created: { id: string };
+    const stored = await this.store(
+      asset.companyId,
+      assetId,
+      upload,
+      actor.userId,
+    );
+    const versionId = randomUUID();
     try {
-      created = (await this.versions.create({
-        data: {
-          companyId: asset.companyId,
-          assetId,
-          versionNo,
-          ...stored,
-          note: note?.trim() || null,
-          uploadedBy: actor.userId,
-        },
-        select: { id: true },
-      })) as { id: string };
+      await this.transactions.execute(async (prisma) => {
+        await this.registry.register(stored, { prisma });
+        await this.versions.create(
+          {
+            data: {
+              id: versionId,
+              companyId: asset.companyId,
+              assetId,
+              versionNo,
+              ...versionFile(stored),
+              note: note?.trim() || null,
+              uploadedBy: actor.userId,
+            },
+          },
+          { prisma },
+        );
+      });
     } catch (error) {
       await this.storage.remove(stored.storageKey).catch(() => undefined);
       throw error;
@@ -159,7 +186,7 @@ export class BrandFilesService {
       actor,
       asset,
       {
-        id: created.id,
+        id: versionId,
         versionNo,
         fileName: stored.fileName,
         note: note?.trim() || null,
@@ -216,26 +243,31 @@ export class BrandFilesService {
     return file;
   }
 
-  private async store(
+  private store(
+    companyId: string,
     assetId: string,
     file: NonNullable<Upload>,
-  ): Promise<{
-    fileName: string;
-    mimeType: string;
-    sizeBytes: number;
-    storageKey: string;
-  }> {
+    uploadedBy: string,
+  ): Promise<StoredUpload> {
     const fileName = safeFileName(file.originalname);
     const storageKey = `brand/${assetId}/${randomUUID()}/${fileName}`;
-    await this.storage.put(storageKey, file.buffer, {
-      contentType: file.mimetype,
-      size: file.size,
-    });
-    return {
+    return this.registry.store(this.storage, {
+      companyId: companyId,
+      group: 'BRAND_ASSET',
+      sourceId: assetId,
+      storageKey,
       fileName,
       mimeType: file.mimetype,
-      sizeBytes: file.size,
-      storageKey,
-    };
+      content: file.buffer,
+      uploadedBy: uploadedBy,
+    });
   }
 }
+
+/** ช่องไฟล์ของ `brand_asset_versions`. */
+const versionFile = (file: StoredUpload) => ({
+  fileName: file.fileName,
+  mimeType: file.mimeType,
+  sizeBytes: file.sizeBytes,
+  storageKey: file.storageKey,
+});

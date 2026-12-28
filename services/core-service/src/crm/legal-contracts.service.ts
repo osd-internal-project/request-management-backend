@@ -34,6 +34,7 @@ import {
 } from './dto/legal-contract.dto';
 import { bangkokDay } from './kyc-rules';
 import { DocumentNumbersService } from '../run-number/document-numbers.service';
+import { FileRegistry } from '../files/file-registry.service';
 
 export const MAX_CONTRACT_FILE_BYTES = 25 * 1024 * 1024;
 export const CONTRACT_FILE_TYPES = [
@@ -98,6 +99,7 @@ const DOCUMENT_SELECT = {
   textStatus: true,
   uploadedBy: true,
   uploadedAt: true,
+  storageKey: true,
 } as const;
 
 interface ContractRow {
@@ -144,6 +146,7 @@ export class LegalContractsService {
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly master: ContractMasterNotifier,
     private readonly numbers: DocumentNumbersService,
+    private readonly registry: FileRegistry,
   ) {}
 
   async list(actor: Principal, query: ListContractsQueryDto) {
@@ -203,7 +206,8 @@ export class LegalContractsService {
       | ({
           ownerUserId: string;
           createdBy: string | null;
-          documents: { uploadedBy: string }[];
+          companyId: string;
+          documents: { uploadedBy: string; storageKey: string }[];
           access: { userId: string }[];
         } & Record<string, unknown>)
       | null;
@@ -218,7 +222,9 @@ export class LegalContractsService {
     return {
       ...found,
       ownerName: names.get(found.ownerUserId) ?? null,
-      documents: found.documents.map((doc) => ({
+      documents: (
+        await this.registry.numbered(found.companyId, found.documents)
+      ).map((doc) => ({
         ...doc,
         uploadedByName: names.get(doc.uploadedBy) ?? doc.uploadedBy,
       })),
@@ -599,13 +605,20 @@ export class LegalContractsService {
     const documentId = randomUUID();
     const fileName = safeFileName(file.originalname);
     const storageKey = `contracts/${contract.id}/${documentId}/${fileName}`;
-    await this.storage.put(storageKey, file.buffer, {
-      contentType: file.mimetype,
-      size: file.size,
+    const stored = await this.registry.store(this.storage, {
+      companyId: contract.companyId,
+      group: 'CONTRACT',
+      sourceId: contract.id,
+      storageKey,
+      fileName,
+      mimeType: file.mimetype,
+      content: file.buffer,
+      uploadedBy: actor.userId,
     });
     let saved: Record<string, unknown>;
     try {
       saved = await this.transactions.execute(async (prisma) => {
+        await this.registry.register(stored, { prisma });
         const row = await this.documents.create(
           {
             data: {
@@ -620,7 +633,7 @@ export class LegalContractsService {
               textContent: text,
               uploadedBy: actor.userId,
             },
-            select: DOCUMENT_SELECT,
+            select: { ...DOCUMENT_SELECT, storageKey: false },
           },
           { prisma },
         );
@@ -631,7 +644,12 @@ export class LegalContractsService {
             ...auditActor(actor),
             resourceType: 'customer_contract',
             resourceId: contract.id,
-            after: { documentId, fileName, textStatus: status },
+            after: {
+              documentId,
+              fileName,
+              fileNo: stored.fileNo,
+              textStatus: status,
+            },
           },
           { prisma },
         );
@@ -649,7 +667,7 @@ export class LegalContractsService {
         actor,
       );
     }
-    return saved;
+    return { ...saved, fileNo: stored.fileNo };
   }
 
   async download(
@@ -672,13 +690,17 @@ export class LegalContractsService {
       where: { id: documentId },
       data: { deletedAt: new Date(), deletedBy: actor.userId },
     });
+    const fileNo = await this.registry.markDeleted(
+      document.companyId,
+      document.storageKey,
+    );
     await this.audit.record({
       eventType: 'legal.contract.file_removed',
       companyId: document.companyId,
       ...auditActor(actor),
       resourceType: 'customer_contract',
       resourceId: id,
-      before: { documentId, fileName: document.fileName },
+      before: { documentId, fileName: document.fileName, fileNo },
     });
     await this.storage
       .remove(document.storageKey)

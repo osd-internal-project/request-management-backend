@@ -19,6 +19,7 @@ import { NotificationRulesService } from '../notifications/notification-rules.se
 import { NotificationsService } from '../notifications/notifications.service';
 import { DeliveriesService } from './deliveries.service';
 import { DocumentNumbersService } from '../run-number/document-numbers.service';
+import { FileRegistry } from '../files/file-registry.service';
 
 const RULE = 'service.handover';
 const DEFAULT_INTERVAL_MS = 3 * 3_600_000;
@@ -82,6 +83,7 @@ export class ServiceHandoversService implements OnModuleInit, OnModuleDestroy {
     private readonly audit: AuditWriter,
     private readonly config: ConfigService,
     private readonly numbers: DocumentNumbersService,
+    private readonly registry: FileRegistry,
   ) {}
 
   onModuleInit(): void {
@@ -427,7 +429,13 @@ export class ServiceHandoversService implements OnModuleInit, OnModuleDestroy {
                 milestoneId: round.milestoneId,
                 deletedAt: null,
               },
-              select: { id: true, title: true, fileName: true },
+              select: {
+                id: true,
+                title: true,
+                fileName: true,
+                storageKey: true,
+                companyId: true,
+              },
             })
           : Promise.resolve([]),
         this.prisma.acceptanceCertificate.findUnique({
@@ -473,7 +481,9 @@ export class ServiceHandoversService implements OnModuleInit, OnModuleDestroy {
             reportEvery: contract.terms.serviceReportEvery,
           }
         : null,
-      documents,
+      documents: (
+        await this.registry.numbered(documents[0]?.companyId ?? '', documents)
+      ).map(({ companyId: _companyId, ...document }) => document),
       certificate:
         certificate && certificate.status === 'signed' ? certificate : null,
       contacts,

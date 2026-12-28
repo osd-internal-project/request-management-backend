@@ -162,13 +162,17 @@ external-service ต้องมี `CONFIG_SECRET_KEY` ตัวเดียว
    external-service เก็บลง `sales_automation_issues` พร้อม action/code/details; action เดิมสำเร็จ
    ภายหลัง = ใส่ `resolvedAt`. หน้าจอแสดงครั้งล่าสุดต่อ action ที่ยังไม่แก้ + วิธีแก้ (`hintFor`, ตาม code)
 
+**สิทธิ์เห็นการ์ด (23 ธ.ค. 2569):** `crm.salesautomation.read` คู่กับสิทธิ์ของหน้า — `crm.lead.read` บนหน้า Lead,
+`crm.deal.read` บนหน้าโอกาสการขาย. ไม่มีสิทธิ์นี้ = หน้าไม่เรียก route และไม่แสดงการ์ด (route ตอบ 403).
+migration ให้เฉพาะ role `admin`; บทบาทอื่นให้เองบนหน้าบทบาท.
+
 หมายเหตุ: workflow ของ trigger หนึ่งเริ่มเองได้ครั้งเดียวต่อ Lead/อีเมล — ย้ายสถานะซ้ำไม่เริ่มใหม่
 
 ### ปุ่ม "เริ่ม" ต่อขั้น (13 พ.ย. 2569)
 
 รอบที่ติดจบที่งานของคนแล้วปิด ไม่มีอะไรปลุกมันอีก หลังแก้ข้อมูลครบ คนจึงสั่งเริ่มขั้นนั้นใหม่เองจากการ์ด:
-`POST leads/:id/sales-automation/:step/start` (`crm.lead.manage`) และ
-`POST opportunities/:id/sales-automation/:step/start` (`crm.sales.manage`), `step` = `intro | quote | close`
+`POST leads/:id/sales-automation/:step/start` (`crm.lead.manage` + `crm.salesautomation.read`) และ
+`POST opportunities/:id/sales-automation/:step/start` (`crm.deal.manage` + `crm.salesautomation.read`), `step` = `intro | quote | close`
 
 - กดได้เมื่อ checklist ตอบ `can_start` — ค่าพื้นฐานผ่าน, ทุกรายการของขั้นผ่าน (ไม่นับผลการเริ่มที่ `dead`),
   และไม่มีรายการที่ `pending`/`sending` อยู่; ไม่ผ่าน = 422

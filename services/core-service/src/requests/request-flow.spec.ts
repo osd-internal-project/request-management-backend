@@ -139,47 +139,13 @@ describe('request flow: leaving a step forward', () => {
   });
 
   it('refuses while the step form is incomplete', () => {
-    expect(refusal(() => assertStepExitable(withForm, {}, [])).code).toBe(
+    expect(refusal(() => assertStepExitable(withForm, {})).code).toBe(
       'REQ_FIELD_MISSING',
     );
   });
 
-  it('refuses while a required child of this step was never raised', () => {
-    const child = {
-      typeCode: 'IT_ACCOUNT',
-      status: 'closed',
-      parentStepCode: 'DOCS',
-      requestNo: 'X',
-    };
-    expect(
-      refusal(() => assertStepExitable(withForm, { serial: 'S1' }, [child]))
-        .code,
-    ).toBe('REQ_SUB_REQUEST_MISSING');
-  });
-
-  it('refuses while a child of this step is still open', () => {
-    const child = {
-      typeCode: 'IT_ACCOUNT',
-      status: 'in_progress',
-      parentStepCode: 'INSTALL',
-      requestNo: 'X',
-    };
-    expect(
-      refusal(() => assertStepExitable(withForm, { serial: 'S1' }, [child]))
-        .code,
-    ).toBe('REQ_CHILDREN_OPEN');
-  });
-
-  it('lets the work move on once all three hold', () => {
-    const child = {
-      typeCode: 'IT_ACCOUNT',
-      status: 'closed',
-      parentStepCode: 'INSTALL',
-      requestNo: 'X',
-    };
-    expect(() =>
-      assertStepExitable(withForm, { serial: 'S1' }, [child]),
-    ).not.toThrow();
+  it('lets the work move on with its checklist unraised (24 ธ.ค. 2569)', () => {
+    expect(() => assertStepExitable(withForm, { serial: 'S1' })).not.toThrow();
   });
 });
 

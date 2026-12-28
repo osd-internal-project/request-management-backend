@@ -110,16 +110,17 @@ export class AttachmentsService {
     const fileName = safeFileName(file.originalname);
     const mimeType = file.mimetype || 'application/octet-stream';
     const storageKey = `requests/${found.id}/${attachmentId}/${fileName}`;
-    const fileNo = await this.registry.issue(
-      found.companyId,
-      'REQUEST',
-      attachmentId,
-    );
-
-    await this.storage.put(storageKey, file.buffer, {
-      contentType: mimeType,
-      size: file.size,
+    const stored = await this.registry.store(this.storage, {
+      companyId: found.companyId,
+      group: 'REQUEST',
+      sourceId: found.id,
+      storageKey,
+      fileName,
+      mimeType,
+      content: file.buffer,
+      uploadedBy: actor.userId,
     });
+    const { fileNo } = stored;
 
     let attachment: RequestAttachment;
     try {
@@ -139,17 +140,7 @@ export class AttachmentsService {
           },
           { prisma },
         );
-        await this.registry.register(prisma, {
-          companyId: found.companyId,
-          fileNo,
-          storageKey,
-          fileName,
-          mimeType,
-          sizeBytes: file.size,
-          sourceType: 'REQUEST',
-          sourceId: found.id,
-          uploadedBy: actor.userId,
-        });
+        await this.registry.register(stored, { prisma });
 
         await this.audit.record(
           {

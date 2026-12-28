@@ -55,13 +55,17 @@ describe('CD-74 OpportunitiesService.stageSummary', () => {
 
     const summary = await service.stageSummary(principal(), {} as never);
 
+    // the default list, in order — stages with no deal still present
     expect(summary).toEqual([
+      { stage: 'new', count: 0, amount: 0, weighted_amount: 0 },
       {
         stage: 'qualifying',
         count: 1,
         amount: 100_000,
         weighted_amount: 20_000,
       },
+      { stage: 'assign_presales', count: 0, amount: 0, weighted_amount: 0 },
+      { stage: 'value_proposition', count: 0, amount: 0, weighted_amount: 0 },
       {
         stage: 'proposing',
         count: 2,

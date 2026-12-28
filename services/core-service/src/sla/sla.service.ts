@@ -33,8 +33,9 @@ export interface ClockSubject {
 /**
  * SUP-01 — the SLA clock.
  *
- * Created paused at submit and **starts at the first assignment** (PO,
- * 25 Sep 2026): queue time before anyone owns the work is not counted — unless
+ * Created paused at submit and **starts when the work is accepted, or a head
+ * hands it to somebody** (PO, 25 Sep 2026; a holder's own hand-on before that no
+ * longer starts it, 25 Dec 2026): time before anyone owns it is not counted — unless
  * the type is set to `SlaStart.SUBMIT` (14 Dec 2026), when it runs from submit. It
  * pauses on return and hold, and resumes when the work is picked up again. That pause is the whole reason this is a clock and
  * not a deadline stamped once: time the requester spends fixing their own
@@ -56,7 +57,7 @@ export class SlaService {
 
   /**
    * Creates the clock at submit. Paused for a `RECEIVE` type — the SLA counts from
-   * the first assignment (D1), when `resume` starts it. A `SUBMIT` type and a case
+   * its acceptance (D1), when `resume` starts it. A `SUBMIT` type and a case
    * type (CD-67) run from submit; every type with a response target gets that clock now.
    */
   async start(
@@ -152,6 +153,36 @@ export class SlaService {
     });
     if (!clock || clock.state !== 'paused' || !clock.pausedAt) return;
 
+    await this.runOn(prisma, clock, at);
+  }
+
+  /**
+   * Finished work sent back by its requester: the judged clock runs again from
+   * the time already used, and the wait for the requester is not charged (user
+   * decision 23 ธ.ค. 2569). The next `stop` judges it afresh; a deadline missed
+   * before stays on record in `breachedAt`.
+   */
+  async reopen(
+    prisma: Prisma.TransactionClient,
+    requestId: string,
+    at = new Date(),
+  ): Promise<void> {
+    const clock = await prisma.slaClock.findUnique({
+      where: { requestId },
+      include: { request: { include: { requestType: true } } },
+    });
+    if (!clock || !['met', 'breached', 'paused'].includes(clock.state)) return;
+
+    await this.runOn(prisma, clock, at);
+  }
+
+  /** Runs a stopped clock from `at` with the budget `accumulatedMs` has left. */
+  private async runOn(
+    prisma: Prisma.TransactionClient,
+    clock: SlaClock & { request: Request & { requestType: RequestType } },
+    at: Date,
+  ): Promise<void> {
+    const { requestId } = clock;
     const { hours } = await this.budgetFor(prisma, clock.request);
 
     if (hours === null) return;
@@ -243,7 +274,11 @@ export class SlaService {
       pausedAt: Date | null;
     },
     prisma: Prisma.TransactionClient = this.prisma,
-  ): Promise<{ budgetMs: number; remainingMs: number; started: boolean } | null> {
+  ): Promise<{
+    budgetMs: number;
+    remainingMs: number;
+    started: boolean;
+  } | null> {
     if (clock.state !== 'paused') return null;
     const { hours } = await this.budgetFor(prisma, subject);
     if (hours === null) return null;

@@ -14,6 +14,7 @@ import {
 import { ApprovalsService } from '../approvals/approvals.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RequestRepository } from '../requests/request.repository';
+import { holderUserIdOf } from '../requests/available-actions';
 import { RequestsService } from '../requests/requests.service';
 import {
   DisbursementKind,
@@ -621,7 +622,7 @@ export class DisbursementsService {
         throw new AppError('CONFLICT', `คำขอไม่ได้อยู่ที่ขั้น ${step}`);
       }
     }
-    if (![ticket.assigneeUserId, ticket.receiverUserId].includes(actor.userId)) {
+    if (holderUserIdOf(ticket) !== actor.userId) {
       throw new AppError(
         'FORBIDDEN',
         'เฉพาะผู้รับผิดชอบคำขอนี้เท่านั้นที่ตรวจสอบได้',

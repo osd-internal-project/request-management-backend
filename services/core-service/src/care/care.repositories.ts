@@ -137,8 +137,10 @@ export class CareMessageRepository extends BaseRepository<
 
   /** CD-285 — stored files of conversations whose texts were cleared. */
   filesToClear() {
-    return this.prisma.$queryRawUnsafe<{ id: string; attachments: unknown }[]>(
-      `SELECT m.id, m.attachments FROM care_messages m
+    return this.prisma.$queryRawUnsafe<
+      { id: string; companyId: string; attachments: unknown }[]
+    >(
+      `SELECT m.id, c."companyId", m.attachments FROM care_messages m
        JOIN care_conversations c ON c.id = m."conversationId"
        WHERE c."textPurgedAt" IS NOT NULL AND m.attachments::text LIKE '%"key"%'
        LIMIT 200`,

@@ -11,7 +11,7 @@ function principal(userId: string = WORKER): Principal {
     userId,
     activeCompanyId: OSD,
     username: 'worker',
-    permissions: ['request.complete', 'request.create'],
+    permissions: ['request.work', 'request.create'],
     // Only the fields this path reads. Double cast because a partial
     // principal no longer overlaps the full one enough for a single one.
   } as unknown as Principal;
@@ -52,7 +52,6 @@ function inProgressRequest(overrides: Record<string, unknown> = {}) {
  */
 function serviceWith(options: {
   hasMatrix: boolean;
-  openChildren?: { id: string; requestNo: string | null }[];
   request?: Record<string, unknown>;
   accepted?: boolean;
 }) {
@@ -69,7 +68,7 @@ function serviceWith(options: {
     $queryRaw: jest.fn(() => Promise.resolve([])),
     requestEvent: {
       findFirst: jest.fn(() =>
-        Promise.resolve(options.accepted ? { id: 'event-1' } : null),
+        Promise.resolve(options.accepted ? { type: 'request.accepted' } : null),
       ),
       create: jest.fn((_args: { data: Record<string, unknown> }) =>
         Promise.resolve({}),
@@ -92,9 +91,6 @@ function serviceWith(options: {
     {
       findWithType: jest.fn(() =>
         Promise.resolve(options.request ?? inProgressRequest()),
-      ),
-      findOpenChildren: jest.fn(() =>
-        Promise.resolve(options.openChildren ?? []),
       ),
     } as never,
     {} as never,
@@ -192,7 +188,10 @@ describe('completing a request decides whether the result is checked', () => {
     expect(result).toMatchObject({ status: 'closed' });
     expect(updates.map((update) => update.status)).toEqual(['closed']);
     expect(events().map((event) => [event.type, event.data])).toEqual([
-      ['request.accepted', { reason: 'no_approval_matrix', accepted_at: 'close' }],
+      [
+        'request.accepted',
+        { reason: 'no_approval_matrix', accepted_at: 'close' },
+      ],
       ['request.closed', undefined],
     ]);
     expect(slaStop).toHaveBeenCalledWith(expect.anything(), 'req-1', 'met');
@@ -226,12 +225,15 @@ describe('completing a request decides whether the result is checked', () => {
     expect(updates).toHaveLength(0);
   });
 
-  it('answers not found for a request outside the caller\'s reach', async () => {
+  it("answers not found for a request outside the caller's reach", async () => {
     expect.assertions(1);
 
     const { service } = serviceWith({
       hasMatrix: false,
-      request: inProgressRequest({ status: 'completed', companyId: 'company-other' }),
+      request: inProgressRequest({
+        status: 'completed',
+        companyId: 'company-other',
+      }),
     });
 
     try {
@@ -253,86 +255,34 @@ describe('completing a request decides whether the result is checked', () => {
     expect(openCase).toHaveBeenCalledTimes(1);
   });
 
-  describe('a parent waits for its children', () => {
-    it('refuses to complete while a child is still open', async () => {
+  /**
+   * A sub-request has no say in the main one (user decision 24 ธ.ค. 2569,
+   * replacing 28 ส.ค.). The repository these tests hand the service cannot even
+   * be asked about sub-requests, so either call reading them would throw.
+   */
+  describe('sub-requests do not hold their main request', () => {
+    it('completes with the checklist unraised, without asking what is open', async () => {
       const { service, updates } = serviceWith({
         hasMatrix: false,
-        openChildren: [
-          { id: 'child-1', requestNo: 'OSD-EN-02-202608-0007' },
-          { id: 'child-2', requestNo: 'OSD-PR-01-202608-0008' },
-        ],
+        request: inProgressRequest({
+          typeSnapshot: {
+            subRequestTypes: [{ code: 'IT', name: 'IT', required: true }],
+          },
+        }),
       });
 
-      await expect(
-        service.complete('req-1', principal(), 'Bearer token'),
-      ).rejects.toThrow(AppError);
+      await service.complete('req-1', principal(), 'Bearer token');
 
-      // Nothing was written: the refusal happens before the transaction.
-      expect(updates).toHaveLength(0);
+      expect(updates.map((update) => update.status)).toEqual(['completed']);
     });
 
-    it('names every open child, because "finish them first" needs a which', async () => {
-      expect.assertions(2);
-
-      const { service } = serviceWith({
-        hasMatrix: false,
-        openChildren: [
-          { id: 'child-1', requestNo: 'OSD-EN-02-202608-0007' },
-          { id: 'child-2', requestNo: null },
-        ],
-      });
-
-      try {
-        await service.complete('req-1', principal(), 'Bearer token');
-      } catch (error) {
-        expect((error as AppError).code).toBe('REQ_CHILDREN_OPEN');
-        expect((error as AppError).details).toEqual([
-          { field: 'children', reason: 'OSD-EN-02-202608-0007' },
-          // A draft child has no number yet; its id still identifies it.
-          { field: 'children', reason: 'child-2' },
-        ]);
-      }
-    });
-
-    /**
-     * `close` is the other end of the chain, and it had no guard at all.
-     *
-     * `complete` checks once, when the doing team finishes. A sub-request
-     * raised after that — the usual moment, while the parent waits on approval
-     * — passed no check, so the requester could close the parent over live work
-     * underneath it. Found by walking a two-level chain against the running
-     * services on 1 ก.ย. 2569.
-     */
-    it('refuses to close while a child is still open', async () => {
-      expect.assertions(2);
-
+    it('closes without asking what is open', async () => {
       const { service, updates } = serviceWith({
         hasMatrix: false,
         request: inProgressRequest({
           status: 'approved',
           requesterId: REQUESTER,
         }),
-        openChildren: [{ id: 'child-1', requestNo: 'OSD-DSC-202609-0005' }],
-      });
-
-      try {
-        await service.close('req-1', principal(REQUESTER));
-      } catch (error) {
-        expect((error as AppError).code).toBe('REQ_CHILDREN_OPEN');
-      }
-
-      // Refused before the transaction, so nothing was written.
-      expect(updates).toHaveLength(0);
-    });
-
-    it('closes once the children are finished', async () => {
-      const { service, updates } = serviceWith({
-        hasMatrix: false,
-        request: inProgressRequest({
-          status: 'approved',
-          requesterId: REQUESTER,
-        }),
-        openChildren: [],
       });
 
       await service.close('req-1', principal(REQUESTER));

@@ -105,6 +105,7 @@ import { VendorCostService } from './vendor-cost.service';
 import { ApprovalsModule } from '../approvals/approvals.module';
 import { LeadsService } from './leads.service';
 import { LeadStatusService } from './lead-status.service';
+import { OpportunityStagesService } from './opportunity-stages.service';
 import { LeadClosingService } from './lead-closing.service';
 import { OpportunitiesService } from './opportunities.service';
 import { OpportunityActivitiesService } from './opportunity-activities.service';
@@ -188,6 +189,7 @@ import { CampaignEventsService } from './campaign-events.service';
 import { CampaignRegistrationWriter } from './campaign-registration.writer';
 import { LeadWorkflowService } from './lead-workflow.service';
 import { LeadWorkflowSyncService } from './lead-workflow-sync.service';
+import { FilesModule } from '../files/files.module';
 
 /**
  * CRM ระยะ 1 — Customer Master (CD-59 / CM-01…09) + the parts of มุมมอง 360°
@@ -199,6 +201,7 @@ import { LeadWorkflowSyncService } from './lead-workflow-sync.service';
  */
 @Module({
   imports: [
+    FilesModule,
     RunNumberClientModule,
     AccessModule,
     RequestsModule,
@@ -281,6 +284,7 @@ import { LeadWorkflowSyncService } from './lead-workflow-sync.service';
     VendorCostRepository,
     LeadsService,
     LeadStatusService,
+    OpportunityStagesService,
     LeadClosingService,
     LeadImportService,
     LeadContactsService,
@@ -385,6 +389,7 @@ import { LeadWorkflowSyncService } from './lead-workflow-sync.service';
     CustomerImportService,
     CrmAdminService,
     LeadStatusService,
+    OpportunityStagesService,
     LeadsService,
     LeadImportService,
     LeadContactsService,

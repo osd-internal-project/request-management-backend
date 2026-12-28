@@ -176,12 +176,27 @@ describe('a request queued for a team tells the team', () => {
 
     await service.requestHandedOver(
       'req-1',
-      { ...draftBefore, status: 'submitted' },
+      { ...draftBefore, status: 'submitted', receiverOrgUnitId: TEAM },
       { userId: 'u-head', displayName: 'หัวหน้า' },
       'return',
     );
 
     expect(created.map((row) => row.eventType)).not.toContain(
+      'request.team_queued',
+    );
+  });
+
+  it('tells the new team when the requester moves it from another queue', async () => {
+    const { service, created } = serviceWith(queued);
+
+    await service.requestHandedOver(
+      'req-1',
+      { ...draftBefore, status: 'submitted', receiverOrgUnitId: 'ou-other' },
+      requester,
+      'change_receiver',
+    );
+
+    expect(created.map((row) => row.eventType)).toContain(
       'request.team_queued',
     );
   });
@@ -215,5 +230,37 @@ describe('after permission before the work is granted (v1 / no flow)', () => {
     await service.requestQueuedIfWaiting('req-1', { userId: 'u-approver' });
 
     expect(created).toEqual([]);
+  });
+});
+
+describe('the requester sent it to somebody else (25 ธ.ค. 2569)', () => {
+  const sent = {
+    id: 'req-1',
+    companyId: OSD,
+    requestNo: 'OSD-IT-2612-0001',
+    typeName: 'ขอสิทธิ์ระบบ',
+  };
+  const requester = { userId: 'u-requester', displayName: 'สมชาย ใจดี' };
+
+  it('tells whoever had it, with the reason', async () => {
+    const { service, created } = serviceWith(queued);
+
+    await service.requestSentAway(sent, 'u-a', requester, 'ส่งผิดคน');
+
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({
+      userId: 'u-a',
+      eventType: 'request.receiver_changed_notice',
+      title: 'คำขอ OSD-IT-2612-0001 · ขอสิทธิ์ระบบ เปลี่ยนผู้รับแล้ว',
+      body: 'สมชาย ใจดี ส่งคำขอนี้ให้ผู้รับอื่น คุณไม่ต้องดำเนินการต่อ (เหตุผล: ส่งผิดคน)',
+    });
+  });
+
+  it('never the requester themselves', async () => {
+    const { service, created } = serviceWith(queued);
+
+    await service.requestSentAway(sent, 'u-requester', requester, null);
+
+    expect(created).toHaveLength(0);
   });
 });

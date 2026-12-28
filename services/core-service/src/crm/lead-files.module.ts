@@ -9,6 +9,7 @@ import type { ObjectStorage, StorageOptions } from '@request-management/share';
 import { CrmModule } from './crm.module';
 import { LeadFilesService } from './lead-files.service';
 import { LeadFileRepository } from './sales.repositories';
+import { FilesModule } from '../files/files.module';
 
 const refuse = (): Promise<never> =>
   Promise.reject(
@@ -27,7 +28,7 @@ const refuse = (): Promise<never> =>
  * answer `STORAGE_UNAVAILABLE`, as company documents do.
  */
 @Module({
-  imports: [CrmModule],
+  imports: [FilesModule, CrmModule],
   providers: [
     LeadFileRepository,
     LeadFilesService,

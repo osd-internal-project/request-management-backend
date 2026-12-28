@@ -32,6 +32,7 @@ import {
   type PartnerProfileInput,
 } from './partner-rules';
 import { DocumentNumbersService } from '../run-number/document-numbers.service';
+import { FileRegistry } from '../files/file-registry.service';
 
 export const MAX_PARTNER_FILE_BYTES = 25 * 1024 * 1024;
 export const MAX_PARTNER_FILES = 50;
@@ -110,6 +111,7 @@ export class PartnersService {
     private readonly transactions: PrismaTransactionService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly numbers: DocumentNumbersService,
+    private readonly registry: FileRegistry,
   ) {}
 
   // --- reading ------------------------------------------------------------------
@@ -196,8 +198,9 @@ export class PartnersService {
             sizeBytes: true,
             uploadedBy: true,
             uploadedAt: true,
+            storageKey: true,
           },
-        })) as unknown[])
+        })) as { storageKey: string }[])
       : [];
     const now = today();
     return {
@@ -222,7 +225,7 @@ export class PartnersService {
         updatedAt: profile?.updatedAt ?? null,
         updatedBy: profile?.updatedBy ?? null,
       },
-      files,
+      files: await this.registry.numbered(companyId, files),
     };
   }
 
@@ -343,12 +346,19 @@ export class PartnersService {
 
     const fileName = safeFileName(file.originalname);
     const storageKey = `partners/${profile.id}/${randomUUID()}/${fileName}`;
-    await this.storage.put(storageKey, file.buffer, {
-      contentType: file.mimetype || 'application/octet-stream',
-      size: file.size,
+    const stored = await this.registry.store(this.storage, {
+      companyId: companyId,
+      group: 'PARTNER',
+      sourceId: profile.id,
+      storageKey,
+      fileName,
+      mimeType: file.mimetype || 'application/octet-stream',
+      content: file.buffer,
+      uploadedBy: actor.userId,
     });
     try {
       await this.transactions.execute(async (prisma) => {
+        await this.registry.register(stored, { prisma });
         const created = (await this.files.create(
           {
             data: {
@@ -375,6 +385,7 @@ export class PartnersService {
               fileId: created.id,
               category: kind,
               fileName,
+              fileNo: stored.fileNo,
               sizeBytes: file.size,
             },
           },
@@ -415,6 +426,11 @@ export class PartnersService {
         { where: { id: file.id }, data: { deletedAt: new Date() } },
         { prisma },
       );
+      const fileNo = await this.registry.markDeleted(
+        actor.activeCompanyId,
+        file.storageKey,
+        { prisma },
+      );
       await this.audit.record(
         {
           eventType: 'presales.partner.file_removed',
@@ -422,7 +438,7 @@ export class PartnersService {
           ...auditActor(actor),
           resourceType: 'presales_partner',
           resourceId: file.partnerId,
-          before: { fileId: file.id, fileName: file.fileName },
+          before: { fileId: file.id, fileName: file.fileName, fileNo },
         },
         { prisma },
       );

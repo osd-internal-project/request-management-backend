@@ -57,6 +57,7 @@ function harness() {
         Promise.resolve(value),
       ),
     } as never,
+    { findFirst: jest.fn(() => Promise.resolve(null)) } as never,
   );
   return { service, upserts, audits };
 }

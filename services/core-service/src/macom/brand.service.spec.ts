@@ -2,6 +2,7 @@ import type { Principal } from '@request-management/share';
 import { BrandService } from './brand.service';
 import { BrandFilesService } from './brand-files.service';
 import { documentNumbersStub } from '../run-number/document-numbers.stub';
+import { fileRegistryStub } from '../files/file-registry.stub';
 
 const staff = {
   userId: 'u-staff',
@@ -112,6 +113,7 @@ function harness(
     notifications as never,
     audit as never,
     transactions as never,
+    fileRegistryStub(),
   );
   const storage = {
     put: jest.fn(() => Promise.resolve()),
@@ -125,6 +127,7 @@ function harness(
     audit as never,
     storage as never,
     documentNumbersStub(),
+    fileRegistryStub(),
   );
   return { service, files, assets, versions, requests, notifications, storage };
 }
@@ -182,6 +185,7 @@ describe('CD-273 brand library', () => {
       expect.objectContaining({
         data: expect.objectContaining({ versionNo: 3, note: 'สีใหม่' }),
       }),
+      expect.anything(),
     );
     expect(ok.requests.create).toHaveBeenCalledWith(
       expect.objectContaining({

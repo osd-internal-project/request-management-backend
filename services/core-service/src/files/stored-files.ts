@@ -34,16 +34,21 @@ export async function withFileNumbers<T extends { storageKey: string }>(
 }
 
 /**
- * ไฟล์ถูกลบ: แถวทะเบียนยังอยู่ เลขจึงไม่ถูกใช้ซ้ำ.
- * เรียกเมื่อไม่มีแถวอื่นใช้ `storageKey` นี้แล้ว — ไฟล์ของบางโมดูลใช้ร่วมกันหลายแถว.
+ * ไฟล์ถูกลบ: แถวทะเบียนยังอยู่ เลขจึงไม่ถูกใช้ซ้ำ. คืนเลขของไฟล์ไว้ลง audit.
+ * เรียกเมื่อไม่มีแถวอื่นใช้ `storageKey` นี้แล้ว — ตารางที่ใช้ไฟล์ร่วมกันหลายแถว
+ * ให้เรียกผ่าน `FileRegistry.markDeleted`.
  */
 export async function markFileDeleted(
   client: Client,
   companyId: string,
   storageKey: string,
-): Promise<void> {
+): Promise<string | null> {
+  const numbers = await fileNumbersOf(client, companyId, [storageKey]);
+  const fileNo = numbers.get(storageKey) ?? null;
+  if (!fileNo) return null;
   await client.storedFile.updateMany({
     where: { companyId, storageKey, deletedAt: null },
     data: { deletedAt: new Date() },
   });
+  return fileNo;
 }

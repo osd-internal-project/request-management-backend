@@ -11,7 +11,7 @@ function principal(userId = WORKER, company = OSD): Principal {
     userId,
     activeCompanyId: company,
     username: userId,
-    permissions: ['request.complete', 'request.create'],
+    permissions: ['request.work', 'request.create'],
     // Only the fields these paths read.
   } as unknown as Principal;
 }
@@ -137,7 +137,6 @@ function serviceWith(options: {
   const service = new RequestsService(
     {
       findWithType: jest.fn(() => Promise.resolve(options.request)),
-      findOpenChildren: jest.fn(() => Promise.resolve([])),
       findChildTypes: jest.fn(() => Promise.resolve([])),
     } as never,
     {} as never,

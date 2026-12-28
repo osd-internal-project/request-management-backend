@@ -22,10 +22,12 @@ import { KbPortalService } from './kb-portal.service';
 import { KbReviewService } from './kb-review.service';
 import { KbService } from './kb.service';
 import { RunNumberClientModule } from '../run-number/run-number-client.module';
+import { FilesModule } from '../files/files.module';
 
 /** CD-22 KBMS — คลังความรู้ (images and files of articles live in object storage). */
 @Module({
   imports: [
+    FilesModule,
     RunNumberClientModule,
     // CD-265 — the AI log for knowledge owners
     KbAiModule,

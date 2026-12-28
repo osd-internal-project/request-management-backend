@@ -73,7 +73,7 @@ const SEED_ROLES: {
       'request.create',
       'request.read',
       'request.cancel.own',
-      'request.complete',
+      'request.work',
       'request.return',
       'request.hold',
       'approval.decide',
@@ -256,7 +256,7 @@ const SEED_ROLES: {
   },
   {
     // §5.2's destination team — Pricing for a discount request. The only role
-    // §5.4 grants `request.complete`: closing the work is the receiver's call,
+    // §5.4 grants `request.work`: closing the work is the receiver's call,
     // not the approver's, so REQ-08 has no holder at all without this role.
     code: 'receiver',
     name: 'ทีมผู้รับคำขอ',
@@ -266,7 +266,7 @@ const SEED_ROLES: {
       'request.read',
       'request.cancel.own',
       'request.return',
-      'request.complete',
+      'request.work',
       'request.sensitive.read',
       'report.request.read',
       'notification.read',
@@ -285,7 +285,7 @@ const SEED_ROLES: {
       'request.read',
       'request.cancel.own',
       'request.return',
-      'request.complete',
+      'request.work',
       'notification.read',
       'user.read',
       'crm.customer.read',
@@ -318,7 +318,7 @@ const SEED_ROLES: {
       'request.read',
       'request.cancel.own',
       'request.return',
-      'request.complete',
+      'request.work',
       'notification.read',
       'user.read',
       'presales.solution.read',
@@ -379,7 +379,7 @@ const SEED_ROLES: {
       'request.read',
       'request.cancel.own',
       'request.return',
-      'request.complete',
+      'request.work',
       'notification.read',
       'user.read',
       'pm.project.read',
@@ -475,7 +475,7 @@ const SEED_ROLES: {
       'delivery.read',
       'delivery.receivable.read',
       // การเบิก (docs/features/disbursement.md) — accounting checks, pays and clears FI05/FI06; receiving the
-      // request itself is `request.complete`, from `receiver`.
+      // request itself is `request.work`, from `receiver`.
       'disbursement.verify',
       'disbursement.pay',
     ],

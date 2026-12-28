@@ -14,6 +14,8 @@ import type {
   RequestType,
 } from '@prisma/client';
 import { withFileNumbers } from '../files/stored-files';
+import { withMovedPeople, type MovedPeople } from './request-moves';
+import { OPEN_SUB_REQUEST_SELECT, type OpenSubRequest } from './sub-requests';
 
 /** Statuses that still sit in somebody's queue — what auto-receive balances on. */
 const OPEN_FOR_LOAD: readonly RequestStatus[] = [
@@ -264,8 +266,10 @@ type RequestDetailRow = Prisma.RequestGetPayload<{
   include: typeof REQUEST_DETAIL_INCLUDE;
 }>;
 
-export type RequestDetail = Omit<RequestDetailRow, 'attachments'> & {
+export type RequestDetail = Omit<RequestDetailRow, 'attachments' | 'events'> & {
   attachments: (RequestAttachment & { fileNo: string | null })[];
+  /** `moved` names who a hand-over event took the work from and gave it to. */
+  events: (RequestDetailRow['events'][number] & MovedPeople)[];
 };
 
 @Injectable()
@@ -347,6 +351,7 @@ export class RequestRepository extends BaseRepository<
           found.companyId,
           found.attachments,
         ),
+        events: await withMovedPeople(client, found.events),
       }
     );
   }
@@ -374,6 +379,63 @@ export class RequestRepository extends BaseRepository<
       },
       select: { id: true },
     });
+  }
+
+  /**
+   * Whether this person's roles here let them do the work: accept, finish, hand
+   * on. The same answer their own session gets — an active role's permissions,
+   * with a live per-person override on top.
+   */
+  async maySeeWorkThrough(
+    userId: string,
+    companyId: string,
+    at = new Date(),
+  ): Promise<boolean> {
+    return (await this.whoMayWork([userId], companyId, at)).length > 0;
+  }
+
+  /** {@link maySeeWorkThrough} for a whole team at once: the ones who may, in the order given. */
+  async whoMayWork(
+    userIds: readonly string[],
+    companyId: string,
+    at = new Date(),
+  ): Promise<string[]> {
+    if (!userIds.length) return [];
+    const permissionCode = 'request.work';
+    const [byRole, overrides] = await Promise.all([
+      this.prisma.userRole.findMany({
+        where: {
+          userId: { in: [...userIds] },
+          companyId,
+          role: {
+            active: true,
+            permissions: { some: { permissionCode } },
+          },
+        },
+        select: { userId: true },
+      }),
+      this.prisma.userPermissionOverride.findMany({
+        where: {
+          userId: { in: [...userIds] },
+          companyId,
+          permissionCode,
+          revokedAt: null,
+          OR: [{ expiresAt: null }, { expiresAt: { gt: at } }],
+        },
+        select: { userId: true, effect: true },
+      }),
+    ]);
+    const withEffect = (effect: string) =>
+      new Set(
+        overrides.filter((row) => row.effect === effect).map((r) => r.userId),
+      );
+    const revoked = withEffect('REVOKE');
+    const granted = withEffect('GRANT');
+    const holding = new Set(byRole.map((row) => row.userId));
+    return userIds.filter(
+      (userId) =>
+        !revoked.has(userId) && (holding.has(userId) || granted.has(userId)),
+    );
   }
 
   /**
@@ -460,6 +522,24 @@ export class RequestRepository extends BaseRepository<
   }
 
   /**
+   * Whoever had this request before its requester last sent it elsewhere, or
+   * null when they never did. A change made while it waited in a queue moved it
+   * from nobody, so the last one that names somebody answers.
+   */
+  async lastSentAwayFrom(requestId: string): Promise<string | null> {
+    const changes = await this.prisma.requestEvent.findMany({
+      where: { requestId, type: 'RECEIVER_CHANGED' },
+      orderBy: { seq: 'desc' },
+      select: { data: true },
+    });
+    for (const { data } of changes) {
+      const from = (data as { from?: unknown } | null)?.from;
+      if (typeof from === 'string') return from;
+    }
+    return null;
+  }
+
+  /**
    * Requests still open per person, counting each once whether they receive
    * it, hold it, or both — every type in the company.
    */
@@ -490,41 +570,43 @@ export class RequestRepository extends BaseRepository<
     return load;
   }
 
-  /** Direct children still running — what blocks a parent's completion. */
-  findOpenChildren(
-    parentRequestId: string,
+  /** Everything still open under a request, at every level, oldest first. */
+  findOpenDescendants(
+    request: { readonly id: string; readonly companyId: string },
     openStatuses: readonly RequestStatus[],
     option?: TxOption,
-  ): Promise<{ id: string; requestNo: string | null }[]> {
+  ): Promise<OpenSubRequest[]> {
     const client = option?.prisma ?? this.prisma;
 
     return client.request.findMany({
-      where: { parentRequestId, status: { in: [...openStatuses] } },
-      select: { id: true, requestNo: true },
+      where: {
+        companyId: request.companyId,
+        ancestorIds: { has: request.id },
+        status: { in: [...openStatuses] },
+      },
+      select: OPEN_SUB_REQUEST_SELECT,
       orderBy: { createdAt: 'asc' },
     });
   }
 
   findChildTypes(
-    parentRequestId: string,
+    parent: { readonly id: string; readonly companyId: string },
     option?: TxOption,
   ): Promise<
     {
       typeCode: string;
       status: RequestStatus;
       parentStepCode: string | null;
-      requestNo: string | null;
     }[]
   > {
     const client = option?.prisma ?? this.prisma;
 
     return client.request.findMany({
-      where: { parentRequestId },
+      where: { companyId: parent.companyId, parentRequestId: parent.id },
       select: {
         typeCode: true,
         status: true,
         parentStepCode: true,
-        requestNo: true,
       },
     });
   }

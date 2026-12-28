@@ -49,10 +49,12 @@ import { CompanyRepository } from '../crm/product.repositories';
 import { TaskEvidenceService } from './task-evidence.service';
 import { DesignsService } from './designs.service';
 import { TechPlanService } from './tech-plan.service';
+import { FilesModule } from '../files/files.module';
 
 /** The screen-facing routes of {@link PmModule}. */
 @Module({
   imports: [
+    FilesModule,
     PmModule,
     // CD-190 — actual costs: the ERP and approved timesheets
     ErpModule,

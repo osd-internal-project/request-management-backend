@@ -1137,9 +1137,21 @@ export class ApprovalsService {
 
           assertTransition('pending_approval', toStatus);
 
+          // Handed on while it waited for permission: the person made
+          // responsible is the one who accepts it (23 ธ.ค. 2569).
+          const holder =
+            toStatus === 'submitted' &&
+            found.request?.assigneeUserId !== found.request?.requesterId
+              ? found.request?.assigneeUserId
+              : null;
+
           await prisma.request.update({
             where: { id: found.requestId },
-            data: { status: toStatus, updatedBy: actor.userId },
+            data: {
+              status: toStatus,
+              ...(holder ? { receiverUserId: holder } : {}),
+              updatedBy: actor.userId,
+            },
           });
 
           if (stepExit && nextStatus === 'approved') {

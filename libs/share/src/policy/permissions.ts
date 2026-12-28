@@ -22,11 +22,16 @@ export const PERMISSIONS = {
     'request.read.all',
     'request.cancel.own',
     'request.cancel.any',
-    'request.complete',
+    /**
+     * Doing the work of a request: accept, hand on, move its steps, fill in its
+     * forms, attach its files, finish. Named `request.complete` until 28 ธ.ค.
+     * 2569, which read as the last of these alone.
+     */
+    'request.work',
     /**
      * A head hands a team's request to one of the team (17 ธ.ค. 2569): queued
      * work to a named receiver, or work in hand to another member. Its own
-     * permission rather than `request.complete`, which every employee holds.
+     * permission rather than `request.work`, which every employee holds.
      */
     'request.transfer',
     'request.return',
@@ -114,6 +119,20 @@ export const PERMISSIONS = {
     /** เมนูงานส่งมอบ (CD-84) และคลังแบรนด์ (CD-273) — คุมเมนูเท่านั้น, route ยัง `@Authenticated` (2 ธ.ค. 2569). */
     'crm.handover.read',
     'crm.brand.read',
+    /**
+     * การ์ด "เลขหมายที่จอง" (CD-78) บนหน้าโอกาสการขาย (22 ธ.ค. 2569) — ต้องถือคู่กับ
+     * `crm.deal.read` จึงเห็นการ์ดและอ่านรายการได้; จอง/ต่ออายุ/ปล่อยยังต้อง
+     * `crm.deal.manage` ด้วย. ไม่มี twin: integration ใช้ `integration.crm.deal.*` เดิม.
+     */
+    'crm.phonenumber.read',
+    /**
+     * การ์ด "งานขายอัตโนมัติ" บนหน้า Lead และหน้าโอกาสการขาย (23 ธ.ค. 2569) — มุมมอง
+     * debug ของ workflow งานขาย: checklist ต่อขั้น, เหตุที่ติดล่าสุด, ปุ่ม "เริ่ม".
+     * ต้องถือคู่กับสิทธิ์ของหน้า (`crm.lead.read` / `crm.deal.read`); ปุ่ม "เริ่ม" ยังต้อง
+     * `.manage` ของหน้านั้นด้วย. ไม่คัดลอก grant จากสิทธิ์เดิม: เริ่มที่ `admin` แล้วให้
+     * รายบทบาทบนหน้าบทบาท. ไม่มี twin: workflow ใช้ route `crm/ai/*` ของตัวเอง.
+     */
+    'crm.salesautomation.read',
     /**
      * CD-82: ตั้งเป้ายอดขายรายเดือนของพนักงาน/ทีม/ฝ่ายในบริษัท. ปรับเป้าของงวดที่
      * เริ่มแล้วต้องผ่านคำขออนุมัติ (ประเภทตั้งที่ ตั้งค่า CRM) — สิทธิ์นี้ยื่นได้
@@ -351,6 +370,12 @@ export const PERMISSIONS = {
      */
     'admin.integration.manage',
     /**
+     * หน้า migrate ข้อมูลเดิม (14 ธ.ค. 2569): นำเข้าลูกค้า เอกสารขาย โครงการ สินค้า Lead และ
+     * activity จากระบบเดิม โดยไม่ผ่านเลขรัน การอนุมัติ การแจ้งเตือน หรือ ERP. แยกจาก
+     * `admin.crm.manage` เพราะเขียนข้ามหลายโมดูลและย้อนวันที่ได้.
+     */
+    'admin.migration.manage',
+    /**
      * CD-54: ถ้อยคำการแจ้งเตือนต่อเหตุการณ์ของบริษัท — แก้ได้โดยไม่ต้องแก้
      * โปรแกรม. แยกจาก `admin.crm.manage` เพราะข้อความถึงผู้อนุมัติและผู้ยื่น
      * คำขอไม่ใช่การตั้งค่า CRM.
@@ -418,7 +443,7 @@ export const PERMISSIONS = {
     */
     'integration.request.create',
     'integration.request.read',
-    'integration.request.complete',
+    'integration.request.work',
     'integration.request.transfer',
     'integration.request.hold',
     'integration.request.return',
@@ -530,7 +555,7 @@ export const PERMISSIONS = {
  * role may do" or "nothing". Every entry here has a real enforcement point on a
  * single row — a checkbox that decides nothing is worse than no checkbox:
  *
- *   - `request.complete` / `request.hold` — authority `carrier`, in
+ *   - `request.work` / `request.hold` — authority `carrier`, in
  *     `hasAuthority`: receive, assign, hold, resume, complete
  *   - `request.return` / `request.cancel.any` — the `*_or_lead` authorities,
  *     through `leads()`
@@ -550,7 +575,7 @@ export const PERMISSIONS = {
  * the group works exactly as it did before any of this existed.
  */
 export const SCOPE_PERMISSIONS = [
-  'request.complete',
+  'request.work',
   'request.hold',
   'request.return',
   'request.cancel.any',

@@ -13,6 +13,7 @@ import { CompanyMemberRepository } from '../access/company-member.repository';
 import { type DocumentKind, isoDay, issueDateFor } from './document-rules';
 import { DocumentsQueryDto, UpdateDocumentDto } from './documents.dto';
 import { CompanyDocumentRepository } from './documents.repositories';
+import { FileRegistry } from '../files/file-registry.service';
 
 export interface DocumentRow {
   id: string;
@@ -47,6 +48,7 @@ export class DocumentsService {
     private readonly people: CompanyMemberRepository,
     private readonly transactions: PrismaTransactionService,
     private readonly audit: AuditWriter,
+    private readonly registry: FileRegistry,
   ) {}
 
   /**
@@ -95,8 +97,12 @@ export class DocumentsService {
       this.documents.count({ where }),
     ]);
     const names = await this.names(rows.map((row) => row.uploadedBy));
+    const numbers = await this.registry.numbersOf(
+      companyId,
+      rows.map((row) => row.storageKey),
+    );
     return paginated(
-      rows.map((row) => this.view(row, names)),
+      rows.map((row) => this.view(row, names, numbers)),
       query,
       total,
     );
@@ -104,7 +110,11 @@ export class DocumentsService {
 
   async one(companyId: string, id: string, includeArchived = false) {
     const row = await this.require(companyId, id, includeArchived);
-    return this.view(row, await this.names([row.uploadedBy]));
+    return this.view(
+      row,
+      await this.names([row.uploadedBy]),
+      await this.registry.numbersOf(companyId, [row.storageKey]),
+    );
   }
 
   /** Another company's id, or an archived one off the screen, is 404 (SCOPE-03). */
@@ -197,7 +207,11 @@ export class DocumentsService {
     return this.one(actor.activeCompanyId, id, true);
   }
 
-  view(row: DocumentRow, names: Map<string, string>) {
+  view(
+    row: DocumentRow,
+    names: Map<string, string>,
+    numbers: Awaited<ReturnType<FileRegistry['numbersOf']>>,
+  ) {
     return {
       id: row.id,
       run_no: row.runNo,
@@ -206,6 +220,7 @@ export class DocumentsService {
       description: row.description,
       issue_date: isoDay(row.issueDate),
       file_name: row.fileName,
+      file_no: numbers.get(row.storageKey) ?? null,
       mime_type: row.mimeType,
       size_bytes: row.sizeBytes,
       uploaded_by: {

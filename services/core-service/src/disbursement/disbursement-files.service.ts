@@ -12,7 +12,6 @@ import {
 import type { ObjectStorage } from '@request-management/share';
 import { safeFileName } from '../requests/attachments.service';
 import { FileRegistry } from '../files/file-registry.service';
-import { markFileDeleted } from '../files/stored-files';
 import { DisbursementFileRepository } from './disbursement.repositories';
 import { DisbursementsService } from './disbursements.service';
 
@@ -81,10 +80,15 @@ export class DisbursementFilesService {
     const id = randomUUID();
     const name = safeFileName(file.originalname);
     const key = `disbursements/${row.id}/${id}/${name}`;
-    const fileNo = await this.registry.issue(row.companyId, 'DISBURSEMENT', id);
-    await this.storage.put(key, file.buffer, {
-      contentType: file.mimetype,
-      size: file.size,
+    const stored = await this.registry.store(this.storage, {
+      companyId: row.companyId,
+      group: 'DISBURSEMENT',
+      sourceId: row.id,
+      storageKey: key,
+      fileName: name,
+      mimeType: file.mimetype,
+      content: file.buffer,
+      uploadedBy: actor.userId,
     });
     try {
       await this.transactions.execute(async (prisma) => {
@@ -100,17 +104,7 @@ export class DisbursementFilesService {
             uploadedBy: actor.userId,
           },
         });
-        await this.registry.register(prisma, {
-          companyId: row.companyId,
-          fileNo,
-          storageKey: key,
-          fileName: name,
-          mimeType: file.mimetype,
-          sizeBytes: file.size,
-          sourceType: 'DISBURSEMENT',
-          sourceId: row.id,
-          uploadedBy: actor.userId,
-        });
+        await this.registry.register(stored, { prisma });
         await this.audit.record(
           {
             eventType: 'disbursement.file_attached',
@@ -118,7 +112,7 @@ export class DisbursementFilesService {
             ...auditActor(actor),
             resourceType: 'disbursement',
             resourceId: row.id,
-            after: { fileId: id, kind, fileName: name, fileNo },
+            after: { fileId: id, kind, fileName: name, fileNo: stored.fileNo },
           },
           { prisma },
         );
@@ -159,7 +153,11 @@ export class DisbursementFilesService {
         where: { id: file.id },
         data: { deletedAt: new Date(), deletedBy: actor.userId },
       });
-      await markFileDeleted(prisma, row.companyId, file.storageKey);
+      const fileNo = await this.registry.markDeleted(
+        row.companyId,
+        file.storageKey,
+        { prisma },
+      );
       await this.audit.record(
         {
           eventType: 'disbursement.file_removed',
@@ -167,7 +165,7 @@ export class DisbursementFilesService {
           ...auditActor(actor),
           resourceType: 'disbursement',
           resourceId: row.id,
-          before: { fileId: file.id, fileName: file.fileName },
+          before: { fileId: file.id, fileName: file.fileName, fileNo },
         },
         { prisma },
       );
@@ -184,8 +182,7 @@ export class DisbursementFilesService {
     }
     const mayPay = actor.permissions.includes(PAY);
     const isRequester = actor.userId === requesterId;
-    const allowed =
-      kind === 'PAYMENT_SLIP' ? mayPay : isRequester || mayPay;
+    const allowed = kind === 'PAYMENT_SLIP' ? mayPay : isRequester || mayPay;
     if (!allowed) {
       throw new AppError('FORBIDDEN', 'ไม่มีสิทธิ์แนบไฟล์ชนิดนี้');
     }

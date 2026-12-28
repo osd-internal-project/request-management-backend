@@ -1,6 +1,7 @@
 import type { Principal } from '@request-management/share';
 import { ContentService } from './content.service';
 import { documentNumbersStub } from '../run-number/document-numbers.stub';
+import { fileRegistryStub } from '../files/file-registry.stub';
 
 const actor = {
   userId: 'u-mkt',
@@ -105,6 +106,7 @@ function harness(
     config as never,
     configs as never,
     documentNumbersStub(),
+    fileRegistryStub(),
   );
   return { service, items, notifications, tx };
 }
