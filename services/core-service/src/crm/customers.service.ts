@@ -326,6 +326,7 @@ export class CustomersService {
               state: true,
               dueAt: true,
               breachedAt: true,
+              dueFixed: true,
               responseDueAt: true,
               respondedAt: true,
               responseBreachedAt: true,

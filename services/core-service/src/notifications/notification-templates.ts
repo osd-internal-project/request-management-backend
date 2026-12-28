@@ -190,8 +190,15 @@ export const NOTIFICATION_TEMPLATES: readonly TemplateDefinition[] = [
     eventType: 'sla.warning',
     label: 'คำขอใกล้ครบกำหนด SLA',
     title: 'คำขอใกล้ครบกำหนด SLA',
-    body: 'คำขอ {{request_no}} จะครบกำหนดภายใน 4 ชั่วโมง',
-    variables: { request_no: REQUEST_NO },
+    body: 'คำขอ {{request_no}} จะครบกำหนดในอีก {{time_left}} (ครบ {{due_at}})',
+    variables: {
+      request_no: REQUEST_NO,
+      time_left: {
+        label: 'เวลาที่เหลือถึงกำหนด',
+        sample: '3 ชั่วโมง 20 นาที',
+      },
+      due_at: { label: 'วันเวลาที่ครบกำหนด', sample: '15/01/2570 17:30' },
+    },
   },
   {
     eventType: 'sla.breached',
