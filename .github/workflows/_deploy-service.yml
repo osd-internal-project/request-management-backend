@@ -171,6 +171,28 @@ jobs:
           kubectl rollout status deployment/${{ steps.n.outputs.app }} -n ${{ steps.n.outputs.ns }}
           kubectl get pods -n ${{ steps.n.outputs.ns }} -l app=${{ steps.n.outputs.app }}
 
+      # Why an IAM login fails, for whoever has no kubectl. Annotations are
+      # readable without signing in, so only these fixed messages are printed:
+      # never a token, a secret or an email.
+      - name: Report IAM Login Errors
+        if: inputs.deploy_env == 'uat' && inputs.image_name == 'request-user-be'
+        continue-on-error: true
+        run: |
+          IAM="https://auth.beta.bizcuit.net/auth/v1/connect-the-dot/jwks"
+          NET=$(curl -sS -m 15 -o /dev/null -w 'HTTP %{http_code}' "$IAM" 2>&1 | tr '\n' ' ' | cut -c1-200)
+          echo "::notice title=Runner to IAM::${NET}"
+
+          LINES=$(kubectl logs -n "${{ steps.n.outputs.ns }}" "deployment/${{ steps.n.outputs.app }}" --tail=20000 \
+            | sed 's/\x1b\[[0-9;]*m//g' \
+            | grep -oE 'IAM token endpoint: .*|IAM answered without .*|IAM login unusable: .*|IAM logout did not complete: .*|USER_IDENTITY_CONFLICT|The column .* does not exist|Unique constraint failed on the fields: .*' \
+            | sed -E 's/[[:alnum:]._%+-]+@[[:alnum:].-]+/<email>/g' \
+            | cut -c1-200 | sort | uniq -c | sort -rn | head -8 || true)
+          if [ -z "$LINES" ]; then
+            echo "::notice title=user-service log::no IAM error since this pod started"
+          else
+            while IFS= read -r line; do echo "::warning title=user-service log::${line}"; done <<< "$LINES"
+          fi
+
       - name: Tag Deployment
         run: |
           git config user.name "github-actions[bot]"
