@@ -199,12 +199,14 @@ export class AppError extends Error {
     readonly code: ErrorCode,
     message: string,
     readonly details: readonly ErrorDetail[] = [],
+    /** For the one case where the contract answers a code with another status. */
+    private readonly status?: HttpStatus,
   ) {
     super(message);
     this.name = 'AppError';
   }
 
   get httpStatus(): HttpStatus {
-    return ErrorCatalog[this.code];
+    return this.status ?? ErrorCatalog[this.code];
   }
 }

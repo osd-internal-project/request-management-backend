@@ -166,6 +166,7 @@ export class RequestApiService {
       {
         type_code: dto.type_code,
         form_data: dto.form_data,
+        needed_by_date: dto.needed_by_date,
         receiver_user_id: dto.receiver_user_id,
         receiver_org_unit_id: dto.receiver_org_unit_id,
         parent_request_id: dto.parent_request_id,
@@ -558,12 +559,16 @@ export class RequestApiService {
     // `update` also edits a request already sent; one that cannot be submitted
     // must not have its form changed before `submit` refuses it.
     if (
-      dto.form_data &&
+      (dto.form_data || dto.needed_by_date !== undefined) &&
       ['draft', 'returned'].includes(
         (await this.requests.findOne(id, actor)).status,
       )
     ) {
-      await this.requests.update(id, { form_data: dto.form_data }, actor);
+      await this.requests.update(
+        id,
+        { form_data: dto.form_data, needed_by_date: dto.needed_by_date },
+        actor,
+      );
     }
 
     await this.requests.submit(id, actor, authorization);

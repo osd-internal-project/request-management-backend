@@ -101,6 +101,19 @@ import { OrgUnitRepository } from '../access/org-unit.repository';
 import { SlaService, type ClockSubject } from '../sla/sla.service';
 import { applyComputedFields } from './computed-fields';
 import {
+  answersWithNeededBy,
+  isNeededByKey,
+  isPastDay,
+  NEEDED_BY_FIELD,
+  NEEDED_BY_TITLE,
+  neededByChangedIn,
+  neededByEdit,
+  neededByOf,
+  pastNeededBy,
+  requiresNeededBy,
+  takeNeededBy,
+} from './needed-by-date';
+import {
   formChanges,
   lockedFieldsOf,
   RECEIVER_LIVE_EDIT,
@@ -742,6 +755,10 @@ export class RequestsService {
 
   async create(dto: CreateRequestDto, actor: Principal) {
     const type = await this.requireType(dto.type_code, actor.activeCompanyId);
+    const { neededByDate = null, answers } = takeNeededBy(
+      dto.needed_by_date,
+      dto.form_data,
+    );
 
     if (dto.parent_request_id) {
       await this.assertUsableParent(dto.parent_request_id, actor);
@@ -783,8 +800,9 @@ export class RequestsService {
             // CD-80 — computed fields are the system's, never the caller's.
             formData: applyComputedFields(
               flowV2 ? firstStep(toFlow(flowV2)).formSchema : type.formSchema,
-              dto.form_data ?? {},
+              answers,
             ) as Prisma.InputJsonValue,
+            neededByDate,
             refType: dto.ref_type ?? null,
             refId: dto.ref_id ?? null,
             severity: dto.severity ?? null,
@@ -940,14 +958,18 @@ export class RequestsService {
 
     // Answers merge rather than replace: a field masked from this viewer never
     // reached their screen, and a full replace would delete it.
-    const incoming = dto.form_data
-      ? { ...asRecord(found.formData), ...dto.form_data }
-      : undefined;
+    const { form: incoming, change: neededBy } = neededByEdit(
+      found,
+      dto.needed_by_date,
+      dto.form_data,
+    );
     const formData = incoming
       ? applyComputedFields(schema, incoming)
       : undefined;
     const changes = formData
-      ? formChanges(schema, found.formData, formData)
+      ? formChanges(schema, found.formData, formData).filter(
+          (change) => !isNeededByKey(change.field),
+        )
       : [];
     if (live) this.assertUnlocked(changes, await this.lockedFieldsFor(found));
 
@@ -985,6 +1007,7 @@ export class RequestsService {
               ...(formData
                 ? { formData: formData as Prisma.InputJsonValue }
                 : {}),
+              ...(neededBy ? { neededByDate: neededBy.neededByDate } : {}),
               ...(dto.ref_type !== undefined ? { refType: dto.ref_type } : {}),
               ...(dto.ref_id !== undefined ? { refId: dto.ref_id } : {}),
               ...(dto.severity !== undefined ? { severity: dto.severity } : {}),
@@ -1002,10 +1025,13 @@ export class RequestsService {
           throw staleOr(error);
         });
 
-      const fields = [...changes, ...settingChanges(found, row)];
+      const dated = neededBy ? [neededBy.field] : [];
+      const fields = [...changes, ...settingChanges(found, row), ...dated];
       // A draft is autosaved and nobody else is waiting on it yet.
       if (found.status !== 'draft' && fields.length) {
         await this.recordEdit(prisma, found, actor, 'requester', { fields });
+      } else {
+        await this.recordNeededByEdit(prisma, found, actor, dated);
       }
       return row;
     });
@@ -1019,6 +1045,20 @@ export class RequestsService {
       );
     }
     return updated;
+  }
+
+  /**
+   * v2 sends a request back to a `draft` step too. A new date there is on
+   * record, because the resubmit asks whether it changed (`assertNeededBy`).
+   */
+  private async recordNeededByEdit(
+    prisma: Prisma.TransactionClient,
+    found: RequestWithType,
+    actor: Principal,
+    fields: readonly FieldChange[],
+  ): Promise<void> {
+    if (!found.requestNo || !fields.length) return;
+    await this.recordEdit(prisma, found, actor, 'requester', { fields });
   }
 
   /**
@@ -1356,6 +1396,10 @@ export class RequestsService {
     }
     const companyId = resolveTargetCompany(actor, dto.company_id);
     const type = await this.requireType(dto.type_code, companyId);
+    const { neededByDate = null, answers } = takeNeededBy(
+      dto.needed_by_date,
+      dto.form_data,
+    );
     const requesterId =
       dto.requester_user_id ?? (await this.systemRequesterFor(key, companyId));
     // SCOPE-02 — the requester's group at submit, as the screen path snapshots it;
@@ -1374,8 +1418,9 @@ export class RequestsService {
         requesterOrgUnitId,
         formData: applyComputedFields(
           type.formSchema,
-          dto.form_data ?? {},
+          answers,
         ) as Prisma.InputJsonValue,
+        neededByDate,
         refType: dto.ref_type ?? null,
         refId: dto.ref_id ?? null,
         severity: dto.severity ?? null,
@@ -1478,6 +1523,11 @@ export class RequestsService {
     authorization: string,
   ): Promise<{ detail: RequestDetail; statusToken: string }> {
     const type = await this.requireType(input.typeCode, input.companyId);
+    // A channel's form has only its own fields, so the date comes under an old name.
+    const { neededByDate = null, answers } = takeNeededBy(
+      undefined,
+      input.formData,
+    );
     const statusToken = randomBytes(24).toString('base64url');
     const requesterOrgUnitId = await this.orgUnits.unitOfMember(
       input.requesterUserId,
@@ -1493,8 +1543,9 @@ export class RequestsService {
         requesterOrgUnitId,
         formData: applyComputedFields(
           type.formSchema,
-          input.formData,
+          answers,
         ) as Prisma.InputJsonValue,
+        neededByDate,
         refType: input.ref?.type ?? null,
         refId: input.ref?.id ?? null,
         severity: input.severity ?? null,
@@ -3238,7 +3289,7 @@ export class RequestsService {
         */
         chart_owner_user_id: stage.chartOwnerOf(before),
         // Step answers too, so a level condition can read what a step recorded.
-        payload: answersOf(before.formData, before.stepFormData),
+        payload: answersOf(answersWithNeededBy(before), before.stepFormData),
       },
       actor,
       authorization,
@@ -3505,6 +3556,7 @@ export class RequestsService {
       formData: before.formData as Record<string, unknown>,
       refRequired: before.requestType.refRequired,
       refId: before.refId,
+      neededByDate: neededByOf(before),
       attachmentCodes: before.attachments
         .filter((attachment) => !attachment.deletedAt)
         .map((attachment) => attachment.docCode ?? ''),
@@ -3514,6 +3566,8 @@ export class RequestsService {
       before.requestType.formSchema,
       before.formData,
     );
+
+    await this.assertNeededBy(before, before.requestType.formSchema);
 
     // CD-67 — a case type must carry a severity before its clocks start.
     if (!before.severity) {
@@ -3563,6 +3617,7 @@ export class RequestsService {
           requestNo,
           status: 'submitted',
           submittedAt: now,
+          ...neededByColumn(before),
           ...(flow ? { flowVersionId: flow.id } : {}),
           // §7: running work keeps the rules it started under.
           typeSnapshot,
@@ -3639,6 +3694,38 @@ export class RequestsService {
     );
 
     return this.requests.findDetail(id) as Promise<RequestDetail>;
+  }
+
+  /**
+   * วันที่ต้องการ at a submit (user decision 28 ธ.ค. 2569): there when the form
+   * insists on it, and not already over. A resubmit is asked the second only when
+   * the date changed since — a request returned past its own day may go back with
+   * it, and still counts as late.
+   */
+  private async assertNeededBy(
+    before: RequestWithType,
+    formSchema: unknown,
+  ): Promise<void> {
+    const date = neededByOf(before);
+    if (!date) {
+      if (!requiresNeededBy(formSchema)) return;
+      throw new AppError('REQ_FIELD_MISSING', 'กรอกข้อมูลบังคับไม่ครบ', [
+        { field: NEEDED_BY_FIELD, reason: NEEDED_BY_TITLE },
+      ]);
+    }
+
+    const { slaCoverage } = before.requestType;
+    const now = new Date();
+    // Not over even at the day's first minute: nothing to look up.
+    if (!isPastDay(date, now, slaCoverage, 0)) return;
+    const workdayEnd = await this.requests.workdayEndMinuteOf(before.companyId);
+    if (!isPastDay(date, now, slaCoverage, workdayEnd)) return;
+
+    const edits = before.requestNo
+      ? await this.requests.editsSinceSubmit(before.id)
+      : null;
+    if (edits && !neededByChangedIn(edits, date)) return;
+    throw pastNeededBy();
   }
 
   /** REQ-02: issued once, at the first submit; a resubmit keeps its number. */
@@ -4067,7 +4154,7 @@ export class RequestsService {
     const next = nextForward(
       flow,
       current.code,
-      answersOf(before.formData, before.stepFormData),
+      answersOf(answersWithNeededBy(before), before.stepFormData),
     );
     if (!next || next !== dto.to_step) {
       throw new AppError(
@@ -4227,7 +4314,7 @@ export class RequestsService {
       : nextForward(
           flow,
           current.code,
-          answersOf(before.formData, before.stepFormData),
+          answersOf(answersWithNeededBy(before), before.stepFormData),
         );
 
     // A `submitted` step goes forward only by `receive`; `advance` may only send it back.
@@ -4257,6 +4344,9 @@ export class RequestsService {
         actor,
       );
       await this.assertReceivable(before);
+    }
+    if (submitting) {
+      await this.assertNeededBy(before, firstStep(flow).formSchema);
     }
     // CD-67 — a case type must carry a severity before its clocks start.
     if (submitting && !before.severity) {
@@ -4357,6 +4447,7 @@ export class RequestsService {
       formData: isFirst
         ? (request.formData as Record<string, unknown>)
         : asRecord(asRecord(request.stepFormData)[step.code]),
+      ...(isFirst ? { neededByDate: neededByOf(request) } : {}),
       refRequired: isFirst && request.requestType.refRequired,
       refId: request.refId,
       attachmentCodes: request.attachments
@@ -4385,6 +4476,7 @@ export class RequestsService {
       data: {
         requestNo,
         submittedAt: now,
+        ...neededByColumn(before),
         ...(typeSnapshot ? { typeSnapshot } : {}),
         ...(before.requestNo ? {} : { slaRules: SLA_RULES }),
         updatedBy: actor.userId,
@@ -4447,7 +4539,7 @@ export class RequestsService {
     const next = nextForward(
       flow,
       current.code,
-      answersOf(before.formData, before.stepFormData),
+      answersOf(answersWithNeededBy(before), before.stepFormData),
     );
     if (!next) {
       throw new AppError('REQ_STEP_INVALID', 'ขั้นนี้ไม่มีขั้นถัดไป');
@@ -4591,24 +4683,28 @@ export class RequestsService {
     const code = before.currentStepCode;
     const schema = stepOf(flow, code).formSchema;
     const stepFormData = asRecord(before.stepFormData);
-    // CD-80 — computed fields are the system's, never the caller's.
-    const data: Prisma.RequestUpdateInput =
+    const own =
       firstStep(flow).code === code
-        ? {
-            formData: applyComputedFields(schema, {
-              ...asRecord(before.formData),
+        ? neededByEdit(before, undefined, dto.data)
+        : null;
+    // CD-80 — computed fields are the system's, never the caller's.
+    const data: Prisma.RequestUpdateInput = own
+      ? {
+          formData: applyComputedFields(
+            schema,
+            own.form ?? {},
+          ) as Prisma.InputJsonValue,
+          ...(own.change ? { neededByDate: own.change.neededByDate } : {}),
+        }
+      : {
+          stepFormData: {
+            ...stepFormData,
+            [code]: applyComputedFields(schema, {
+              ...asRecord(stepFormData[code]),
               ...dto.data,
-            }) as Prisma.InputJsonValue,
-          }
-        : {
-            stepFormData: {
-              ...stepFormData,
-              [code]: applyComputedFields(schema, {
-                ...asRecord(stepFormData[code]),
-                ...dto.data,
-              }),
-            } as Prisma.InputJsonValue,
-          };
+            }),
+          } as Prisma.InputJsonValue,
+        };
 
     await this.transactions.execute(async (prisma) => {
       await prisma.request.update({
@@ -4626,6 +4722,11 @@ export class RequestsService {
         },
         { prisma },
       );
+      if (own?.change) {
+        await this.recordNeededByEdit(prisma, before, actor, [
+          own.change.field,
+        ]);
+      }
     });
 
     return this.findOne(before.id, actor);
@@ -4901,7 +5002,7 @@ export class RequestsService {
       forward: nextForward(
         flow,
         request.currentStepCode,
-        answersOf(request.formData, request.stepFormData),
+        answersOf(answersWithNeededBy(request), request.stepFormData),
       ),
       backward: backwardOptions(flow, request.currentStepCode),
       is_last: isLastStep(flow, request.currentStepCode),
@@ -5585,6 +5686,7 @@ function assertAnswersOnly(dto: UpdateRequestDto): void {
       'ref_id',
       'receiver_user_id',
       'receiver_org_unit_id',
+      'needed_by_date',
     ] as const
   ).filter((key) => dto[key] !== undefined);
   if (!others.length) return;
@@ -5593,6 +5695,15 @@ function assertAnswersOnly(dto: UpdateRequestDto): void {
     'หลังส่งแล้วแก้ได้เฉพาะคำตอบในฟอร์ม',
     others.map((field) => ({ field, reason: 'locked_after_submit' })),
   );
+}
+
+/**
+ * What a submit writes for a request whose date is still only in its form — a
+ * draft or a return from before the column. The form itself is left as it is.
+ */
+function neededByColumn(request: RequestWithType): { neededByDate?: Date } {
+  const date = request.neededByDate ? null : neededByOf(request);
+  return date ? { neededByDate: date } : {};
 }
 
 /** The columns besides `formData` that a draft or returned edit may change. */

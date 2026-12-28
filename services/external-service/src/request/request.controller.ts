@@ -365,7 +365,7 @@ export class RequestController {
       '| `reopen` | `reason` — ผู้ขอส่งงานที่เสร็จสิ้นแล้วกลับไปให้ผู้รับผิดชอบคนเดิมแก้ |\n' +
       '| `complete` | `receiver_form_data` — **คนละฟอร์มกับตอนเปิดคำขอ** |\n' +
       '| `return` | `reason_code` จาก `return_reason_codes` ของประเภทนั้น + `note` (ประเภทที่ไม่มีรายการ: `note` อย่างเดียว) |\n' +
-      '| `resubmit` | `form_data` **ทั้งใบ** ระบบแทนที่ทั้งก้อนแล้วตรวจ required ใหม่ |\n' +
+      '| `submit`, `resubmit` | `form_data` **ทั้งใบ** ระบบแทนที่ทั้งก้อนแล้วตรวจ required ใหม่ · `needed_by_date` วันที่ต้องการ (ไม่ส่ง = คงวันเดิม) |\n' +
       '| `change_receiver` | `receiver_user_id` และ/หรือ `receiver_org_unit_id` อย่างน้อยหนึ่งอย่าง (ผู้ขอ; ตอนถูกส่งกลับหรือยังไม่มีใครรับ) |\n' +
       '| `approve` | `note` |\n' +
       '| `reject`, `send_back` | `note` **บังคับ** ว่างแล้วได้ `400 VALIDATION_FAILED` |\n' +

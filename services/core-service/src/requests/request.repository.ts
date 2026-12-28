@@ -14,6 +14,7 @@ import type {
   RequestType,
 } from '@prisma/client';
 import { withFileNumbers } from '../files/stored-files';
+import { DEFAULT_CALENDAR } from '../sla/business-hours';
 import { withMovedPeople, type MovedPeople } from './request-moves';
 import { OPEN_SUB_REQUEST_SELECT, type OpenSubRequest } from './sub-requests';
 
@@ -536,6 +537,32 @@ export class RequestRepository extends BaseRepository<
     return manager?.status === 'ACTIVE' && manager.companies.length
       ? manager.id
       : null;
+  }
+
+  /** The minute the company's workday ends, on the default calendar when it set none. */
+  async workdayEndMinuteOf(companyId: string): Promise<number> {
+    const stored = await this.prisma.holidayCalendar.findUnique({
+      where: { companyId },
+      select: { workdayEndMinute: true },
+    });
+    return stored?.workdayEndMinute ?? DEFAULT_CALENDAR.workdayEndMinute;
+  }
+
+  /** What was edited since the request was last submitted, oldest first. */
+  async editsSinceSubmit(requestId: string): Promise<unknown[]> {
+    const rows = await this.prisma.requestEvent.findMany({
+      where: {
+        requestId,
+        type: { in: ['request.submitted', 'request.edited'] },
+      },
+      orderBy: { seq: 'desc' },
+      select: { type: true, data: true },
+    });
+    const submitted = rows.findIndex((row) => row.type === 'request.submitted');
+    return rows
+      .slice(0, submitted < 0 ? undefined : submitted)
+      .map((row) => row.data)
+      .reverse();
   }
 
   /**

@@ -18,6 +18,7 @@ import { ResolvedApprover, assertStepOneResolvable } from './approval-chain';
 import { snapshotHash } from './snapshot';
 import { assertTransition } from '../requests/request-state-machine';
 import { evaluateCondition } from '../requests/request-flow';
+import { answersWithNeededBy } from '../requests/needed-by-date';
 import { nextRequestEventSeq } from '../requests/request-event-seq';
 import { RequestFlowService } from '../request-flow/request-flow.service';
 import { SlaService } from '../sla/sla.service';
@@ -254,6 +255,7 @@ export class ApprovalsService {
             flowVersionId: true,
             currentStepCode: true,
             formData: true,
+            neededByDate: true,
             stepFormData: true,
             completedAt: true,
           },
@@ -273,7 +275,10 @@ export class ApprovalsService {
           workerId: request.assigneeUserId ?? request.receiverUserId,
           // Checked by `assertValidLevels` when the flow was published.
           levels: step.approvalLevels as MatrixLevel[],
-          payload: answersOf(request.formData, request.stepFormData),
+          payload: answersOf(
+            answersWithNeededBy(request),
+            request.stepFormData,
+          ),
           requestId,
         },
         actor,
