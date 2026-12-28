@@ -29,6 +29,7 @@ import {
   SLA_RULES,
 } from './request-rules';
 import { followUpDate } from './request-hold';
+import { systemActor } from './system-actor';
 import {
   assertTransition,
   OPEN_STATUSES,
@@ -79,7 +80,13 @@ import {
   type Flow,
   type FlowStep,
 } from './request-flow';
-import { holderOf, isSubmitMove, roleOf, scopeOf } from './request-flow-v2';
+import {
+  asksNothing,
+  holderOf,
+  isSubmitMove,
+  roleOf,
+  scopeOf,
+} from './request-flow-v2';
 import {
   goesWithMain,
   labelOf,
@@ -135,7 +142,10 @@ import {
   severityTargetProblems,
 } from '../sla/severity';
 import { ApprovalsService } from '../approvals/approvals.service';
-import { NotificationsService } from '../notifications/notifications.service';
+import {
+  NotificationsService,
+  type RequestProgress,
+} from '../notifications/notifications.service';
 import { DomainEventsService } from '../events/domain-events.service';
 import { DOMAIN_EVENTS } from '../events/event-catalog';
 import {
@@ -2096,9 +2106,11 @@ export class RequestsService {
    * Also how somebody handed work mid-way takes it on (`acceptHandOver`).
    */
   async receive(id: string, actor: Principal) {
-    return this.announcingHandOver(id, actor, 'receive', () =>
+    const received = await this.announcingHandOver(id, actor, 'receive', () =>
       this.receiveAction(id, actor),
     );
+    await this.announceProgress(id, 'received', actor);
+    return received;
   }
 
   private async receiveAction(id: string, actor: Principal) {
@@ -3208,7 +3220,7 @@ export class RequestsService {
         '',
       ));
 
-    return this.transactions.execute(async (prisma) => {
+    const closed = await this.transactions.execute(async (prisma) => {
       if (before.status === 'completed') {
         await this.acceptBeforeClose(prisma, before, actor, hasMatrix);
       }
@@ -3251,6 +3263,121 @@ export class RequestsService {
 
       return updated;
     });
+    await this.announceProgress(id, 'closed', actor, dto.note);
+    return closed;
+  }
+
+  /**
+   * Closes finished work its requester never answered (user decision 28 ธ.ค.
+   * 2569, ข้อ 3), with everything their own close does and `request.auto_closed`
+   * on the timeline as the system's step. Called by `RequestFollowUpService`,
+   * never by a route.
+   *
+   * `seen` is the request as the sweep read it: anything that moved since
+   * answers `false` and is left alone. A step that still needs an answer, or a
+   * module holding the request, throws like it does to the requester.
+   */
+  async closeUnanswered(
+    id: string,
+    seen: Pick<RequestWithType, 'status' | 'currentStepCode' | 'completedAt'>,
+    waitedDays: number,
+  ): Promise<boolean> {
+    const before = await this.requests.findWithType(id);
+    const moved =
+      before?.status !== seen.status ||
+      before.currentStepCode !== seen.currentStepCode ||
+      before.completedAt?.getTime() !== seen.completedAt?.getTime();
+    if (!before || moved) return false;
+    if (!followsSlaRules(before)) {
+      throw new AppError(
+        'REQ_STATE_INVALID',
+        'คำขอนี้ยื่นก่อนกติกาปิดอัตโนมัติ ระบบไม่ปิดให้',
+      );
+    }
+    assertTransition(before.status, 'closed');
+
+    const actor = systemActor(before.companyId);
+    const flow = await this.flowV2Of(before);
+    const step = flow ? stepOf(flow, before.currentStepCode) : null;
+    if (flow && step) {
+      if (!isLastStep(flow, step.code) || !asksNothing(step)) {
+        throw new AppError(
+          'REQ_STEP_INVALID',
+          'ขั้นนี้ยังต้องให้ผู้ขอดำเนินการ ระบบไม่ปิดให้',
+          [{ field: 'step', reason: step.code }],
+        );
+      }
+      await this.assertStepDoneV2(before, flow, step);
+      await this.runGuards('advance', before, {
+        from: step.code,
+        to: END_STEP,
+        backward: false,
+      });
+    }
+    // Reads this service's own matrix table, as `close` does.
+    const hasMatrix =
+      before.status === 'completed' &&
+      (await this.approvals.hasPublishedMatrix(
+        AFTER_WORK.subjectOf(before.typeCode),
+        before.companyId,
+        '',
+      ));
+
+    const closed = await this.transactions.execute(async (prisma) => {
+      // First, and conditional: it locks the row, so a requester closing or
+      // sending the work back at this moment, or a second pod, wins or waits.
+      const taken = await prisma.request.updateMany({
+        where: {
+          id,
+          companyId: before.companyId,
+          status: before.status,
+          currentStepCode: before.currentStepCode,
+          completedAt: before.completedAt,
+        },
+        data: step
+          ? { updatedBy: actor.userId }
+          : {
+              status: 'closed',
+              closedAt: new Date(),
+              updatedBy: actor.userId,
+            },
+      });
+      if (taken.count !== 1) return false;
+
+      if (step) {
+        await this.flows.finishV2(prisma, before, step, actor);
+        await this.sla.stop(prisma, id, 'met');
+      } else if (before.status === 'completed') {
+        await this.acceptBeforeClose(prisma, before, actor, hasMatrix);
+      }
+
+      await this.recordEvent(prisma, {
+        requestId: id,
+        type: 'request.auto_closed',
+        actor,
+        fromStatus: before.status,
+        toStatus: 'closed',
+        data: { reason: 'requester_silent', waited_days: waitedDays },
+      });
+      await this.audit.record(
+        {
+          eventType: 'request.closed',
+          companyId: before.companyId,
+          ...auditActor(actor),
+          resourceType: 'request',
+          resourceId: id,
+          before: { status: before.status },
+          after: { status: 'closed', reason: 'requester_silent' },
+        },
+        { prisma },
+      );
+      return true;
+    });
+    if (!closed) return false;
+
+    if (step) await this.flows.announceV2(id, before);
+    await this.announceProgress(id, 'auto_closed', null, String(waitedDays));
+    return true;
   }
 
   /**
@@ -4778,6 +4905,7 @@ export class RequestsService {
     if (requestNo) await this.emitSubmitted(before, requestNo);
     await this.flows.announceV2(before.id, before);
     if (opened) await this.approvals.openStepCaseV2(before.id, actor);
+    if (!target) await this.announceProgress(before.id, 'closed', actor);
 
     return this.findOne(before.id, actor);
   }
@@ -5124,7 +5252,7 @@ export class RequestsService {
     assertTransition(before.status, 'on_hold');
     const holdUntil = followUpDate(dto.follow_up_date);
 
-    return this.transactions.execute(async (prisma) => {
+    const held = await this.transactions.execute(async (prisma) => {
       const updated = await prisma.request
         .update({
           where: { id, ...heldAsRead(before) },
@@ -5166,6 +5294,8 @@ export class RequestsService {
 
       return updated;
     });
+    await this.announceProgress(id, 'held', actor, dto.reason);
+    return held;
   }
 
   /** Resumes held work; the clock owes the same remaining hours as before. */
@@ -5186,7 +5316,7 @@ export class RequestsService {
     }
     assertTransition(before.status, 'in_progress');
 
-    return this.transactions.execute(async (prisma) => {
+    const resumed = await this.transactions.execute(async (prisma) => {
       const updated = await prisma.request
         .update({
           where: { id, ...heldAsRead(before) },
@@ -5226,6 +5356,8 @@ export class RequestsService {
 
       return updated;
     });
+    await this.announceProgress(id, 'resumed', actor, dto.note);
+    return resumed;
   }
 
   // --- REQ-08: reads ------------------------------------------------------
@@ -5489,6 +5621,7 @@ export class RequestsService {
     if ((found as { requesterId: string }).requesterId !== actor.userId) {
       await this.sla.markResponded(id);
     }
+    await this.announceProgress(id, 'commented', actor, dto.body);
     return comment;
   }
 
@@ -5799,6 +5932,30 @@ export class RequestsService {
       );
     }
     return result;
+  }
+
+  /** Tells the other side what just happened. A failed notice is logged: the action has committed. */
+  private async announceProgress(
+    id: string,
+    progress: RequestProgress,
+    actor: Principal | null,
+    text?: string | null,
+  ): Promise<void> {
+    try {
+      await this.notifications.requestProgress(
+        id,
+        progress,
+        actor && {
+          userId: actor.userId,
+          displayName: actor.displayName || actor.username,
+        },
+        text,
+      );
+    } catch (cause) {
+      this.logger.warn(
+        `request.${progress}_notice for ${id} not sent: ${cause instanceof Error ? cause.message : String(cause)}`,
+      );
+    }
   }
 
   private async require(

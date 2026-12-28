@@ -3,6 +3,7 @@ import { FormBindingRegistry } from './form-binding.registry';
 import { FormOptionSources } from './form-option-sources';
 import { PrismaTransactionService } from '@request-management/share';
 import { RequestsService } from './requests.service';
+import { RequestFollowUpService } from './request-follow-up.service';
 import { RequestFlowAdminService } from './request-flow-admin.service';
 import { BottleneckService } from '../reports/bottleneck.service';
 import { SlaComplianceService } from '../reports/sla-compliance.service';
@@ -29,6 +30,7 @@ import { RequestFlowModule } from '../request-flow/request-flow.module';
   ],
   providers: [
     RequestsService,
+    RequestFollowUpService,
     RequestFlowAdminService,
     FormBindingRegistry,
     FormOptionSources,
