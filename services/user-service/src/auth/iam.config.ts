@@ -57,6 +57,7 @@ export default registerAs('iam', () => {
 
     authorizeUrl: `${orgUrl}/oauth2/authorize`,
     tokenUrl: `${orgUrl}/oauth2/token`,
+    userInfoUrl: `${orgUrl}/oauth2/userinfo`,
     revokeUrl: `${orgUrl}/oauth2/revoke`,
     endSessionUrl: `${orgUrl}/oauth2/end-session`,
     jwksUri: `${orgUrl}/jwks`,

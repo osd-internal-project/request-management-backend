@@ -25,8 +25,9 @@ import { JwtStrategy } from './strategies/jwt.strategy';
 
 /**
  * The login path over real HTTP, against a stand-in for Platform IAM that signs
- * ES256, issues opaque tokens without `resource`, and kills the session when a
- * refresh token is spent twice — the three behaviours that differ from Keycloak.
+ * ES256, issues opaque tokens without `resource`, names nobody in the ID token,
+ * and kills the session when a refresh token is spent twice — the behaviours
+ * that differ from Keycloak.
  */
 const CLIENT = 'ctd-web';
 const RESOURCE = 'urn:osd:ctd:request';
@@ -70,6 +71,8 @@ describe('login through Platform IAM', () => {
   let spent: Set<string>;
   let issued: number;
   let tokenFailure: { status: number; body: unknown } | null;
+  let idClaims: Record<string, unknown>;
+  let userInfo: { status: number; body: Record<string, unknown> };
   let row: Record<string, unknown> | null;
   const created: Record<string, unknown>[] = [];
   const audited: Record<string, unknown>[] = [];
@@ -110,6 +113,11 @@ describe('login through Platform IAM', () => {
         }
         const form = new URLSearchParams(raw);
         calls.push({ path: url.pathname, form });
+        if (url.pathname.endsWith('/oauth2/userinfo')) {
+          return request.headers.authorization?.startsWith('Bearer ey')
+            ? json(userInfo.status, userInfo.body)
+            : json(401, { error: 'invalid_token' });
+        }
         if (!url.pathname.endsWith('/oauth2/token')) return json(200, {});
         if (tokenFailure) return json(tokenFailure.status, tokenFailure.body);
 
@@ -128,8 +136,7 @@ describe('login through Platform IAM', () => {
             sub: 'member-1',
             iss: ISSUER,
             aud: CLIENT,
-            email: 'Somchai@osd.co.th',
-            name: 'Somchai',
+            ...idClaims,
           }),
           expires_in: 600,
           token_type: 'Bearer',
@@ -233,6 +240,15 @@ describe('login through Platform IAM', () => {
     spent = new Set();
     issued = 0;
     tokenFailure = null;
+    idClaims = {};
+    userInfo = {
+      status: 200,
+      body: {
+        sub: 'member-1',
+        email: 'Somchai@osd.co.th',
+        name: 'Somchai',
+      },
+    };
     created.length = 0;
     audited.length = 0;
     row = {
@@ -269,6 +285,33 @@ describe('login through Platform IAM', () => {
       code_challenge_method: 'S256',
       state: body.state,
     });
+  });
+
+  it('uses an email the ID token does carry without asking UserInfo', async () => {
+    idClaims = { email: 'Somchai@osd.co.th', name: 'Somchai' };
+
+    expect((await login()).status).toBe(200);
+    expect(row?.iamUserId).toBe('member-1');
+    expect(calls.map((call) => call.path)).not.toContain(
+      '/auth/v1/ctd/oauth2/userinfo',
+    );
+  });
+
+  it.each([
+    [
+      'describes somebody else',
+      200,
+      { sub: 'member-2', email: 'somchai@osd.co.th' },
+      401,
+    ],
+    ['has no email', 200, { sub: 'member-1' }, 401],
+    ['is down', 503, {}, 500],
+  ])('links nobody when UserInfo %s', async (_case, status, body, expected) => {
+    userInfo = { status, body };
+
+    expect((await login()).status).toBe(expected);
+    expect(row?.iamUserId).toBeNull();
+    expect(created).toHaveLength(0);
   });
 
   it('links the user holding the same email and leaves the rest of the row alone', async () => {

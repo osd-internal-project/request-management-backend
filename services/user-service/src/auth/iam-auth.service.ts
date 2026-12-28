@@ -29,7 +29,7 @@ export interface IamTokens {
   scope?: string;
 }
 
-/** Who logged in, off the ID token of a login that just completed. */
+/** Who logged in, off the tokens of a login that just completed. */
 export interface IamIdentity {
   sub: string;
   email: string;
@@ -174,29 +174,62 @@ export class IamAuthService {
    * The person behind a token set that came straight from IAM's token endpoint
    * — which is why the ID token's signature is not checked again (OIDC Core
    * §3.1.3.7). Never call this with an ID token a client sent.
+   *
+   * IAM's ID token says only who (`sub`): email and name come from UserInfo.
    */
-  identityOf(tokens: IamTokens): IamIdentity {
+  async identityOf(tokens: IamTokens): Promise<IamIdentity> {
     const access = decodeJwtPayload(tokens.access_token);
     const id = decodeJwtPayload(tokens.id_token ?? '');
     const sub = text(id?.sub);
-    const email = text(id?.email);
 
-    if (!sub || !email || access?.sub !== sub) {
-      this.logger.error(
-        `IAM login unusable: id_token sub=${!!sub} email=${!!email}, access token is ${
+    if (!id || !sub || access?.sub !== sub) {
+      throw this.unusable(
+        `id_token sub=${!!sub}, access token is ${
           access ? 'a JWT' : 'opaque — check IAM_LOGIN_RESOURCE'
         }`,
       );
-      throw new AppError('UNAUTHORIZED', 'IAM ไม่ได้ส่งข้อมูลบัญชีที่ใช้ได้');
     }
+
+    const claims = text(id.email)
+      ? id
+      : await this.userInfo(tokens.access_token);
+    // OIDC Core §5.3.2: an answer about anybody else must not be used.
+    if (claims.sub !== sub) {
+      throw this.unusable('userinfo describes a different sub');
+    }
+    const email = text(claims.email);
+    if (!email) throw this.unusable('no email in id_token or userinfo');
 
     return {
       sub,
       email,
-      name: text(id?.name),
-      firstName: text(id?.given_name),
-      lastName: text(id?.family_name),
+      name: text(claims.name),
+      firstName: text(claims.given_name),
+      lastName: text(claims.family_name),
     };
+  }
+
+  private async userInfo(
+    accessToken: string,
+  ): Promise<Record<string, unknown>> {
+    try {
+      const { data } = await firstValueFrom(
+        this.http.get<Record<string, unknown> | null>(
+          this.setting('userInfoUrl'),
+          { headers: { Authorization: `Bearer ${accessToken}` } },
+        ),
+      );
+      return data ?? {};
+    } catch (error) {
+      const status = (error as AxiosError).response?.status ?? 'unreachable';
+      this.logger.error(`IAM login unusable: userinfo answered ${status}`);
+      throw new AppError('UNKNOWN', 'IAM is unavailable');
+    }
+  }
+
+  private unusable(reason: string): AppError {
+    this.logger.error(`IAM login unusable: ${reason}`);
+    return new AppError('UNAUTHORIZED', 'IAM ไม่ได้ส่งข้อมูลบัญชีที่ใช้ได้');
   }
 
   private withClient(fields: Record<string, string>): URLSearchParams {

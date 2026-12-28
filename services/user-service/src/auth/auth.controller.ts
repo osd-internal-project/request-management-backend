@@ -147,11 +147,11 @@ export class AuthController {
       redirectUri: dto.redirectUri,
     });
 
-    // IAM's access token names nobody: only this login's ID token carries the
-    // email, so the account is linked here or not at all. A failure fails the
+    // IAM's tokens carry no email: it is asked for once, with this login's
+    // token, so the account is linked here or not at all. A failure fails the
     // login, because every later request finds the person by that link.
     if (this.iam.enabled) {
-      await this.principals.linkIamLogin(this.iam.identityOf(tokens));
+      await this.principals.linkIamLogin(await this.iam.identityOf(tokens));
     }
 
     // AUTH-04/AUTH-07: provision the profile and record the login now, so a

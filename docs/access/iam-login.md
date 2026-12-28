@@ -18,7 +18,7 @@ Organization connect-the-dot
 |---|---|---|
 | Access token | เป็น JWT เฉพาะเมื่อส่ง `resource` ไม่อย่างนั้นเป็น opaque | ส่ง `IAM_LOGIN_RESOURCE` ทุกครั้ง โดยไม่ขอ Scope ของ Resource นั้น |
 | ลายเซ็น | ES256 | user-service รับสอง issuer และเลือกกุญแจตาม `iss` |
-| ข้อมูลคนใน access token | มีแค่ `sub` ไม่มี username / email | อ่าน email จาก ID token ตอน login แล้วผูกกับ `users.iamUserId` |
+| ข้อมูลคนใน access token | มีแค่ `sub` ไม่มี username / email | ID token ก็ไม่มี จึงถาม email จาก `/oauth2/userinfo` ตอน login แล้วผูกกับ `users.iamUserId` |
 | `client_id` ใน token ของคน | มี (Keycloak มีเฉพาะของเครื่อง) | ตรวจว่าเป็น IAM ก่อนตรวจว่าเป็น service account |
 | Refresh token | หมุนทุกครั้ง ใช้ใบเดิมซ้ำ = token ทั้งหมดของคนนั้นถูกลบ | ใบเดียวกันภายใน 60 วินาทีได้คำตอบเดิม (จำใน memory จึงครอบคลุม 1 replica) |
 | Logout | ไม่มี `id_token_hint` จะหยุดที่หน้ายืนยัน | BFF เก็บ ID token ใน httpOnly cookie แล้วส่งคืนตอน logout |
