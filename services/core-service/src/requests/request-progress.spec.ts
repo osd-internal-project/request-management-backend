@@ -23,7 +23,10 @@ function serviceWith(
     return Promise.resolve({ id: 'req-1', ...args.data });
   };
   const prisma = {
-    request: { update: jest.fn(write) },
+    request: {
+      update: jest.fn(write),
+      updateMany: jest.fn(() => Promise.resolve({ count: 1 })),
+    },
     $queryRaw: jest.fn(() => Promise.resolve([])),
     requestEvent: {
       findFirst: jest.fn(() => Promise.resolve({ type: 'request.accepted' })),
@@ -118,7 +121,11 @@ const CASES: [
     { status: 'in_progress' },
     WORKER,
     (service, actor) =>
-      service.hold('req-1', { reason: 'รอ vendor' } as never, actor),
+      service.hold(
+        'req-1',
+        { reason: 'รอ vendor', follow_up_date: '2099-01-05' } as never,
+        actor,
+      ),
     'รอ vendor',
   ],
   [
@@ -189,7 +196,11 @@ describe('ข้อ 14: each action tells the other side once it has committed',
     const { service, requestProgress } = serviceWith({ status: 'on_hold' });
 
     await expect(
-      service.hold('req-1', { reason: 'x' } as never, as(WORKER)),
+      service.hold(
+        'req-1',
+        { reason: 'x', follow_up_date: '2099-01-05' } as never,
+        as(WORKER),
+      ),
     ).rejects.toMatchObject({ code: 'REQ_STATE_INVALID' });
     expect(requestProgress).not.toHaveBeenCalled();
   });

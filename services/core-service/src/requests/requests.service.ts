@@ -4843,7 +4843,8 @@ export class RequestsService {
     const opened = await this.transactions.execute(async (prisma) => {
       let request: V2Request = before;
 
-      if (before.status === 'in_progress') {
+      // Closing too: the system closes an unanswered last step (`closeUnanswered`).
+      if (before.status === 'in_progress' || !target) {
         await this.assertStepAsRead(prisma, before, actor);
       }
       if (requestNo) {
