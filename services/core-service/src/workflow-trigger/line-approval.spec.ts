@@ -38,6 +38,7 @@ function setup(opts: {
   people?: Record<string, ReturnType<typeof person>>;
   delegations?: { delegatorUserId: string; delegateUserId: string }[];
   caseFound?: boolean;
+  neededByDate?: Date;
 } = {}) {
   const rows = {
     currentStep: jest.fn(async () =>
@@ -65,11 +66,13 @@ function setup(opts: {
               typeCode: 'FI06',
               requesterId: 'requester',
               formData: { purpose: 'ค่ารถ', account: '123-4' },
+              neededByDate: opts.neededByDate ?? null,
               typeSnapshot: {
                 name: 'เงินสดย่อย',
                 formSchema: {
                   properties: {
                     purpose: { type: 'string', title: 'วัตถุประสงค์' },
+                    needed_by: { type: 'string', title: 'วันที่ต้องการใช้เงิน' },
                     account: {
                       type: 'string',
                       title: 'เลขบัญชี',
@@ -248,6 +251,19 @@ describe('LINE approval — who gets a card (plan §2.4, one test per row)', () 
       amountText: '-',
       webUrl: 'https://ctd.osd.co.th/pages/requests/req-1',
     });
+  });
+
+  it('the card still names the day it is needed, now the request’s own (28 ธ.ค. 2569)', async () => {
+    const { service, starts } = setup({
+      neededByDate: new Date('2027-01-10T00:00:00.000Z'),
+    });
+    await service.enqueue(payload);
+    const { data } = starts.createMany.mock.calls[0][0] as {
+      data: { variables: { summaryText: string } }[];
+    };
+    expect(data[0].variables.summaryText).toContain(
+      'วันที่ต้องการใช้เงิน: 2027-01-10',
+    );
   });
 
   it('level not ticked → nothing, and nothing in audit', async () => {

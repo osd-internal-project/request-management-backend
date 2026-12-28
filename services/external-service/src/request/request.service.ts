@@ -166,6 +166,7 @@ export class RequestApiService {
       {
         type_code: dto.type_code,
         form_data: dto.form_data,
+        needed_by_date: dto.needed_by_date,
         receiver_user_id: dto.receiver_user_id,
         receiver_org_unit_id: dto.receiver_org_unit_id,
         parent_request_id: dto.parent_request_id,
@@ -390,6 +391,12 @@ export class RequestApiService {
     switch (known) {
       case 'receive':
         return this.requests.receive(id, actor);
+      case 'decline':
+        return this.requests.decline(
+          id,
+          { reason: required(dto.reason, 'reason') },
+          actor,
+        );
       case 'assign':
         return this.requests.assign(
           id,
@@ -429,7 +436,10 @@ export class RequestApiService {
       case 'hold':
         return this.requests.hold(
           id,
-          { reason: required(dto.reason, 'reason') },
+          {
+            reason: required(dto.reason, 'reason'),
+            follow_up_date: required(dto.follow_up_date, 'follow_up_date'),
+          },
           actor,
         );
       case 'resume':
@@ -558,12 +568,16 @@ export class RequestApiService {
     // `update` also edits a request already sent; one that cannot be submitted
     // must not have its form changed before `submit` refuses it.
     if (
-      dto.form_data &&
+      (dto.form_data || dto.needed_by_date !== undefined) &&
       ['draft', 'returned'].includes(
         (await this.requests.findOne(id, actor)).status,
       )
     ) {
-      await this.requests.update(id, { form_data: dto.form_data }, actor);
+      await this.requests.update(
+        id,
+        { form_data: dto.form_data, needed_by_date: dto.needed_by_date },
+        actor,
+      );
     }
 
     await this.requests.submit(id, actor, authorization);

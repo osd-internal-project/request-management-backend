@@ -4,7 +4,8 @@ import { overdueClockWhere } from './requests.service';
 
 /** Just the operators `overdueClockWhere` uses, evaluated the way Postgres would. */
 function matches(where: Prisma.SlaClockWhereInput, clock: ClockFacts): boolean {
-  if (where.OR) return (where.OR as Prisma.SlaClockWhereInput[]).some((w) => matches(w, clock));
+  if (where.OR && !(where.OR as Prisma.SlaClockWhereInput[]).some((w) => matches(w, clock))) return false;
+  if ('dueFixed' in where && (clock.dueFixed ?? null) !== where.dueFixed) return false;
   const state = where.state as SlaState | { in: SlaState[] } | undefined;
   if (typeof state === 'string' && clock.state !== state) return false;
   if (state && typeof state === 'object' && !state.in.includes(clock.state)) return false;
@@ -22,13 +23,15 @@ describe('Phase 3: "เฉพาะเกินกำหนด" lists exactly wh
 
   const clocks: ClockFacts[] = states.flatMap((state) =>
     [past, future].flatMap((dueAt) =>
-      [null, past].map((breachedAt) => ({ state, dueAt, breachedAt })),
+      [null, past].flatMap((breachedAt) =>
+        [null, false, true].map((dueFixed) => ({ state, dueAt, breachedAt, dueFixed })),
+      ),
     ),
   );
 
-  it.each(clocks.map((c) => [c.state, c.dueAt === past ? 'past due' : 'not due', c.breachedAt ? 'marked' : 'unmarked', c]))(
-    '%s, %s, %s',
-    (_s, _d, _b, clock) => {
+  it.each(clocks.map((c) => [c.state, c.dueAt === past ? 'past due' : 'not due', c.breachedAt ? 'marked' : 'unmarked', `dueFixed ${c.dueFixed}`, c]))(
+    '%s, %s, %s, %s',
+    (_s, _d, _b, _f, clock) => {
       const c = clock as ClockFacts;
       expect(matches(overdueClockWhere(), c)).toBe(slaStatusOf(c, new Date()) === 'overdue');
     },

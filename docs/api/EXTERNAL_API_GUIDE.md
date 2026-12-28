@@ -163,6 +163,9 @@ curl -s "${H[@]}" -X POST "$B/request/requests" -H "Idempotency-Key: sol-$OPP-1"
   "form_data":{"subject":"ออกแบบระบบ CCTV 3 สาขา", "...":"ตามช่องบังคับของฟอร์ม"}}'
 ```
 
+**วันที่ต้องการ** ส่งที่ `needed_by_date` (`YYYY-MM-DD`) ข้าง `form_data` · ไม่บังคับ ยกเว้น FI05 · หากกรอก จะนับ SLA ตามวันที่ต้องการ (ยกเว้น FI05, FI06 และเคส)
+ระบบที่ส่ง `form_data.needed_by_date` หรือ `form_data.needed_by` อยู่ใช้ต่อได้ แต่ค่าถูกย้ายไปที่ `neededByDate` ของคำตอบ **ไม่อยู่ใน `formData` แล้ว** · คำขอก่อน 28 ธ.ค. 2569 ยังมีค่าใน `formData` ด้วย
+
 ติดตามผล (อ่านอย่างเดียว — การออกแบบทำบนหน้าจอ Pre-Sales):
 
 | ต้องการ | เรียก |
@@ -310,7 +313,8 @@ curl -s "${H[@]}" "$B/flow/opportunities/$OPP"
 | 403 | `FORBIDDEN` | กุญแจไม่มี `integration.*` ของเส้นนี้ **หรือ** คนไม่มีสิทธิ์ (ดู 1.3) หรือคนยังไม่ถูกจัดเข้าผังองค์กร |
 | 404 | `NOT_FOUND` | ไม่มี หรือมองไม่เห็น (ข้ามบริษัท/นอกขอบเขต) — หรืออีเมลใน `X-Acting-User` ยังไม่เคย login เว็บ |
 | 409 | `CONFLICT` | สถานะไม่ให้ทำ (เปิดโครงการซ้ำ, สัญญายังไม่ลงนาม, ยังไม่ได้ตั้งประเภทคำขอ) |
-| 422 | `REQ_FIELD_MISSING` ฯลฯ | ฟอร์มคำขอขาดช่องบังคับ — รวมถึง `ref_id` เมื่อประเภทนั้น `ref_required` |
+| 422 | `REQ_FIELD_MISSING` ฯลฯ | ฟอร์มคำขอขาดช่องบังคับ — รวมถึง `ref_id` เมื่อประเภทนั้น `ref_required` และ `needed_by_date` ของ FI05 |
+| 422 | `VALIDATION_FAILED` | ยื่นด้วยวันที่ต้องการที่ผ่านไปแล้ว — field `needed_by_date` reason `past` |
 | 502 | `STORAGE_UNAVAILABLE` | ขอไฟล์แนบผ่าน External API — ดาวน์โหลดจากหน้าเว็บ |
 
 ---

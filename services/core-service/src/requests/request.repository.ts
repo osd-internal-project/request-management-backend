@@ -14,6 +14,7 @@ import type {
   RequestType,
 } from '@prisma/client';
 import { withFileNumbers } from '../files/stored-files';
+import { DEFAULT_CALENDAR } from '../sla/business-hours';
 import { withMovedPeople, type MovedPeople } from './request-moves';
 import { OPEN_SUB_REQUEST_SELECT, type OpenSubRequest } from './sub-requests';
 
@@ -71,6 +72,8 @@ export type RequestListRow = RequestWithType & {
     state: string;
     dueAt: Date;
     breachedAt: Date | null;
+    /** Due on `neededByDate`, paused or not; null on a clock from before 28 ธ.ค. 2569. */
+    dueFixed: boolean | null;
     /** Working time used; a late clock's overrun is worked out from it. */
     accumulatedMs: number;
     /** Equal while no one has picked the work up — the `รอรับ` badge. */
@@ -130,6 +133,8 @@ const SLA_CLOCK_SELECT = {
   state: true,
   dueAt: true,
   breachedAt: true,
+  // The deadline is the requester's own date: no pause moves it.
+  dueFixed: true,
   // Phase 3: a late clock's overrun is worked out from it on read.
   accumulatedMs: true,
   // A waiting clock is created with pausedAt = startedAt (`SlaService.pausedBudget`).
@@ -262,11 +267,27 @@ export const REQUEST_DETAIL_INCLUDE = {
   },
 } satisfies Prisma.RequestInclude;
 
+/** A clock as it leaves the database layer: JSON has no bigint. */
+type PlainClock<T extends { accumulatedMs: bigint }> = Omit<
+  T,
+  'accumulatedMs'
+> & { accumulatedMs: number };
+
+function plainClock<T extends { accumulatedMs: bigint }>(
+  clock: T | null,
+): PlainClock<T> | null {
+  return clock && { ...clock, accumulatedMs: Number(clock.accumulatedMs) };
+}
+
 type RequestDetailRow = Prisma.RequestGetPayload<{
   include: typeof REQUEST_DETAIL_INCLUDE;
 }>;
 
-export type RequestDetail = Omit<RequestDetailRow, 'attachments' | 'events'> & {
+export type RequestDetail = Omit<
+  RequestDetailRow,
+  'attachments' | 'events' | 'slaClock'
+> & {
+  slaClock: PlainClock<NonNullable<RequestDetailRow['slaClock']>> | null;
   attachments: (RequestAttachment & { fileNo: string | null })[];
   /** `moved` names who a hand-over event took the work from and gave it to. */
   events: (RequestDetailRow['events'][number] & MovedPeople)[];
@@ -352,6 +373,7 @@ export class RequestRepository extends BaseRepository<
           found.attachments,
         ),
         events: await withMovedPeople(client, found.events),
+        slaClock: plainClock(found.slaClock),
       }
     );
   }
@@ -521,6 +543,32 @@ export class RequestRepository extends BaseRepository<
       : null;
   }
 
+  /** The minute the company's workday ends, on the default calendar when it set none. */
+  async workdayEndMinuteOf(companyId: string): Promise<number> {
+    const stored = await this.prisma.holidayCalendar.findUnique({
+      where: { companyId },
+      select: { workdayEndMinute: true },
+    });
+    return stored?.workdayEndMinute ?? DEFAULT_CALENDAR.workdayEndMinute;
+  }
+
+  /** What was edited since the request was last submitted, oldest first. */
+  async editsSinceSubmit(requestId: string): Promise<unknown[]> {
+    const rows = await this.prisma.requestEvent.findMany({
+      where: {
+        requestId,
+        type: { in: ['request.submitted', 'request.edited'] },
+      },
+      orderBy: { seq: 'desc' },
+      select: { type: true, data: true },
+    });
+    const submitted = rows.findIndex((row) => row.type === 'request.submitted');
+    return rows
+      .slice(0, submitted < 0 ? undefined : submitted)
+      .map((row) => row.data)
+      .reverse();
+  }
+
   /**
    * Whoever had this request before its requester last sent it elsewhere, or
    * null when they never did. A change made while it waited in a queue moved it
@@ -537,6 +585,63 @@ export class RequestRepository extends BaseRepository<
       if (typeof from === 'string') return from;
     }
     return null;
+  }
+
+  /**
+   * The receiving team a hand-over still waiting for its answer replaced; null
+   * when it left the team alone. Read off the entry that opened it: a head
+   * moving it again meanwhile stays inside the team, and anything accepted
+   * since means the newer hand-over did not touch it.
+   */
+  async teamBeforeHandOver(request: {
+    readonly id: string;
+    readonly receiverOrgUnitId: string | null;
+    readonly handoverFromUserId: string | null;
+  }): Promise<{ orgUnitId: string | null } | null> {
+    const last = await this.prisma.requestEvent.findFirst({
+      where: {
+        requestId: request.id,
+        type: {
+          in: [
+            'ASSIGNED',
+            'HANDOVER',
+            'RECEIVED',
+            'HANDOVER_ACCEPTED',
+            'HANDOVER_DECLINED',
+          ],
+        },
+      },
+      orderBy: { seq: 'desc' },
+      select: { type: true, data: true },
+    });
+    if (last?.type !== 'ASSIGNED' && last?.type !== 'HANDOVER') return null;
+
+    const data = last.data as {
+      from?: string | null;
+      org_unit_from?: string | null;
+      org_unit_to?: string;
+    } | null;
+    return data?.org_unit_to &&
+      data.org_unit_to === request.receiverOrgUnitId &&
+      (data.from ?? null) === request.handoverFromUserId
+      ? { orgUnitId: data.org_unit_from ?? null }
+      : null;
+  }
+
+  /** The sub-requests that went to a new requester with this very hand-over of their main request. */
+  async subRequestIdsMovedWith(
+    main: { readonly id: string; readonly companyId: string },
+    handoverAt: Date,
+  ): Promise<string[]> {
+    const rows = await this.prisma.requestEvent.findMany({
+      where: {
+        type: 'request.requester_changed',
+        request: { companyId: main.companyId, parentRequestId: main.id },
+        data: { path: ['handover_at'], equals: handoverAt.toISOString() },
+      },
+      select: { requestId: true },
+    });
+    return rows.map((row) => row.requestId);
   }
 
   /**
@@ -611,14 +716,14 @@ export class RequestRepository extends BaseRepository<
     });
   }
 
-  search(
+  async search(
     where: Prisma.RequestWhereInput,
     args: { skip: number; take: number },
     option?: TxOption,
   ): Promise<RequestListRow[]> {
     const client = option?.prisma ?? this.prisma;
 
-    return client.request.findMany({
+    const rows = await client.request.findMany({
       where,
       include: {
         requestType: true,
@@ -653,6 +758,7 @@ export class RequestRepository extends BaseRepository<
       skip: args.skip,
       take: args.take,
     });
+    return rows.map((row) => ({ ...row, slaClock: plainClock(row.slaClock) }));
   }
 
   countWhere(

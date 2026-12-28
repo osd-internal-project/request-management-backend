@@ -18,9 +18,11 @@ import { ResolvedApprover, assertStepOneResolvable } from './approval-chain';
 import { snapshotHash } from './snapshot';
 import { assertTransition } from '../requests/request-state-machine';
 import { evaluateCondition } from '../requests/request-flow';
+import { answersWithNeededBy } from '../requests/needed-by-date';
 import { nextRequestEventSeq } from '../requests/request-event-seq';
 import { RequestFlowService } from '../request-flow/request-flow.service';
 import { SlaService } from '../sla/sla.service';
+import { followsSlaRules } from '../requests/request-rules';
 import { answersOf, stepOf } from '../requests/request-flow';
 import {
   roleOf,
@@ -254,8 +256,10 @@ export class ApprovalsService {
             flowVersionId: true,
             currentStepCode: true,
             formData: true,
+            neededByDate: true,
             stepFormData: true,
             completedAt: true,
+            slaRules: true,
           },
         }),
       );
@@ -273,16 +277,32 @@ export class ApprovalsService {
           workerId: request.assigneeUserId ?? request.receiverUserId,
           // Checked by `assertValidLevels` when the flow was published.
           levels: step.approvalLevels as MatrixLevel[],
-          payload: answersOf(request.formData, request.stepFormData),
+          payload: answersOf(
+            answersWithNeededBy(request),
+            request.stepFormData,
+          ),
           requestId,
         },
         actor,
       );
       if (opened.status === 'pending') return;
 
-      const next = await this.transactions.execute((prisma) =>
-        this.flows.afterDecisionV2(prisma, requestId, 'approve', actor),
-      );
+      const next = await this.transactions.execute(async (prisma) => {
+        const entered = await this.flows.afterDecisionV2(
+          prisma,
+          requestId,
+          'approve',
+          actor,
+        );
+        if (followsSlaRules(request)) {
+          const { status } = await prisma.request.findUniqueOrThrow({
+            where: { id: requestId },
+            select: { status: true },
+          });
+          await this.sla.landedOn(prisma, requestId, status);
+        }
+        return entered;
+      });
       await this.flows.announceV2(requestId, {
         status: 'pending_approval',
         completedAt: request.completedAt,
@@ -796,13 +816,18 @@ export class ApprovalsService {
     return this.matrix.hasEffective(companyId, subjectType, new Date());
   }
 
-  /** Resolves the chain without writing, so submit can refuse before it issues a number. */
+  /**
+   * Resolves the chain without writing, so submit can refuse before it issues a
+   * number, and finishing before it reports the work done.
+   */
   async assertRoutable(input: {
     subjectType: string;
     requesterId: string;
     chartOwnerId: string | null;
     companyId: string;
     authorization: string;
+    /** The request's answers, for level conditions; absent treats every level as applying. */
+    answers?: Readonly<Record<string, unknown>>;
   }): Promise<void> {
     if (
       !(await this.matrix.hasEffective(
@@ -912,6 +937,7 @@ export class ApprovalsService {
               typeCode: true,
               requestNo: true,
               status: true,
+              slaRules: true,
             },
           },
         },
@@ -1121,6 +1147,14 @@ export class ApprovalsService {
               select: { status: true },
             })
           ).status;
+          // The clock where the decision put it (G3, ข้อ 9, 28 ธ.ค. 2569); an older
+          // request's is started by `receive` alone.
+          if (
+            nextStatus !== 'rejected' &&
+            followsSlaRules(found.request ?? {})
+          ) {
+            await this.sla.landedOn(prisma, found.requestId, toStatus);
+          }
         } else {
           toStatus =
             nextStatus === 'approved'
@@ -1167,6 +1201,7 @@ export class ApprovalsService {
             found.requestId,
             preWork,
             nextStatus,
+            found.request?.slaRules ?? null,
           );
         }
 
@@ -1501,11 +1536,15 @@ export class ApprovalsService {
     requestId: string,
     preWork: boolean,
     outcome: 'approved' | 'rejected' | 'returned' | 'pending',
+    slaRules: number | null,
   ): Promise<void> {
-    // Before the work the clock has not started (it runs from the first assignment).
+    // Before the work a `RECEIVE` clock has not started; one counting from submit
+    // stops while the requester corrects it (G4, 28 ธ.ค. 2569).
     if (preWork) {
       if (outcome === 'rejected')
         await this.sla.stop(prisma, requestId, 'cancelled');
+      if (outcome === 'returned' && followsSlaRules({ slaRules }))
+        await this.sla.landedOn(prisma, requestId, 'returned');
       return;
     }
 

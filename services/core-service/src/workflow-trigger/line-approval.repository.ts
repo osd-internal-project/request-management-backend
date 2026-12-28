@@ -39,6 +39,7 @@ export interface CurrentLineStep {
     typeCode: string;
     requesterId: string;
     formData: Prisma.JsonValue;
+    neededByDate: Date | null;
     typeSnapshot: Prisma.JsonValue | null;
   } | null;
 }
@@ -87,6 +88,7 @@ export class LineApprovalRepository extends BaseRepository<
             typeCode: true,
             requesterId: true,
             formData: true,
+            neededByDate: true,
             typeSnapshot: true,
           },
         },

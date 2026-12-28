@@ -412,11 +412,12 @@ describe('transfer by the head (plan §3.2, §3.3)', () => {
     expect(sla.resume).toHaveBeenCalled();
   });
 
-  it('in progress: the chosen member becomes the assignee', async () => {
+  it('in progress: the chosen member is responsible, and accepts it first', async () => {
     const row = request({
       status: 'in_progress',
       receiverUserId: OTHER_MEMBER,
       assigneeUserId: OTHER_MEMBER,
+      handoverAt: null,
     });
     const { service, updateMany } = serviceWith(row);
 
@@ -428,8 +429,15 @@ describe('transfer by the head (plan §3.2, §3.3)', () => {
         status: 'in_progress',
         receiverUserId: OTHER_MEMBER,
         assigneeUserId: OTHER_MEMBER,
+        handoverAt: null,
       },
-      data: { assigneeUserId: MEMBER, updatedBy: HEAD },
+      data: {
+        assigneeUserId: MEMBER,
+        handoverAt: expect.any(Date) as Date,
+        handoverFromUserId: OTHER_MEMBER,
+        handoverByUserId: HEAD,
+        updatedBy: HEAD,
+      },
     });
   });
 
@@ -540,7 +548,7 @@ describe('A1: assign before anyone received it hands over the receiver', () => {
     });
   });
 
-  it('in progress: unchanged — the new person becomes the assignee', async () => {
+  it('in progress: the new person is responsible, and accepts it first', async () => {
     const row = request({
       status: 'in_progress',
       receiverUserId: MEMBER,
@@ -556,6 +564,9 @@ describe('A1: assign before anyone received it hands over the receiver', () => {
 
     expect(updates[0]).toEqual({
       assigneeUserId: OTHER_MEMBER,
+      handoverAt: expect.any(Date) as Date,
+      handoverFromUserId: MEMBER,
+      handoverByUserId: MEMBER,
       updatedBy: MEMBER,
     });
   });
@@ -627,7 +638,12 @@ describe('one person is responsible at a time (23 ธ.ค. 2569)', () => {
 
     for (const run of [
       () => service.assign('req-1', { assignee_user_id: STRANGER }, member),
-      () => service.hold('req-1', { reason: 'รอของ' }, member),
+      () =>
+        service.hold(
+          'req-1',
+          { reason: 'รอของ', follow_up_date: '2099-01-15' },
+          member,
+        ),
       () =>
         service.returnToRequester('req-1', { note: 'ข้อมูลไม่ครบ' }, member),
     ]) {
@@ -831,6 +847,9 @@ describe('assign to anybody in the company (23 ธ.ค. 2569)', () => {
     expect(updates[0]).toEqual({
       assigneeUserId: STRANGER,
       receiverOrgUnitId: SALES,
+      handoverAt: expect.any(Date) as Date,
+      handoverFromUserId: MEMBER,
+      handoverByUserId: MEMBER,
       updatedBy: MEMBER,
     });
     expect(events[0]).toMatchObject({
@@ -966,7 +985,14 @@ describe('a return keeps who held it, whatever the reason (23 ธ.ค. 2569)', (
 
     await service.returnToRequester('req-1', { note: 'ข้อมูลไม่ครบ' }, member);
 
-    expect(updates[0]).toEqual({ status: 'returned', updatedBy: MEMBER });
+    expect(updates[0]).toEqual({
+      status: 'returned',
+      handoverAt: null,
+      handoverFromUserId: null,
+      handoverByUserId: null,
+      holdUntil: null,
+      updatedBy: MEMBER,
+    });
   });
 
   it.each([

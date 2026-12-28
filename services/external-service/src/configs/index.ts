@@ -89,6 +89,8 @@ export default () => ({
    * gets added.
    */
   slaSweepIntervalMs: 0,
+  /** 28 ธ.ค. 2569 — reminders and the closing of finished requests run on core-service only. */
+  requestFollowUpIntervalMs: 0,
   /** CD-91 — BiModule is not imported here today; zero keeps it so if it ever is. */
   martRefreshIntervalMs: 0,
   /** CD-271 — the content calendar's reminders run on core-service only. */

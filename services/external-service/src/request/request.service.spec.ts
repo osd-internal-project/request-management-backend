@@ -350,13 +350,65 @@ describe('the action dispatcher checks the acting user per verb', () => {
     await service.perform(
       '11111111-2222-3333-4444-555555555555',
       'hold',
-      { reason: 'รอของ' },
+      { reason: 'รอของ', follow_up_date: '2099-01-15' },
       principal({ permissions: ['request.hold'] }),
       'Bearer token',
       undefined,
     );
 
     expect(hold).toHaveBeenCalled();
+  });
+
+  it('passes the follow-up day of a hold on, and refuses a hold without one', async () => {
+    const { service, requests } = build();
+    const hold = jest.fn(() => Promise.resolve({ id: 'req-1' }));
+    (requests as unknown as { hold: typeof hold }).hold = hold;
+    const send = (body: Record<string, string>) =>
+      service.perform(
+        '11111111-2222-3333-4444-555555555555',
+        'hold',
+        body,
+        principal({ permissions: ['request.hold'] }),
+        'Bearer token',
+        undefined,
+      );
+
+    await expect(send({ reason: 'รอของ' })).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: [{ field: 'follow_up_date', reason: 'required' }],
+    });
+    expect(hold).not.toHaveBeenCalled();
+
+    await send({ reason: 'รอของ', follow_up_date: '2099-01-15' });
+    expect(hold).toHaveBeenCalledWith(
+      '11111111-2222-3333-4444-555555555555',
+      { reason: 'รอของ', follow_up_date: '2099-01-15' },
+      expect.anything(),
+    );
+  });
+
+  it('declines work handed to the person, with the reason', async () => {
+    const { service, requests } = build();
+    const decline = jest.fn(() => Promise.resolve({ id: 'req-1' }));
+    (requests as unknown as { decline: typeof decline }).decline = decline;
+    const send = (body: Record<string, string>, permissions: string[]) =>
+      service.perform(
+        '11111111-2222-3333-4444-555555555555',
+        'decline',
+        body,
+        principal({ permissions: permissions as never }),
+        'Bearer token',
+        undefined,
+      );
+
+    await expect(send({ reason: 'ลา' }, [])).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    await expect(send({}, ['request.work'])).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+    });
+    await send({ reason: 'ลา' }, ['request.work']);
+    expect(decline).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a verb the key has no scope for, even when the person may', async () => {
@@ -386,7 +438,7 @@ describe('the action dispatcher checks the acting user per verb', () => {
     await service.perform(
       '11111111-2222-3333-4444-555555555555',
       'hold',
-      { reason: 'รอของ' },
+      { reason: 'รอของ', follow_up_date: '2099-01-15' },
       principal({ permissions: ['request.hold'] }),
       'Bearer token',
       ['integration.request.hold'],
@@ -575,6 +627,67 @@ describe('submit with form_data', () => {
 
       expect(update).toHaveBeenCalledTimes(times);
       expect(submit).toHaveBeenCalledTimes(1);
+    },
+  );
+});
+
+describe('วันที่ต้องการ (28 ธ.ค. 2569)', () => {
+  const ID = '11111111-2222-3333-4444-555555555555';
+
+  it('goes to core beside the form when a request is raised', async () => {
+    const { service, requests } = build();
+    const create = jest.fn().mockResolvedValue({ id: ID });
+    Object.assign(requests, {
+      create,
+      submit: jest.fn().mockResolvedValue({}),
+    });
+    requests.findOne.mockResolvedValue({ id: ID, status: 'submitted' });
+
+    await service.createAndSubmit(
+      {
+        type_code: 'BS-01',
+        form_data: { subject: 'x' },
+        needed_by_date: '2027-01-15',
+        receiver_user_id: 'u-1',
+      },
+      principal(),
+      'Bearer token',
+    );
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        form_data: { subject: 'x' },
+        needed_by_date: '2027-01-15',
+      }),
+      expect.anything(),
+    );
+  });
+
+  it.each(['2027-01-20', null])(
+    'a resubmit may change only the date (%p)',
+    async (needed_by_date) => {
+      const { service, requests } = build();
+      const update = jest.fn().mockResolvedValue({});
+      Object.assign(requests, {
+        update,
+        submit: jest.fn().mockResolvedValue({}),
+      });
+      requests.findOne.mockResolvedValue({ id: ID, status: 'returned' });
+
+      await service.perform(
+        ID,
+        'resubmit',
+        { needed_by_date },
+        principal(),
+        'Bearer token',
+        undefined,
+      );
+
+      expect(update).toHaveBeenCalledWith(
+        ID,
+        { form_data: undefined, needed_by_date },
+        expect.anything(),
+      );
     },
   );
 });

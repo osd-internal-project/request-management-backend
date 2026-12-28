@@ -1147,7 +1147,7 @@
     },
     "/api/v1/request/requests/{ref}/actions/{action}": {
       "post": {
-        "description": "`:action` ต้องเป็นค่าที่ `GET request/requests/{ref}/actions` คืนมาสำหรับคนนี้ **ณ ตอนนั้น** — รายการใน enum คือ action ทั้งหมดที่ระบบมี ไม่ใช่ที่ทำได้ตอนนี้\n\n**แต่ละ action ใช้คีย์ไม่เหมือนกัน และสลับกันไม่ได้**\n\n| action | คีย์ที่ต้องส่ง |\n|---|---|\n| `receive` | — |\n| `assign` | `assignee_user_id` (uuid) + `sub_request_ids` (ไม่บังคับ) คำขอย่อยที่โอนไปด้วย |\n| `transfer` | `assignee_user_id` (uuid) คนในทีมผู้รับ + `note`, `sub_request_ids` (ไม่บังคับ) — หัวหน้าทีมเท่านั้น |\n| `hold` | `reason` |\n| `cancel` | `reason` + `sub_requests` (`cancel` = ยกเลิกคำขอย่อยทุกชั้นด้วย, `keep` = ให้ทำต่อ) **บังคับเมื่อมีคำขอย่อยที่ยังไม่จบ** ไม่ส่งได้ `409 REQ_SUB_CHOICE_REQUIRED` พร้อมเลขที่ใน `details` |\n| `resume`, `close` | `note` (ไม่บังคับ) |\n| `reopen` | `reason` — ผู้ขอส่งงานที่เสร็จสิ้นแล้วกลับไปให้ผู้รับผิดชอบคนเดิมแก้ |\n| `complete` | `receiver_form_data` — **คนละฟอร์มกับตอนเปิดคำขอ** |\n| `return` | `reason_code` จาก `return_reason_codes` ของประเภทนั้น + `note` (ประเภทที่ไม่มีรายการ: `note` อย่างเดียว) |\n| `resubmit` | `form_data` **ทั้งใบ** ระบบแทนที่ทั้งก้อนแล้วตรวจ required ใหม่ |\n| `change_receiver` | `receiver_user_id` และ/หรือ `receiver_org_unit_id` อย่างน้อยหนึ่งอย่าง (ผู้ขอ; ตอนถูกส่งกลับหรือยังไม่มีใครรับ) |\n| `approve` | `note` |\n| `reject`, `send_back` | `note` **บังคับ** ว่างแล้วได้ `400 VALIDATION_FAILED` |\n| `comment` | `body` |\n\nความยาวสูงสุด `reason`/`note` 2,000 ตัวอักษร · `body` 4,000\n\n`comment` คืนตัว comment ที่เพิ่งเขียน (ExternalCommentDto) ส่วน action อื่นคืนคำขอหลังเปลี่ยนสถานะ (ExternalRequestDto)",
+        "description": "`:action` ต้องเป็นค่าที่ `GET request/requests/{ref}/actions` คืนมาสำหรับคนนี้ **ณ ตอนนั้น** — รายการใน enum คือ action ทั้งหมดที่ระบบมี ไม่ใช่ที่ทำได้ตอนนี้\n\n**แต่ละ action ใช้คีย์ไม่เหมือนกัน และสลับกันไม่ได้**\n\n| action | คีย์ที่ต้องส่ง |\n|---|---|\n| `receive` | — (รับเรื่องที่ส่งมา หรือรับงานที่ถูกโอน/มอบหมายมาระหว่างทำ) |\n| `decline` | `reason` — ไม่รับงานที่ถูกโอน/มอบหมายมาระหว่างทำ งานกลับไปหาคนเดิม |\n| `assign` | `assignee_user_id` (uuid) + `sub_request_ids` (ไม่บังคับ) คำขอย่อยที่โอนไปด้วย — งานที่กำลังทำหรือพักไว้ คนใหม่ต้อง `receive` ก่อนทำต่อ |\n| `transfer` | `assignee_user_id` (uuid) คนในทีมผู้รับ + `note`, `sub_request_ids` (ไม่บังคับ) — หัวหน้าทีมเท่านั้น |\n| `hold` | `reason` + `follow_up_date` (`YYYY-MM-DD` วันนี้หรือหลังจากนี้) **บังคับทั้งสอง** |\n| `cancel` | `reason` + `sub_requests` (`cancel` = ยกเลิกคำขอย่อยทุกชั้นด้วย, `keep` = ให้ทำต่อ) **บังคับเมื่อมีคำขอย่อยที่ยังไม่จบ** ไม่ส่งได้ `409 REQ_SUB_CHOICE_REQUIRED` พร้อมเลขที่ใน `details` |\n| `resume`, `close` | `note` (ไม่บังคับ) |\n| `reopen` | `reason` — ผู้ขอส่งงานที่เสร็จสิ้นแล้วกลับไปให้ผู้รับผิดชอบคนเดิมแก้ |\n| `complete` | `receiver_form_data` — **คนละฟอร์มกับตอนเปิดคำขอ** |\n| `return` | `reason_code` จาก `return_reason_codes` ของประเภทนั้น + `note` (ประเภทที่ไม่มีรายการ: `note` อย่างเดียว) |\n| `submit`, `resubmit` | `form_data` **ทั้งใบ** ระบบแทนที่ทั้งก้อนแล้วตรวจ required ใหม่ · `needed_by_date` วันที่ต้องการ (ไม่ส่ง = คงวันเดิม) |\n| `change_receiver` | `receiver_user_id` และ/หรือ `receiver_org_unit_id` อย่างน้อยหนึ่งอย่าง (ผู้ขอ; ตอนถูกส่งกลับหรือยังไม่มีใครรับ) |\n| `approve` | `note` |\n| `reject`, `send_back` | `note` **บังคับ** ว่างแล้วได้ `400 VALIDATION_FAILED` |\n| `comment` | `body` |\n\nความยาวสูงสุด `reason`/`note` 2,000 ตัวอักษร · `body` 4,000\n\n`comment` คืนตัว comment ที่เพิ่งเขียน (ExternalCommentDto) ส่วน action อื่นคืนคำขอหลังเปลี่ยนสถานะ (ExternalRequestDto)",
         "operationId": "RequestController_perform",
         "parameters": [
           {
@@ -1188,6 +1188,7 @@
                 "submit",
                 "resubmit",
                 "receive",
+                "decline",
                 "assign",
                 "transfer",
                 "change_receiver",
@@ -1851,6 +1852,14 @@
           "form_data": {
             "type": "object"
           },
+          "needed_by_date": {
+            "type": "string",
+            "format": "date",
+            "nullable": true,
+            "example": "2027-01-15",
+            "description": "วันที่ต้องการ `YYYY-MM-DD` · null = ไม่ระบุ · หากกรอก จะนับ SLA ตามวันที่ต้องการ (ยกเว้น FI05, FI06 และเคส) · FI05 ต้องมีก่อนยื่น · ยื่นด้วยวันที่ผ่านไปแล้วไม่ได้",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
           "severity": {
             "type": "string",
             "enum": [
@@ -1911,6 +1920,14 @@
               "subject": "ออกแบบ solution ระบบ CCTV (แก้ไข)"
             }
           },
+          "needed_by_date": {
+            "type": "string",
+            "description": "**`submit`, `resubmit`** — วันที่ต้องการ `YYYY-MM-DD` · null = ไม่ระบุ · ไม่ส่ง = คงวันเดิม",
+            "format": "date",
+            "nullable": true,
+            "example": "2027-01-15",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
           "to_step": {
             "type": "string",
             "description": "**`advance`** — รหัสขั้นที่จะไป ต้องเป็นค่าใน `flow_moves.forward` หรือ `flow_moves.backward` จาก `GET …/actions` เท่านั้น",
@@ -1943,9 +1960,16 @@
           },
           "reason": {
             "type": "string",
-            "description": "**`hold`, `cancel`, `reopen`** — เหตุผล (สามตัวนี้ใช้ `reason` ไม่ใช่ `note`)",
+            "description": "**`hold`, `cancel`, `reopen`, `decline`** — เหตุผล (สี่ตัวนี้ใช้ `reason` ไม่ใช่ `note`)",
             "maxLength": 2000,
             "example": "รอใบเสนอราคาจาก vendor"
+          },
+          "follow_up_date": {
+            "type": "string",
+            "format": "date",
+            "description": "**`hold`** — วันที่จะติดตาม `YYYY-MM-DD` วันนี้หรือหลังจากนี้ตามเวลาไทย · **บังคับ**",
+            "example": "2027-01-15",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
           },
           "sub_requests": {
             "type": "string",
@@ -2148,9 +2172,16 @@
               "requester_department": "ฝ่ายขาย",
               "objective": "ทำ solution design เพื่อเสนอราคาลูกค้า",
               "customer_project": "บมจ. ตัวอย่าง / โครงการสาขาระยอง",
-              "urgency": "เร่งด่วน",
-              "needed_by": "2026-09-15"
+              "urgency": "เร่งด่วน"
             }
+          },
+          "needed_by_date": {
+            "type": "string",
+            "description": "วันที่ต้องการ `YYYY-MM-DD` — ไม่บังคับ ยกเว้น FI05 · หากกรอก จะนับ SLA ตามวันที่ต้องการ (ยกเว้น FI05, FI06 และเคส) · วันที่ผ่านไปแล้วได้ 422 `VALIDATION_FAILED` (reason `past`) · ส่งชื่อเดิม `form_data.needed_by_date` หรือ `form_data.needed_by` ก็ได้ ระบบย้ายมาไว้ช่องนี้ และตอบกลับเป็น `neededByDate` ไม่ใช่ใน `formData`",
+            "format": "date",
+            "nullable": true,
+            "example": "2027-01-15",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
           },
           "receiver_user_id": {
             "type": "string",
@@ -2505,6 +2536,32 @@
             "nullable": true,
             "example": null
           },
+          "handoverAt": {
+            "type": "string",
+            "description": "เวลาที่งานถูกโอน/มอบหมายระหว่างทำ และผู้ถืองานยังไม่กดรับ (`receive`) หรือไม่รับ (`decline`) — null คือไม่มีการโอนที่รอรับ",
+            "nullable": true,
+            "format": "date-time",
+            "example": null
+          },
+          "handoverFromUserId": {
+            "type": "string",
+            "description": "ผู้ถืองานก่อนโอน — งานกลับไปหาคนนี้เมื่อ `decline`",
+            "nullable": true,
+            "example": null
+          },
+          "handoverByUserId": {
+            "type": "string",
+            "description": "คนที่กดโอนหรือมอบหมาย",
+            "nullable": true,
+            "example": null
+          },
+          "holdUntil": {
+            "type": "string",
+            "description": "วันที่จะติดตามงานที่พักไว้ — ตั้งตอน `hold`",
+            "nullable": true,
+            "format": "date",
+            "example": null
+          },
           "receiverOrgUnitId": {
             "type": "string",
             "nullable": true,
@@ -2529,9 +2586,15 @@
             "description": "คำตอบตาม form_schema ของประเภทคำขอ",
             "example": {
               "subject": "ขอ Pre-Sales ออกแบบระบบจัดการคำขอ",
-              "urgency": "ปกติ",
-              "needed_by": "2026-09-30"
+              "urgency": "ปกติ"
             }
+          },
+          "neededByDate": {
+            "type": "string",
+            "description": "วันที่ต้องการ — เที่ยงคืน UTC ของวันนั้น อ่านเฉพาะ 10 ตัวแรก · null = ไม่ระบุ · ย้ายมาจาก `formData.needed_by_date` และ `formData.needed_by`",
+            "format": "date-time",
+            "nullable": true,
+            "example": "2027-01-15T00:00:00.000Z"
           },
           "receiverFormData": {
             "type": "object",
@@ -2658,10 +2721,15 @@
           "requesterOrgUnitId",
           "receiverUserId",
           "assigneeUserId",
+          "handoverAt",
+          "handoverFromUserId",
+          "handoverByUserId",
+          "holdUntil",
           "receiverOrgUnitId",
           "parentRequestId",
           "ancestorIds",
           "formData",
+          "neededByDate",
           "receiverFormData",
           "source",
           "submittedAt",

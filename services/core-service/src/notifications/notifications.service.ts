@@ -7,12 +7,14 @@ import {
 } from '@request-management/share';
 import type { PageQueryDto, Principal } from '@request-management/share';
 import type { ApprovalCase, ApprovalStep, Prisma } from '@prisma/client';
+import { bangkokDateTime, timeLeft } from './deadline-text';
 import { NotificationTransport } from './notification-transport';
 import {
   handOverRecipients,
   type HandOverAction,
   type HandOverFacts,
 } from '../requests/request-hand-over';
+import { awaitsAcceptance } from '../requests/request-rules';
 import { TEAMS_CLIENT, type TeamsClient } from './teams/teams-client';
 import {
   emailSignature,
@@ -61,6 +63,13 @@ const SEVERITY_LABELS: Record<string, string> = {
   medium: 'ปานกลาง',
   low: 'ต่ำ',
 };
+
+/** What happened on a request that the other side hears about (28 ธ.ค. 2569, G11). */
+export type RequestProgress =
+  'received' | 'held' | 'resumed' | 'commented' | 'closed' | 'auto_closed';
+
+/** A comment quoted in a notice; the whole of it is on the request. */
+const COMMENT_QUOTE = 200;
 
 export interface NotificationPreferencesView {
   in_app: true;
@@ -287,6 +296,7 @@ export class NotificationsService {
         receiverUserId: true,
         assigneeUserId: true,
         stepHolderUserId: true,
+        handoverAt: true,
         receiverOrgUnitId: true,
         requestType: { select: { name: true } },
       },
@@ -320,7 +330,10 @@ export class NotificationsService {
           .join(' · '),
         actor_name: actor.displayName,
         action: HAND_OVER_ACTION_LABELS[action],
-        status: REQUEST_STATUS_LABELS[request.status] ?? request.status,
+        // In the status, so a company's own wording of the notice says it too.
+        status: `${REQUEST_STATUS_LABELS[request.status] ?? request.status}${
+          awaitsAcceptance(request) ? ' · ต้องกดรับเรื่องก่อนทำต่อ' : ''
+        }`,
         reason: reason ? ` (เหตุผล: ${reason})` : '',
       },
       resourceType: 'request',
@@ -474,6 +487,95 @@ export class NotificationsService {
     );
   }
 
+  /**
+   * Received, parked, resumed, commented on or closed: whoever is on the other
+   * side hears, never the person who did it. `actor` null = the system closed
+   * it. `text` is the reason, note, comment or, for `auto_closed`, the days waited.
+   */
+  async requestProgress(
+    requestId: string,
+    progress: RequestProgress,
+    actor: { userId: string; displayName: string } | null,
+    text?: string | null,
+  ): Promise<void> {
+    const request = await this.prisma.request.findUnique({
+      where: { id: requestId },
+      select: {
+        companyId: true,
+        requestNo: true,
+        status: true,
+        requesterId: true,
+        receiverUserId: true,
+        assigneeUserId: true,
+        receiverOrgUnitId: true,
+        holdUntil: true,
+        requestType: { select: { name: true } },
+      },
+    });
+    // A draft is nobody's but its author's.
+    if (!request || request.status === 'draft') return;
+
+    const holder = request.assigneeUserId ?? request.receiverUserId;
+    const audience = [request.requesterId, holder];
+    if (
+      progress === 'received' ||
+      progress === 'held' ||
+      progress === 'resumed'
+    )
+      audience.pop();
+    // A question on a request still in the team's queue goes to the team's head.
+    if (progress === 'commented' && !holder && request.receiverOrgUnitId) {
+      const team = await this.prisma.orgUnit.findUnique({
+        where: { id: request.receiverOrgUnitId },
+        select: { managerUserId: true },
+      });
+      audience.push(team?.managerUserId ?? null);
+    }
+
+    const said = text?.trim() ?? '';
+    await this.emitTo(
+      audience.filter((userId) => userId !== actor?.userId),
+      {
+        companyId: request.companyId,
+        eventType: `request.${progress}_notice`,
+        values: {
+          subject: [request.requestNo, request.requestType.name]
+            .filter(Boolean)
+            .join(' · '),
+          actor_name: actor?.displayName ?? '',
+          reason: said ? ` (เหตุผล: ${said})` : '',
+          note: said ? ` (หมายเหตุ: ${said})` : '',
+          comment:
+            said.length > COMMENT_QUOTE
+              ? `${said.slice(0, COMMENT_QUOTE)}…`
+              : said,
+          days: said,
+          follow_up: request.holdUntil
+            ? ` · วันติดตาม ${thaiDay(request.holdUntil.toISOString().slice(0, 10))}`
+            : '',
+        },
+        resourceType: 'request',
+        resourceId: requestId,
+      },
+    );
+  }
+
+  /** A request standing still past its time (`RequestFollowUpService`), one event per kind of wait. */
+  async requestReminder(
+    eventType: string,
+    request: { id: string; companyId: string; subject: string },
+    recipients: readonly string[],
+    values: Record<string, string>,
+  ): Promise<void> {
+    await this.emitTo(recipients, {
+      companyId: request.companyId,
+      eventType,
+      values: { subject: request.subject, ...values },
+      resourceType: 'request',
+      resourceId: request.id,
+    });
+  }
+
   /** The requester sent it to somebody else: whoever had it stops working on it (25 ธ.ค. 2569). */
   async requestSentAway(
     request: {
@@ -501,6 +603,46 @@ export class NotificationsService {
       resourceType: 'request',
       resourceId: request.id,
     });
+  }
+
+  /**
+   * Work handed on mid-way was not taken (28 ธ.ค. 2569): whoever has it again,
+   * and whoever handed it on, hear why.
+   */
+  async handOverDeclined(
+    request: {
+      id: string;
+      companyId: string;
+      requestNo: string | null;
+      typeName: string;
+    },
+    people: { holderUserId: string; handedOnByUserId: string | null },
+    actor: { userId: string; displayName: string },
+    reason: string,
+  ): Promise<void> {
+    const holder = await this.prisma.user.findUnique({
+      where: { id: people.holderUserId },
+      select: { displayName: true, username: true },
+    });
+    await this.emitTo(
+      [people.holderUserId, people.handedOnByUserId].filter(
+        (userId) => userId !== actor.userId,
+      ),
+      {
+        companyId: request.companyId,
+        eventType: 'request.handover_declined',
+        values: {
+          subject: [request.requestNo, request.typeName]
+            .filter(Boolean)
+            .join(' · '),
+          actor_name: actor.displayName,
+          holder_name: holder?.displayName || holder?.username || '',
+          reason,
+        },
+        resourceType: 'request',
+        resourceId: request.id,
+      },
+    );
   }
 
   /** A sub-request's new requester, when its main request was handed to them (24 ธ.ค. 2569). */
@@ -732,18 +874,24 @@ export class NotificationsService {
     });
   }
 
-  /** SUP-02 — the deadline is near; told to whoever holds the work. */
+  /** SUP-02 — the deadline is near; told to whoever holds the work, with the time really left. */
   async slaWarning(
     userId: string,
     companyId: string,
     requestId: string,
     requestNo: string | null,
+    deadline: { dueAt: Date; at: Date },
   ): Promise<void> {
+    const { dueAt, at } = deadline;
     await this.emit({
       userId,
       companyId,
       eventType: 'sla.warning',
-      values: { request_no: requestNo ?? requestId },
+      values: {
+        request_no: requestNo ?? requestId,
+        time_left: timeLeft(dueAt.getTime() - at.getTime()),
+        due_at: bangkokDateTime(dueAt),
+      },
       resourceType: 'request',
       resourceId: requestId,
     });
@@ -2626,7 +2774,7 @@ function thaiPeriod(from: string, to: string): string {
   return from === to ? thaiDay(from) : `${thaiDay(from)} – ${thaiDay(to)}`;
 }
 
-function thaiDay(value: string): string {
+export function thaiDay(value: string): string {
   return new Date(`${value}T00:00:00Z`).toLocaleDateString('th-TH', {
     timeZone: 'UTC',
   });

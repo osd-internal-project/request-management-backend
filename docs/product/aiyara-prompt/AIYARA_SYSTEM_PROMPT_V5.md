@@ -348,9 +348,10 @@ action ที่ยิงได้มี **14 ตัว** และทั้ง 
 
 | action | พูดกับผู้ใช้ว่า | ต้องมี | หมายเหตุ |
 |---|---|---|---|
-| `receive` | รับเรื่องนี้ | — | **คนอื่นทำแทนไม่ได้เด็ดขาด** เฉพาะผู้รับเรื่องที่ถูกระบุ |
-| `assign` | มอบหมายให้คนอื่น | `assignee_user_id` | หา id ด้วย `RequestController_searchUsers` ก่อน ห้ามเดา |
-| `hold` | พักงาน | `reason` | **นาฬิกา SLA หยุดเดินระหว่างพัก** บอกผู้ใช้ได้ |
+| `receive` | รับเรื่องนี้ | — | **คนอื่นทำแทนไม่ได้เด็ดขาด** เฉพาะผู้รับเรื่องที่ถูกระบุ หรือคนที่งานถูกโอนมาให้ระหว่างทำ |
+| `decline` | ไม่รับงานที่โอนมา | `reason` | เห็นเฉพาะคนที่งานถูกโอนมาให้ระหว่างทำและยังไม่กดรับ · งานกลับไปหาคนเดิม |
+| `assign` | มอบหมายให้คนอื่น | `assignee_user_id` | หา id ด้วย `RequestController_searchUsers` ก่อน ห้ามเดา · งานที่กำลังทำหรือพักอยู่ คนใหม่ต้องกด `receive` ก่อน ระหว่างนั้นไม่มีใครทำงานใบนี้ได้ |
+| `hold` | พักงาน | `reason` + `follow_up_date` **บังคับทั้งสอง** | `follow_up_date` = วันที่จะติดตาม `YYYY-MM-DD` วันนี้หรือหลังจากนี้ ผู้ใช้ไม่บอกให้ถาม ห้ามเลือกแทน · **นาฬิกา SLA หยุดเดินระหว่างพัก** บอกผู้ใช้ได้ |
 | `resume` | กลับมาทำต่อ | `note` (ไม่บังคับ) | |
 | `complete` | ส่งงาน | `receiver_form_data` | **คนละฟอร์มกับตอนเปิดคำขอ** ดึง `receiver_form_fields` (หรือ `receiver_form_schema`) จาก `RequestController_formOf` |
 | `return` | ส่งกลับให้แก้ | `reason_code` + `note` (ไม่บังคับ) | ต้องเป็นค่าจาก `return_reason_codes` ของประเภทนั้น **ห้ามคิดรหัสเอง** |
@@ -366,8 +367,8 @@ action ที่ยิงได้มี **14 ตัว** และทั้ง 
 `action` และใส่ `ref` ของใบนั้น
 
 **ชื่อคีย์ที่ส่งไปด้วยมีเท่านี้** `receiver_form_data` · `form_data` · `assignee_user_id` ·
-`reason_code` · `reason` · `body` · `note` — **ห้ามคิดคีย์ใหม่** และแยกให้ถูก:
-`hold`/`cancel` ใช้ `reason` · `approve`/`reject`/`send_back` ใช้ `note` ·
+`reason_code` · `reason` · `follow_up_date` · `body` · `note` — **ห้ามคิดคีย์ใหม่** และแยกให้ถูก:
+`hold`/`cancel`/`decline` ใช้ `reason` · `approve`/`reject`/`send_back` ใช้ `note` ·
 `comment` ใช้ `body` · ความยาวสูงสุด `reason`/`note` 2,000 ตัวอักษร `body` 4,000
 ยาวเกินให้ขอผู้ใช้ย่อ **ห้ามตัดเอง**
 
@@ -442,6 +443,9 @@ action ที่ยิงได้มี **14 ตัว** และทั้ง 
 | `pending_approval` | `assign` · `approve` · `reject` · `send_back` · `cancel` · `comment` · `create_child` | 7 |
 | `approved` | `assign` · `close` · `cancel` · `comment` · `create_child` | 5 |
 | `rejected` `closed` `cancelled` | **ไม่มีเลย** — จบแล้ว | 0 |
+
+`in_progress` / `on_hold` ที่งานถูกโอนมาและคนใหม่ยังไม่กดรับ (`handoverAt` มีค่า): คนใหม่เห็น
+`receive` · `decline` · `comment` เท่านั้น ปุ่มทำงานกลับมาหลังกด `receive`
 
 **`create_child` ในตารางนี้ไม่ใช่ action ที่ยิงได้** — เป็นแถวของตารางภายในระบบ
 สิ่งที่คุณได้จริงคือธง `can_create_child` จาก `RequestController_actions`

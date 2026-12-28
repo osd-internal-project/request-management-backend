@@ -1,5 +1,7 @@
 import { ValidationPipe, type ArgumentMetadata } from '@nestjs/common';
 import {
+  ExternalActionDto,
+  ExternalCreateRequestDto,
   ExternalListRequestsDto,
   ExternalTypeQueryDto,
   ExternalUsersDto,
@@ -32,5 +34,29 @@ describe.each([
   it('leaves the term unset when neither is sent', async () => {
     const query = await parse<{ q?: string }>(dto, {});
     expect(query.q).toBeUndefined();
+  });
+});
+
+describe.each([
+  [
+    'POST request/requests',
+    ExternalCreateRequestDto,
+    { type_code: 'BS-01', form_data: {}, receiver_user_id: 'u-1' },
+  ],
+  ['POST request/requests/:ref/actions/:action', ExternalActionDto, {}],
+] as const)('%s needed_by_date', (_route, metatype, body) => {
+  const send = (needed_by_date: unknown) =>
+    pipe.transform(
+      { ...body, needed_by_date },
+      { type: 'body', metatype: metatype as new () => object },
+    ) as Promise<{ needed_by_date?: string | null }>;
+
+  it('keeps a day and null', async () => {
+    expect((await send('2027-01-15')).needed_by_date).toBe('2027-01-15');
+    expect((await send(null)).needed_by_date).toBeNull();
+  });
+
+  it('refuses another format', async () => {
+    await expect(send('15/01/2027')).rejects.toMatchObject({ status: 400 });
   });
 });

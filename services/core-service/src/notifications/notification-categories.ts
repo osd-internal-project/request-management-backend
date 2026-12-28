@@ -35,11 +35,20 @@ export const DIGESTIBLE: ReadonlySet<NotificationCategory> = new Set([
 
 export const DEFAULT_DIGEST_HOUR = 8;
 
+/** Work standing still that somebody has to push today: as urgent as a late approval. */
+const STUCK_REQUEST_EVENTS: ReadonlySet<string> = new Set([
+  'request.receive_overdue',
+  'request.handover_overdue',
+  'request.hold_due',
+  'request.hold_overdue',
+]);
+
 export function categoryOf(eventType: string): NotificationCategory {
   // Overdue approvals are SLA warnings: never held for a digest.
   if (eventType === 'approval.overdue' || eventType === 'approval.escalated') {
     return 'sla';
   }
+  if (STUCK_REQUEST_EVENTS.has(eventType)) return 'sla';
   if (eventType === 'approval.awaiting' || eventType === 'approval.withdrawn') {
     return 'approval';
   }
