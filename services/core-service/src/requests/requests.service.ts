@@ -22,6 +22,7 @@ import type { ApiKeyContext } from '../principal/api-key.service';
 import { Prisma } from '@prisma/client';
 import type { RequestSeverity, RequestStatus } from '@prisma/client';
 import { toFormFields } from './form-schema';
+import { SLA_RULES } from './request-rules';
 import {
   assertTransition,
   OPEN_STATUSES,
@@ -3565,6 +3566,7 @@ export class RequestsService {
           ...(flow ? { flowVersionId: flow.id } : {}),
           // §7: running work keeps the rules it started under.
           typeSnapshot,
+          ...(before.requestNo ? {} : { slaRules: SLA_RULES }),
           updatedBy: actor.userId,
         },
         include: { requestType: true, attachments: true },
@@ -4384,6 +4386,7 @@ export class RequestsService {
         requestNo,
         submittedAt: now,
         ...(typeSnapshot ? { typeSnapshot } : {}),
+        ...(before.requestNo ? {} : { slaRules: SLA_RULES }),
         updatedBy: actor.userId,
       },
       include: { requestType: true },

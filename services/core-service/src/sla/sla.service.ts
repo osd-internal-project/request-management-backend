@@ -130,7 +130,7 @@ export class SlaService {
       data: {
         state: 'paused',
         pausedAt: at,
-        accumulatedMs: clock.accumulatedMs + Math.max(ran, 0),
+        accumulatedMs: Number(clock.accumulatedMs) + Math.max(ran, 0),
       },
     });
   }
@@ -189,7 +189,10 @@ export class SlaService {
 
     const { calendar, coverage } = await this.rulesFor(prisma, clock.request);
 
-    const remaining = Math.max(hours * HOUR_MS - clock.accumulatedMs, 0);
+    const remaining = Math.max(
+      hours * HOUR_MS - Number(clock.accumulatedMs),
+      0,
+    );
     const dueAt = addWorkingMs(at, remaining, calendar, coverage);
 
     await prisma.slaClock.update({
@@ -229,7 +232,7 @@ export class SlaService {
       clock.state === 'running'
         ? Math.max(workingMsBetween(clock.startedAt, at, calendar, coverage), 0)
         : 0;
-    const used = clock.accumulatedMs + ran;
+    const used = Number(clock.accumulatedMs) + ran;
     const { hours } = await this.budgetFor(prisma, clock.request);
     const breached = hours === null ? at > clock.dueAt : used > hours * HOUR_MS;
 
@@ -251,13 +254,13 @@ export class SlaService {
    */
   async overrunMs(
     subject: ClockSubject,
-    clock: { state: string; accumulatedMs: number },
+    clock: { state: string; accumulatedMs: number | bigint },
     prisma: Prisma.TransactionClient = this.prisma,
   ): Promise<number | null> {
     if (clock.state !== 'breached') return null;
     const { hours } = await this.budgetFor(prisma, subject);
     if (hours === null) return null;
-    return Math.max(clock.accumulatedMs - hours * HOUR_MS, 0);
+    return Math.max(Number(clock.accumulatedMs) - hours * HOUR_MS, 0);
   }
 
   /**
@@ -269,7 +272,7 @@ export class SlaService {
     subject: ClockSubject,
     clock: {
       state: string;
-      accumulatedMs: number;
+      accumulatedMs: number | bigint;
       startedAt: Date;
       pausedAt: Date | null;
     },
@@ -287,7 +290,11 @@ export class SlaService {
     const started =
       clock.accumulatedMs > 0 ||
       clock.pausedAt?.getTime() !== clock.startedAt.getTime();
-    return { budgetMs, remainingMs: budgetMs - clock.accumulatedMs, started };
+    return {
+      budgetMs,
+      remainingMs: budgetMs - Number(clock.accumulatedMs),
+      started,
+    };
   }
 
   /** Working time used as a % of the budget; null for a type with no SLA. */
@@ -304,7 +311,7 @@ export class SlaService {
       clock.state === 'running'
         ? Math.max(workingMsBetween(clock.startedAt, at, calendar, coverage), 0)
         : 0;
-    return ((clock.accumulatedMs + ran) / (hours * HOUR_MS)) * 100;
+    return ((Number(clock.accumulatedMs) + ran) / (hours * HOUR_MS)) * 100;
   }
 
   /** When an approval level with `hours` runs out, on the company's working calendar. */
@@ -482,7 +489,7 @@ export class SlaService {
         workingMsBetween(clock.startedAt, at, calendar, coverage),
         0,
       );
-      const used = clock.accumulatedMs + ran;
+      const used = Number(clock.accumulatedMs) + ran;
       dueAt = addWorkingMs(
         at,
         Math.max(hours * HOUR_MS - used, 0),

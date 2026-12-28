@@ -262,11 +262,27 @@ export const REQUEST_DETAIL_INCLUDE = {
   },
 } satisfies Prisma.RequestInclude;
 
+/** A clock as it leaves the database layer: JSON has no bigint. */
+type PlainClock<T extends { accumulatedMs: bigint }> = Omit<
+  T,
+  'accumulatedMs'
+> & { accumulatedMs: number };
+
+function plainClock<T extends { accumulatedMs: bigint }>(
+  clock: T | null,
+): PlainClock<T> | null {
+  return clock && { ...clock, accumulatedMs: Number(clock.accumulatedMs) };
+}
+
 type RequestDetailRow = Prisma.RequestGetPayload<{
   include: typeof REQUEST_DETAIL_INCLUDE;
 }>;
 
-export type RequestDetail = Omit<RequestDetailRow, 'attachments' | 'events'> & {
+export type RequestDetail = Omit<
+  RequestDetailRow,
+  'attachments' | 'events' | 'slaClock'
+> & {
+  slaClock: PlainClock<NonNullable<RequestDetailRow['slaClock']>> | null;
   attachments: (RequestAttachment & { fileNo: string | null })[];
   /** `moved` names who a hand-over event took the work from and gave it to. */
   events: (RequestDetailRow['events'][number] & MovedPeople)[];
@@ -352,6 +368,7 @@ export class RequestRepository extends BaseRepository<
           found.attachments,
         ),
         events: await withMovedPeople(client, found.events),
+        slaClock: plainClock(found.slaClock),
       }
     );
   }
@@ -611,14 +628,14 @@ export class RequestRepository extends BaseRepository<
     });
   }
 
-  search(
+  async search(
     where: Prisma.RequestWhereInput,
     args: { skip: number; take: number },
     option?: TxOption,
   ): Promise<RequestListRow[]> {
     const client = option?.prisma ?? this.prisma;
 
-    return client.request.findMany({
+    const rows = await client.request.findMany({
       where,
       include: {
         requestType: true,
@@ -653,6 +670,7 @@ export class RequestRepository extends BaseRepository<
       skip: args.skip,
       take: args.take,
     });
+    return rows.map((row) => ({ ...row, slaClock: plainClock(row.slaClock) }));
   }
 
   countWhere(
