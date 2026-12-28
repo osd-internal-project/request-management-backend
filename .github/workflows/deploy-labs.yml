@@ -8,7 +8,7 @@ name: Labs deploy
 
 on:
   push:
-    branches: [deploys/labs]
+    branches: [deploys/labs, deploy/labs] # old name kept until the GitHub rename is done
   workflow_dispatch:
 
 env:
