@@ -24,7 +24,7 @@ following the house pattern from `/Users/taksapongk/Documents/Project/d-service/
 
 Each is published at `+500` on the host (`3501`/`3502`/`3503`), which is a compose
 mapping and not a second listener — see `infra/labs/docker-compose.yml` on the
-`deploys/labs` branch.
+`deploy/labs` branch.
 
 **`external-service` is the only one an outside system reaches.** It serves no
 screens; it serves machines, which authenticate differently (an `rfk_` API key
@@ -239,7 +239,7 @@ Build from the repo root — yarn needs every workspace manifest in the context 
 
 `.github/workflows/deploy-labs.yml` builds all three services, pushes them to
 `swr.ap-southeast-2.myhuaweicloud.com`, and restarts the labs stack — on every push to
-`deploys/labs`. It needs two **repository** secrets (Settings → Secrets and variables →
+`deploy/labs`. It needs two **repository** secrets (Settings → Secrets and variables →
 Actions), set on this repo rather than at the organisation level:
 
 | Secret | Value |
@@ -274,5 +274,5 @@ at when a deploy fails.
 3. **Add the new manifest to every other service's `Dockerfile`.** Each one copies *all* workspace
    manifests before `yarn install` so yarn can link them; miss one and that image stops building.
 4. Add it to `scripts/generate-openapi.ts` (an import plus a `generate()` call) and to
-   `strategy.matrix.service` in `.github/workflows/deploy-labs.yml` on `deploys/labs`.
+   `strategy.matrix.service` in `.github/workflows/deploy-labs.yml` on `deploy/labs`.
 5. `yarn install` to link the new workspace.
