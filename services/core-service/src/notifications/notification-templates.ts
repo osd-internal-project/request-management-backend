@@ -98,6 +98,18 @@ export const NOTIFICATION_TEMPLATES: readonly TemplateDefinition[] = [
     variables: { subject: SUBJECT },
   },
   {
+    eventType: 'approval.edited',
+    label: 'คำขอที่รออนุมัติถูกแก้ไข (ถึงผู้อนุมัติ)',
+    title: 'คำขอที่รออนุมัติมีการแก้ไข',
+    body: '{{actor_name}} แก้ไข {{subject}}: {{summary}} · {{status}}',
+    variables: {
+      subject: SUBJECT,
+      actor_name: { label: 'ผู้แก้ไข', sample: 'สมชาย ใจดี' },
+      summary: { label: 'สิ่งที่แก้', sample: 'ผู้รับเงิน, วัตถุประสงค์' },
+      status: { label: 'ผู้อนุมัติต้องทำอะไร', sample: 'รอคุณอนุมัติ' },
+    },
+  },
+  {
     eventType: 'request.edited',
     label: 'คำขอถูกแก้ไขหลังส่ง (ถึงอีกฝ่าย)',
     title: 'คำขอมีการแก้ไข',

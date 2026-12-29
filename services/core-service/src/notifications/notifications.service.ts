@@ -243,6 +243,62 @@ export class NotificationsService {
   }
 
   /**
+   * What an approver is asked about was edited (29 ธ.ค. 2569): whoever is asked
+   * now hears of the change once, instead of a second "waiting for you". When
+   * the round went back to its first level, so do the people it had already
+   * reached — those who answered, and those it was waiting on.
+   */
+  async approvalEdited(
+    round: CaseWithSteps,
+    actor: { userId: string; displayName: string },
+    summary: string,
+    options: { readonly restartedFrom: CaseWithSteps | null },
+  ): Promise<void> {
+    const { companyId } = round;
+    const subject = await this.subjectOf(round);
+    const asked = await this.withDelegates(
+      companyId,
+      candidatesAt(round, round.currentStep),
+    );
+    const before = options.restartedFrom;
+    const reached = before
+      ? await this.withDelegates(
+          companyId,
+          before.steps
+            .filter((step) => step.stepNo <= before.currentStep)
+            .filter((step) => step.status !== 'skipped')
+            .flatMap(candidatesOf),
+        )
+      : [];
+    const tell = (recipients: readonly string[], status: string) =>
+      this.emitTo(
+        recipients.filter(
+          (userId) => userId !== actor.userId && userId !== subject.requesterId,
+        ),
+        {
+          companyId,
+          eventType: 'approval.edited',
+          values: {
+            subject: subject.label,
+            actor_name: actor.displayName,
+            summary,
+            status,
+          },
+          ...subject.link,
+        },
+      );
+
+    await tell(
+      asked,
+      before ? 'ต้องอนุมัติใหม่ตั้งแต่ชั้นแรก' : 'รอคุณอนุมัติ',
+    );
+    await tell(
+      reached.filter((userId) => !asked.includes(userId)),
+      'เริ่มอนุมัติใหม่ที่ชั้นแรก ยังไม่ต้องอนุมัติ',
+    );
+  }
+
+  /**
    * A request was edited after it was sent: the other side hears about it,
    * never the person who edited.
    */
@@ -2749,6 +2805,12 @@ export class NotificationsService {
 function candidatesOf(step: ApprovalStep): string[] {
   if (step.candidateUserIds.length) return step.candidateUserIds;
   return step.approverUserId ? [step.approverUserId] : [];
+}
+
+function candidatesAt(approvalCase: CaseWithSteps, stepNo: number): string[] {
+  return approvalCase.steps
+    .filter((step) => step.stepNo === stepNo)
+    .flatMap(candidatesOf);
 }
 
 /** Which stage routed a case, read off its subject like `decide` does. */
