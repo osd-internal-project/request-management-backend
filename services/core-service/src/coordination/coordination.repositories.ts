@@ -110,3 +110,80 @@ export class CallLogAttachmentRepository extends BaseRepository<
     return client.callLogAttachment;
   }
 }
+
+@Injectable()
+export class TicketRepository extends BaseRepository<PrismaService['ticket']> {
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
+
+  protected delegate(client: TQueryClient) {
+    return client.ticket;
+  }
+}
+
+@Injectable()
+export class TicketEventRepository extends BaseRepository<
+  PrismaService['ticketEvent']
+> {
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
+
+  protected delegate(client: TQueryClient) {
+    return client.ticketEvent;
+  }
+}
+
+@Injectable()
+export class TicketCommentRepository extends BaseRepository<
+  PrismaService['ticketComment']
+> {
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
+
+  protected delegate(client: TQueryClient) {
+    return client.ticketComment;
+  }
+}
+
+@Injectable()
+export class TicketAttachmentRepository extends BaseRepository<
+  PrismaService['ticketAttachment']
+> {
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
+
+  protected delegate(client: TQueryClient) {
+    return client.ticketAttachment;
+  }
+}
+
+@Injectable()
+export class TicketWorkLogRepository extends BaseRepository<
+  PrismaService['ticketWorkLog']
+> {
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
+
+  protected delegate(client: TQueryClient) {
+    return client.ticketWorkLog;
+  }
+}
+
+/** ไม่มีแถว = งานนี้ไม่ได้ตั้งเวลา. */
+@Injectable()
+export class TicketSlaClockRepository extends BaseRepository<
+  PrismaService['ticketSlaClock']
+> {
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
+
+  protected delegate(client: TQueryClient) {
+    return client.ticketSlaClock;
+  }
+}

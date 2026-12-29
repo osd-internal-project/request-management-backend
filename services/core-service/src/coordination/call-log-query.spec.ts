@@ -1,6 +1,6 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { changesBetween, type CallLogFacts } from './call-log-changes';
+import { changesBetween } from './changes';
 import { callLogFilters, callLogSegments } from './call-log-query';
 import { ListCallLogsQueryDto } from './call-logs.dto';
 
@@ -34,8 +34,12 @@ describe('ตัวกรองของรายการ Call log', () => {
 
   it('ช่วงวันที่นับตามเวลาไทย และรวมวันสุดท้ายทั้งวัน', () => {
     expect(filters({ from: '2026-12-25', to: '2026-12-25' })).toEqual([
-      { contactedAt: { gte: new Date('2026-12-24T17:00:00Z') } },
-      { contactedAt: { lt: new Date('2026-12-25T17:00:00Z') } },
+      {
+        contactedAt: {
+          gte: new Date('2026-12-24T17:00:00Z'),
+          lt: new Date('2026-12-25T17:00:00Z'),
+        },
+      },
     ]);
   });
 
@@ -68,22 +72,22 @@ describe('การเรียง', () => {
 });
 
 describe('ประวัติการแก้', () => {
-  const facts: CallLogFacts = {
+  const facts = {
     customer: 'ก',
-    contact: null,
+    contact: null as string | null,
     caller: null,
     location: null,
     distance: null,
     asset: null,
-    contract: null,
+    contract: null as string | null,
     channel: null,
     contacted_at: null,
     appointment_at: null,
     subject: 'เดิม',
     type: 'ป',
     work_type: null,
-    result: null,
-    detail: null,
+    result: null as string | null,
+    detail: null as string | null,
   };
 
   it('เก็บเดิมและใหม่ เฉพาะช่องที่เปลี่ยน', () => {

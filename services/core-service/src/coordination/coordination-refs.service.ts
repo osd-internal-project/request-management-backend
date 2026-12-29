@@ -16,6 +16,7 @@ import {
 import { CustomerRepository } from '../crm/customer.repository';
 import { ServiceAssetRepository } from '../support/support.repositories';
 import type { CallLogDetailsDto } from './call-logs.dto';
+import type { ContactDetailsDto } from './contact-details.dto';
 import { PRODUCT_LEVEL, type OptionKind } from './coordination-options';
 import {
   CoordinationOptionRepository,
@@ -24,16 +25,19 @@ import {
 
 /** ช่องที่อ้างของอื่น ตามที่เก็บอยู่ก่อนแก้. */
 export interface StoredRefs {
-  typeId: string;
   channelId: string | null;
   customerId: string | null;
   locationId: string | null;
   contactId: string | null;
-  workTypeId: string | null;
   assetId: string | null;
   contractId: string | null;
   saleUserId: string | null;
 }
+
+type StoredCallLogRefs = StoredRefs & {
+  typeId: string;
+  workTypeId: string | null;
+};
 
 const refused = (field: string, message: string) =>
   new AppError('VALIDATION_FAILED', message, [{ field, reason: 'unknown' }]);
@@ -55,9 +59,30 @@ export class CoordinationRefsService {
     private readonly assets: ServiceAssetRepository,
   ) {}
 
-  async resolve(
+  async callLog(
     actor: Principal,
     dto: CallLogDetailsDto,
+    before: StoredCallLogRefs | null,
+  ) {
+    const companyId = actor.activeCompanyId;
+    const typeId = dto.type_id;
+    if (before?.typeId !== typeId)
+      await this.requireOption(companyId, 'call_log_type', typeId, 'type_id');
+    const workTypeId = dto.work_type_id ?? null;
+    if (workTypeId && before?.workTypeId !== workTypeId)
+      await this.requireWorkType(companyId, workTypeId);
+    return {
+      ...(await this.contact(actor, dto, before)),
+      typeId,
+      workTypeId,
+      contactedAt: dto.contacted_at,
+    } satisfies Prisma.CallLogUncheckedUpdateInput;
+  }
+
+  /** ช่องที่ Call log และ Ticket มีเหมือนกัน. */
+  async contact(
+    actor: Principal,
+    dto: ContactDetailsDto,
     before: StoredRefs | null,
   ) {
     const companyId = actor.activeCompanyId;
@@ -67,24 +92,9 @@ export class CoordinationRefsService {
     const kept = (key: keyof StoredRefs, value: string | null) =>
       sameCustomer && before[key] === value;
 
-    const typeId = dto.type_id;
-    if (before?.typeId !== typeId)
-      await this.requireOption(companyId, 'call_log_type', typeId, 'type_id');
     const channelId = dto.channel_id ?? null;
     if (channelId && before?.channelId !== channelId)
       await this.requireOption(companyId, 'channel', channelId, 'channel_id');
-    const workTypeId = dto.work_type_id ?? null;
-    if (workTypeId && before?.workTypeId !== workTypeId) {
-      const found = await this.workTypes.count({
-        where: {
-          id: workTypeId,
-          companyId,
-          level: PRODUCT_LEVEL,
-          active: true,
-        },
-      });
-      if (!found) throw refused('work_type_id', 'เลือกสินค้า/บริการจากรายการ');
-    }
 
     const saleUserId = sameCustomer
       ? before.saleUserId
@@ -129,9 +139,7 @@ export class CoordinationRefsService {
     }
 
     return {
-      typeId,
       channelId,
-      contactedAt: dto.contacted_at,
       subject: dto.subject,
       detail: dto.detail ?? null,
       customerId,
@@ -147,13 +155,12 @@ export class CoordinationRefsService {
       callerName: dto.caller_name ?? null,
       callerPhone: dto.caller_phone ?? null,
       callerEmail: dto.caller_email ?? null,
-      workTypeId,
       assetId,
       contractId,
       saleUserId,
       distance: dto.distance ?? null,
       appointmentAt: dto.appointment_at ?? null,
-    } satisfies Prisma.CallLogUncheckedUpdateInput;
+    };
   }
 
   /** ประเภท Cancel Mail ปิดได้โดยไม่ต้องลงผล. */
@@ -165,16 +172,27 @@ export class CoordinationRefsService {
     );
   }
 
-  private async requireOption(
+  /** `extra` จำกัดเพิ่ม เช่น สถานะย่อยของสถานะเดียว. */
+  async requireOption(
     companyId: string,
     kind: OptionKind,
     id: string,
     field: string,
-  ): Promise<void> {
-    const found = await this.options.count({
-      where: { id, companyId, kind, active: true },
-    });
+    extra: Prisma.CoordinationOptionWhereInput = {},
+  ): Promise<{ id: string; name: string }> {
+    const found = (await this.options.findFirst({
+      where: { ...extra, id, companyId, kind, active: true },
+      select: { id: true, name: true },
+    })) as { id: string; name: string } | null;
     if (!found) throw refused(field, 'เลือกจากรายการ');
+    return found;
+  }
+
+  async requireWorkType(companyId: string, id: string): Promise<void> {
+    const found = await this.workTypes.count({
+      where: { id, companyId, level: PRODUCT_LEVEL, active: true },
+    });
+    if (!found) throw refused('work_type_id', 'เลือกสินค้า/บริการจากรายการ');
   }
 
   private async requireCustomer(actor: Principal, id: string) {

@@ -6,6 +6,7 @@ import {
   visibleTicketsWhere,
   type AccessWhere,
 } from '@request-management/share';
+import type { TicketActor } from './ticket-rules';
 import { TicketTeamMemberRepository } from './ticket-team-member.repository';
 
 /**
@@ -19,8 +20,27 @@ export class TicketAccessService {
   async visibleWhere(actor: Principal): Promise<AccessWhere> {
     const extraTeams = hasPermission(actor, 'ticket.read.all')
       ? []
-      : await this.members.teamIdsOf(actor.userId, actor.activeCompanyId);
+      : await this.extraTeams(actor);
 
     return visibleTicketsWhere(ticketAccessSubject(actor, extraTeams));
+  }
+
+  /** ทีมที่คนนี้อยู่ ทั้งสมาชิกประจำและสมาชิกเพิ่ม. */
+  async teamIds(actor: Principal): Promise<string[]> {
+    return [...(actor.memberUnitIds ?? []), ...(await this.extraTeams(actor))];
+  }
+
+  /** ข้อมูลของคนนี้ที่ `actionsFor` ใช้ตัดสิน. */
+  async actor(actor: Principal): Promise<TicketActor> {
+    return {
+      userId: actor.userId,
+      permissions: actor.permissions,
+      ledUnitIds: actor.ledUnitIds,
+      teamIds: await this.teamIds(actor),
+    };
+  }
+
+  private extraTeams(actor: Principal): Promise<string[]> {
+    return this.members.teamIdsOf(actor.userId, actor.activeCompanyId);
   }
 }

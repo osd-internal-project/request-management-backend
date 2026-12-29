@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -12,7 +13,6 @@ import {
   UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
-import { FilesInterceptor } from '@nestjs/platform-express';
 import {
   ApiBearerAuth,
   ApiBody,
@@ -25,7 +25,6 @@ import {
   Permissions,
   type Principal,
 } from '@request-management/share';
-import { MAX_FILE_BYTES, MAX_FILES_PER_UPLOAD } from './attachment-rules';
 import { CallLogAttachmentsService } from './call-log-attachments.service';
 import { CallLogReader } from './call-log-reader.service';
 import {
@@ -39,6 +38,9 @@ import {
   UpdateCallLogDto,
 } from './call-logs.dto';
 import { CallLogsService } from './call-logs.service';
+import { CoordinationExportService } from './coordination-export.service';
+import { attachmentFile, csvFile, uploadedFiles } from './http-files';
+import { OpenTicketDto } from './tickets.dto';
 
 /** เห็นใบไหนอยู่ที่ `coordination-rules.ts` · แก้และเปลี่ยนสถานะได้เฉพาะผู้บันทึก. */
 @ApiTags('call-logs')
@@ -49,6 +51,7 @@ export class CallLogsController {
     private readonly callLogs: CallLogsService,
     private readonly reader: CallLogReader,
     private readonly files: CallLogAttachmentsService,
+    private readonly exports: CoordinationExportService,
   ) {}
 
   @Get()
@@ -63,9 +66,22 @@ export class CallLogsController {
 
   @Post()
   @Permissions('calllog.manage')
-  @ApiOperation({ summary: 'บันทึก Call log แล้วปิดหรือเก็บไว้ติดตาม' })
+  @ApiOperation({
+    summary: 'บันทึก Call log แล้วปิด เก็บไว้ติดตาม หรือเปิด Ticket',
+  })
   create(@Body() dto: RecordCallLogDto, @CurrentPrincipal() actor: Principal) {
     return this.callLogs.create(actor, dto);
+  }
+
+  @Get('export')
+  @Permissions('calllog.read', 'coordination.export')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'CSV ตามแท็บและตัวกรองเดียวกับรายการ' })
+  async export(
+    @Query() query: ListCallLogsQueryDto,
+    @CurrentPrincipal() actor: Principal,
+  ): Promise<StreamableFile> {
+    return csvFile(await this.exports.callLogsCsv(actor, query));
   }
 
   @Get(':id')
@@ -109,6 +125,17 @@ export class CallLogsController {
     @CurrentPrincipal() actor: Principal,
   ) {
     return this.callLogs.cancel(actor, id, dto);
+  }
+
+  @Post(':id/open-ticket')
+  @Permissions('calllog.manage', 'ticket.create')
+  @ApiOperation({ summary: 'ให้ทีมอื่นทำต่อ: เปิด Ticket แล้วปิดใบนี้' })
+  openTicket(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: OpenTicketDto,
+    @CurrentPrincipal() actor: Principal,
+  ) {
+    return this.callLogs.openTicket(actor, id, dto);
   }
 
   @Post(':id/follow-up')
@@ -159,12 +186,7 @@ export class CallLogsController {
       },
     },
   })
-  @UseInterceptors(
-    FilesInterceptor('files', MAX_FILES_PER_UPLOAD, {
-      limits: { fileSize: MAX_FILE_BYTES },
-      defParamCharset: 'utf8',
-    }),
-  )
+  @UseInterceptors(uploadedFiles())
   attach(
     @Param('id', ParseUUIDPipe) id: string,
     @UploadedFiles() files: Express.Multer.File[] | undefined,
@@ -182,11 +204,7 @@ export class CallLogsController {
     @CurrentPrincipal() actor: Principal,
   ): Promise<StreamableFile> {
     const { file, stream } = await this.files.download(actor, id, fileId);
-    return new StreamableFile(stream, {
-      type: file.mimeType,
-      length: file.sizeBytes,
-      disposition: `attachment; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
-    });
+    return attachmentFile(file, stream);
   }
 
   @Delete(':id/attachments/:fileId')

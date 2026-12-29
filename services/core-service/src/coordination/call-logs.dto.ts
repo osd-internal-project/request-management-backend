@@ -1,20 +1,26 @@
-import { Transform, Type } from 'class-transformer';
+import { Type } from 'class-transformer';
 import {
   ArrayUnique,
   IsArray,
   IsDate,
+  IsDefined,
   IsIn,
-  IsNotEmpty,
-  IsNumber,
   IsOptional,
   IsString,
   IsUUID,
   Matches,
-  Max,
   MaxLength,
-  Min,
+  ValidateIf,
+  ValidateNested,
 } from 'class-validator';
 import { PageQueryDto } from '@request-management/share';
+import {
+  CommaList,
+  ContactDetailsDto,
+  DAY,
+  TextOrNull,
+} from './contact-details.dto';
+import { OpenTicketDto } from './tickets.dto';
 
 export const CALL_LOG_STATUSES = ['new', 'closed', 'cancelled'] as const;
 export type CallLogStatus = (typeof CALL_LOG_STATUSES)[number];
@@ -22,135 +28,24 @@ export type CallLogStatus = (typeof CALL_LOG_STATUSES)[number];
 export const STATUS_FILTERS = ['pending', ...CALL_LOG_STATUSES] as const;
 export type StatusFilter = (typeof STATUS_FILTERS)[number];
 
-/** ช่องที่เว้นว่างบนฟอร์มมาเป็นข้อความว่าง เก็บเป็นไม่มีค่า. */
-const TextOrNull = () =>
-  Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim() || null : value,
-  );
-/** เก็บเฉพาะตัวเลขเหมือนทะเบียนลูกค้า ค้นด้วยเบอร์จึงเจอไม่ว่าพิมพ์ขีดหรือไม่. */
-const Phone = () =>
-  Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.replace(/[\s()-]/g, '') || null : value,
-  );
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-
-/** ทุกช่องของฟอร์ม. ไม่ส่งช่องไหนมาเท่ากับช่องนั้นว่าง ทั้งตอนสร้างและตอนแก้. */
-export class CallLogDetailsDto {
+/** ทุกช่องของฟอร์ม. */
+export class CallLogDetailsDto extends ContactDetailsDto {
   @IsUUID(undefined, { message: 'เลือกประเภท' })
   type_id!: string;
-
-  @IsOptional()
-  @IsUUID()
-  channel_id?: string | null;
 
   @Type(() => Date)
   @IsDate({ message: 'ใส่เวลาที่ติดต่อ' })
   contacted_at!: Date;
 
-  @TextOrNull()
-  @IsString({ message: 'ใส่หัวเรื่อง' })
-  @IsNotEmpty({ message: 'ใส่หัวเรื่อง' })
-  @MaxLength(255)
-  subject!: string;
-
-  @IsOptional()
-  @TextOrNull()
-  @IsString()
-  @MaxLength(5000)
-  detail?: string | null;
-
-  @IsOptional()
-  @IsUUID()
-  customer_id?: string | null;
-
-  /** ใช้เมื่อไม่มี `customer_id` */
-  @IsOptional()
-  @TextOrNull()
-  @IsString()
-  @MaxLength(255)
-  unlisted_customer_name?: string | null;
-
-  @IsOptional()
-  @IsUUID()
-  location_id?: string | null;
-
-  /** ใช้เมื่อไม่มี `customer_id` */
-  @IsOptional()
-  @TextOrNull()
-  @IsString()
-  @MaxLength(500)
-  location_text?: string | null;
-
-  @IsOptional()
-  @IsUUID()
-  contact_id?: string | null;
-
-  @IsOptional()
-  @TextOrNull()
-  @IsString()
-  @MaxLength(255)
-  contact_name?: string | null;
-
-  @IsOptional()
-  @Phone()
-  @IsString()
-  @MaxLength(50)
-  contact_phone?: string | null;
-
-  @IsOptional()
-  @TextOrNull()
-  @IsString()
-  @MaxLength(255)
-  contact_email?: string | null;
-
-  /** ผู้ที่ติดต่อเข้ามา ว่างทั้งสามช่อง = คนเดียวกับผู้ติดต่อ */
-  @IsOptional()
-  @TextOrNull()
-  @IsString()
-  @MaxLength(255)
-  caller_name?: string | null;
-
-  @IsOptional()
-  @Phone()
-  @IsString()
-  @MaxLength(50)
-  caller_phone?: string | null;
-
-  @IsOptional()
-  @TextOrNull()
-  @IsString()
-  @MaxLength(255)
-  caller_email?: string | null;
-
   @IsOptional()
   @IsUUID()
   work_type_id?: string | null;
-
-  @IsOptional()
-  @IsUUID()
-  asset_id?: string | null;
-
-  @IsOptional()
-  @IsUUID()
-  contract_id?: string | null;
-
-  /** กิโลเมตร */
-  @IsOptional()
-  @IsNumber({ maxDecimalPlaces: 2 }, { message: 'ใส่ระยะทางเป็นตัวเลข' })
-  @Min(0)
-  @Max(99999)
-  distance?: number | null;
-
-  @IsOptional()
-  @Type(() => Date)
-  @IsDate()
-  appointment_at?: Date | null;
 }
 
 export class RecordCallLogDto extends CallLogDetailsDto {
-  /** จบอย่างไร: `close` ปิดทันที · `follow` เก็บไว้ติดตาม */
-  @IsIn(['close', 'follow'])
-  outcome!: 'close' | 'follow';
+  /** จบอย่างไร: `close` ปิดทันที · `follow` เก็บไว้ติดตาม · `ticket` ให้ทีมอื่นทำต่อ */
+  @IsIn(['close', 'follow', 'ticket'])
+  outcome!: 'close' | 'follow' | 'ticket';
 
   /** บังคับเมื่อ `close` ยกเว้นประเภทที่ไม่ต้องลงผล */
   @IsOptional()
@@ -164,6 +59,13 @@ export class RecordCallLogDto extends CallLogDetailsDto {
   @Type(() => Date)
   @IsDate()
   follow_up_at?: Date | null;
+
+  /** บังคับเมื่อ `ticket` สินค้า/บริการของ Call log ใช้ค่าเดียวกับ Ticket */
+  @ValidateIf((dto: RecordCallLogDto) => dto.outcome === 'ticket')
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => OpenTicketDto)
+  ticket?: OpenTicketDto;
 }
 
 export class UpdateCallLogDto extends CallLogDetailsDto {
@@ -231,9 +133,7 @@ export class ListCallLogsQueryDto extends PageQueryDto {
 
   /** คั่นด้วยจุลภาค เช่น `new,closed` */
   @IsOptional()
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.split(',').filter(Boolean) : value,
-  )
+  @CommaList()
   @IsArray()
   @ArrayUnique()
   @IsIn(STATUS_FILTERS, { each: true })

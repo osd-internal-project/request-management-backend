@@ -2,16 +2,14 @@ import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import {
   AppError,
-  AuditWriter,
-  auditActor,
+  hasPermission,
   paginated,
   Principal,
   PrismaTransactionService,
   toSkipTake,
-  type TxOption,
 } from '@request-management/share';
 import { CompanyMemberRepository } from '../access/company-member.repository';
-import { changesBetween } from './call-log-changes';
+import { changesBetween } from './changes';
 import { callLogFilters, callLogSegments } from './call-log-query';
 import { CallLogReader, type CallLogRow } from './call-log-reader.service';
 import type {
@@ -23,13 +21,23 @@ import type {
   SetFollowUpDto,
   UpdateCallLogDto,
 } from './call-logs.dto';
+import { ContactReader } from './contact-reader.service';
 import { CoordinationNumbersService } from './coordination-numbers.service';
 import { CoordinationRefsService } from './coordination-refs.service';
 import {
+  CoordinationTimeline,
+  type TimelineEntry,
+  type Tx,
+} from './coordination-timeline.service';
+import {
   CallLogCommentRepository,
-  CallLogEventRepository,
   CallLogRepository,
+  TicketRepository,
 } from './coordination.repositories';
+import { readSegments } from './segments';
+import { TicketAccessService } from './ticket-access.service';
+import type { OpenTicketDto } from './tickets.dto';
+import { TicketsService } from './tickets.service';
 
 const LIST = {
   id: true,
@@ -45,6 +53,7 @@ const LIST = {
   customer: { select: { id: true, nameTh: true, branchName: true } },
   type: { select: { name: true } },
   channel: { select: { name: true } },
+  ticket: { select: { id: true, ticketNo: true, status: true } },
 } satisfies Prisma.CallLogSelect;
 type ListRow = Prisma.CallLogGetPayload<{ select: typeof LIST }>;
 
@@ -55,10 +64,18 @@ export type CallLogEventType =
   | 'cancelled'
   | 'follow_up_set'
   | 'followed_up'
+  | 'ticket_opened'
   | 'files_added'
   | 'file_removed';
 
-type Tx = TxOption & Required<Pick<TxOption, 'prisma'>>;
+type CallLogEntry = TimelineEntry & { readonly type: CallLogEventType };
+
+const openedEntry = (ticketNo: string): CallLogEntry => ({
+  type: 'ticket_opened',
+  fromStatus: 'new',
+  toStatus: 'closed',
+  data: { ticketNo },
+});
 
 const needs = (field: string, message: string) =>
   new AppError('VALIDATION_FAILED', message, [{ field, reason: 'required' }]);
@@ -77,67 +94,58 @@ const moved = () =>
 export class CallLogsService {
   constructor(
     private readonly callLogs: CallLogRepository,
-    private readonly events: CallLogEventRepository,
     private readonly comments: CallLogCommentRepository,
+    private readonly tickets: TicketsService,
+    private readonly ticketRows: TicketRepository,
+    private readonly ticketAccess: TicketAccessService,
     private readonly reader: CallLogReader,
+    private readonly contacts: ContactReader,
     private readonly refs: CoordinationRefsService,
     private readonly numbers: CoordinationNumbersService,
     private readonly people: CompanyMemberRepository,
-    private readonly audit: AuditWriter,
+    private readonly timeline: CoordinationTimeline,
     private readonly transactions: PrismaTransactionService,
   ) {}
 
   async list(actor: Principal, query: ListCallLogsQueryDto) {
-    const tabs = {
-      mine: { ownerUserId: actor.userId },
-      all: {},
-    } satisfies Record<string, Prisma.CallLogWhereInput>;
-    const base = [this.reader.visibleWhere(actor), callLogFilters(query)];
+    const { base, tabs } = this.scope(actor, query);
     const companyId = actor.activeCompanyId;
     const [mine, all] = await Promise.all([
       this.callLogs.count({ where: { companyId, AND: [...base, tabs.mine] } }),
       this.callLogs.count({ where: { companyId, AND: base } }),
     ]);
-
-    let { skip, take } = toSkipTake(query);
-    const rows: ListRow[] = [];
-    const segments = callLogSegments(query.sort);
-    for (const { where, orderBy } of segments) {
-      if (!take) break;
-      const segment = {
-        companyId,
-        AND: [...base, tabs[query.tab], where],
-      };
-      const found = (await this.callLogs.findMany({
-        where: segment,
-        orderBy,
-        skip,
-        take,
-        select: LIST,
-      })) as unknown as ListRow[];
-      rows.push(...found);
-      take -= found.length;
-      if (segments.length > 1) {
-        const size = await this.callLogs.count({ where: segment });
-        skip = Math.max(0, skip - size);
-      }
-    }
-
-    const people = await this.reader.peopleOf(
-      rows.map((row) => row.ownerUserId),
+    const rows = await this.rows<ListRow>(
+      { companyId, AND: [...base, tabs[query.tab]] },
+      query.sort,
+      toSkipTake(query),
+      LIST,
     );
+    const [people, openable] = await Promise.all([
+      this.contacts.peopleOf(rows.map((row) => row.ownerUserId)),
+      this.openableTickets(
+        actor,
+        rows.map((row) => row.ticket?.id),
+      ),
+    ]);
     return {
       ...paginated(
-        rows.map(({ ownerUserId, type, channel, customer, ...row }) => ({
-          ...row,
-          customerId: customer?.id ?? null,
-          customerName: customer?.nameTh ?? row.unlistedCustomerName,
-          branchName: customer?.branchName ?? null,
-          typeName: type.name,
-          channelName: channel?.name ?? null,
-          ownerName:
-            (ownerUserId && people.get(ownerUserId)?.displayName) || null,
-        })),
+        rows.map(
+          ({ ownerUserId, type, channel, customer, ticket, ...row }) => ({
+            ...row,
+            customerId: customer?.id ?? null,
+            customerName: customer?.nameTh ?? row.unlistedCustomerName,
+            branchName: customer?.branchName ?? null,
+            typeName: type.name,
+            channelName: channel?.name ?? null,
+            ownerName:
+              (ownerUserId && people.get(ownerUserId)?.displayName) || null,
+            /** `id` เป็น null = ผู้ดูเปิด Ticket นั้นไม่ได้. */
+            ticket: ticket && {
+              ...ticket,
+              id: openable.has(ticket.id) ? ticket.id : null,
+            },
+          }),
+        ),
         query,
         query.tab === 'mine' ? mine : all,
       ),
@@ -145,19 +153,67 @@ export class CallLogsService {
     };
   }
 
+  /** เงื่อนไขของรายการ ใช้ร่วมกับไฟล์ส่งออก. */
+  scope(actor: Principal, query: ListCallLogsQueryDto) {
+    return {
+      base: [
+        this.reader.visibleWhere(actor),
+        callLogFilters(query),
+      ] as Prisma.CallLogWhereInput[],
+      tabs: {
+        mine: { ownerUserId: actor.userId },
+        all: {},
+      } satisfies Record<string, Prisma.CallLogWhereInput>,
+    };
+  }
+
+  rows<Row>(
+    where: Prisma.CallLogWhereInput & { companyId: string },
+    sort: string | undefined,
+    page: { skip: number; take: number },
+    select: Prisma.CallLogSelect,
+  ): Promise<Row[]> {
+    const within = (part: Prisma.CallLogWhereInput) => ({
+      companyId: where.companyId,
+      AND: [where, part],
+    });
+    return readSegments(
+      callLogSegments(sort),
+      page,
+      async (segment, { skip, take }) =>
+        (await this.callLogs.findMany({
+          where: within(segment.where),
+          orderBy: segment.orderBy,
+          skip,
+          take,
+          select,
+        })) as unknown as Row[],
+      (part) => this.callLogs.count({ where: within(part) }),
+    );
+  }
+
   async create(actor: Principal, dto: RecordCallLogDto) {
     const companyId = actor.activeCompanyId;
-    const data = await this.refs.resolve(actor, dto, null);
-    const closing = dto.outcome === 'close';
-    const result = closing ? (dto.result ?? null) : null;
-    if (closing) await this.assertResult(companyId, data.typeId, result);
-    const followUpAt = closing ? null : (dto.follow_up_at ?? null);
+    const opening = dto.outcome === 'ticket' ? dto.ticket : undefined;
+    if (opening) {
+      this.assertMayOpenTicket(actor);
+      dto.work_type_id = opening.job.work_type_id;
+    }
+    const data = await this.refs.callLog(actor, dto, null);
+    const draft = opening && (await this.tickets.draft(actor, opening));
+    const closed = dto.outcome !== 'follow';
+    const result = dto.outcome === 'close' ? (dto.result ?? null) : null;
+    if (dto.outcome === 'close')
+      await this.assertResult(companyId, data.typeId, result);
+    const followUpAt = closed ? null : (dto.follow_up_at ?? null);
 
     const ownerOrgUnitId = await this.people.orgUnitIdOf(
       actor.userId,
       companyId,
     );
-    const callLogNo = await this.numbers.callLog(companyId);
+    const { callLogNo, ticketNo } = draft
+      ? await this.numbers.callLogWithTicket(companyId)
+      : { callLogNo: await this.numbers.callLog(companyId), ticketNo: '' };
     const id = await this.transactions.execute(async (prisma) => {
       const option = { prisma };
       const row = (await this.callLogs.create(
@@ -166,8 +222,8 @@ export class CallLogsService {
             ...data,
             companyId,
             callLogNo,
-            status: closing ? 'closed' : 'new',
-            closedAt: closing ? new Date() : null,
+            status: closed ? 'closed' : 'new',
+            closedAt: closed ? new Date() : null,
             result,
             followUpAt,
             ownerUserId: actor.userId,
@@ -178,22 +234,64 @@ export class CallLogsService {
         },
         option,
       )) as { id: string };
-      await this.record(actor, row.id, 'created', option, {
+      const record = (entry: CallLogEntry) =>
+        this.record(actor, row.id, entry, option);
+      await record({
+        type: 'created',
         toStatus: 'new',
         audit: { callLogNo, subject: data.subject },
       });
-      if (closing) {
-        await this.record(actor, row.id, 'closed', option, {
+      if (draft) {
+        await this.tickets.open(
+          actor,
+          ticketNo,
+          draft,
+          { ...ticketData(data), callLogId: row.id },
+          option,
+          { callLogNo, message: opening?.message ?? null },
+        );
+        await record(openedEntry(ticketNo));
+      } else if (closed) {
+        await record({
+          type: 'closed',
           fromStatus: 'new',
           toStatus: 'closed',
           data: { result },
         });
       } else if (followUpAt) {
-        await this.record(actor, row.id, 'follow_up_set', option, {
+        await record({
+          type: 'follow_up_set',
           data: { at: followUpAt.toISOString() },
         });
       }
       return row.id;
+    });
+    return this.reader.detail(actor, id);
+  }
+
+  /** ให้ทีมอื่นทำต่อ: เปิด Ticket แล้วปิด Call log ใน transaction เดียว. */
+  async openTicket(actor: Principal, id: string, dto: OpenTicketDto) {
+    this.assertMayOpenTicket(actor);
+    const row = await this.requireStatus(actor, id, 'new');
+    const draft = await this.tickets.draft(actor, dto);
+    const ticketNo = await this.numbers.ticket(row.companyId);
+    await this.transactions.execute(async (prisma) => {
+      const option = { prisma };
+      await this.move(
+        actor,
+        row,
+        { status: 'closed', closedAt: new Date(), followUpAt: null },
+        option,
+      );
+      await this.tickets.open(
+        actor,
+        ticketNo,
+        draft,
+        { ...ticketData(row), callLogId: id },
+        option,
+        { callLogNo: row.callLogNo, message: dto.message ?? null },
+      );
+      await this.record(actor, id, openedEntry(ticketNo), option);
     });
     return this.reader.detail(actor, id);
   }
@@ -203,9 +301,11 @@ export class CallLogsService {
     if (before.status === 'cancelled') throw moved();
     const closed = before.status === 'closed';
     if (closed && !dto.reason) throw needs('reason', 'ใส่เหตุผลที่แก้หลังปิด');
-    const data = await this.refs.resolve(actor, dto, before);
-    const result = closed ? (dto.result ?? null) : before.result;
-    if (closed) await this.assertResult(before.companyId, data.typeId, result);
+    const data = await this.refs.callLog(actor, dto, before);
+    // เปิด Ticket ต่อแล้ว ผลอยู่ที่ Ticket
+    const reports = closed && !before.ticket;
+    const result = reports ? (dto.result ?? null) : before.result;
+    if (reports) await this.assertResult(before.companyId, data.typeId, result);
     const facts = await this.reader.facts(before);
 
     await this.transactions.execute(async (prisma) => {
@@ -217,12 +317,18 @@ export class CallLogsService {
         await this.reader.facts(after, option),
       );
       if (!changes.length) return;
-      await this.record(actor, id, 'updated', option, {
-        data: {
-          ...(closed ? { reason: dto.reason } : {}),
-          changes: changes as unknown as Prisma.InputJsonArray,
+      await this.record(
+        actor,
+        id,
+        {
+          type: 'updated',
+          data: {
+            ...(closed ? { reason: dto.reason } : {}),
+            changes: changes as unknown as Prisma.InputJsonArray,
+          },
         },
-      });
+        option,
+      );
     });
     return this.reader.detail(actor, id);
   }
@@ -287,14 +393,11 @@ export class CallLogsService {
         { data: { callLogId: id, authorId: actor.userId, body } },
         option,
       );
-      await this.audit.record(
-        {
-          eventType: 'coordination.call_log.commented',
-          companyId: row.companyId,
-          ...auditActor(actor),
-          resourceType: 'call_log',
-          resourceId: id,
-        },
+      await this.timeline.log(
+        actor,
+        'call_log',
+        id,
+        { type: 'commented' },
         option,
       );
     });
@@ -323,51 +426,14 @@ export class CallLogsService {
     if (count !== 1) throw moved();
   }
 
-  /** ไทม์ไลน์หนึ่งบรรทัดกับ audit หนึ่งแถว. เรียกหลัง `move` ซึ่งล็อกแถวไว้ ลำดับจึงไม่ชนกัน. */
-  async record(
+  /** เรียกหลัง `move` ซึ่งล็อกแถวไว้. */
+  record(
     actor: Principal,
     callLogId: string,
-    type: CallLogEventType,
+    entry: CallLogEntry,
     option: Tx,
-    event: {
-      fromStatus?: string;
-      toStatus?: string;
-      data?: Prisma.InputJsonObject;
-      audit?: Prisma.InputJsonObject;
-    } = {},
   ): Promise<void> {
-    const last = (await this.events.findFirst(
-      {
-        where: { callLogId },
-        orderBy: { seq: 'desc' },
-        select: { seq: true },
-      },
-      option,
-    )) as { seq: number } | null;
-    const { audit, ...rest } = event;
-    await this.events.create(
-      {
-        data: {
-          callLogId,
-          seq: (last?.seq ?? 0) + 1,
-          type,
-          actorId: actor.userId,
-          ...rest,
-        },
-      },
-      option,
-    );
-    await this.audit.record(
-      {
-        eventType: `coordination.call_log.${type}`,
-        companyId: actor.activeCompanyId,
-        ...auditActor(actor),
-        resourceType: 'call_log',
-        resourceId: callLogId,
-        after: { ...audit, ...event.data },
-      },
-      option,
-    );
+    return this.timeline.callLog(actor, callLogId, entry, option);
   }
 
   private async act(
@@ -376,13 +442,13 @@ export class CallLogsService {
     type: CallLogEventType,
     change: {
       data: Prisma.CallLogUncheckedUpdateManyInput;
-      event: Parameters<CallLogsService['record']>[4];
+      event: Omit<TimelineEntry, 'type'>;
     },
   ) {
     await this.transactions.execute(async (prisma) => {
       const option = { prisma };
       await this.move(actor, row, change.data, option);
-      await this.record(actor, row.id, type, option, change.event);
+      await this.record(actor, row.id, { type, ...change.event }, option);
     });
     return this.reader.detail(actor, row.id);
   }
@@ -405,4 +471,54 @@ export class CallLogsService {
     if (result || !(await this.refs.requiresResult(companyId, typeId))) return;
     throw needs('result', 'ใส่ผลลัพธ์');
   }
+
+  private assertMayOpenTicket(actor: Principal): void {
+    if (!hasPermission(actor, 'ticket.create'))
+      throw new AppError('FORBIDDEN', 'คุณไม่มีสิทธิ์เปิด Ticket');
+  }
+
+  private async openableTickets(
+    actor: Principal,
+    ids: readonly (string | undefined)[],
+  ): Promise<Set<string>> {
+    const wanted = ids.filter((id): id is string => id !== undefined);
+    if (!wanted.length || !hasPermission(actor, 'ticket.read'))
+      return new Set();
+    const rows = (await this.ticketRows.findMany({
+      where: {
+        id: { in: wanted },
+        AND: [await this.ticketAccess.visibleWhere(actor)],
+      },
+      select: { id: true },
+    })) as { id: string }[];
+    return new Set(rows.map((row) => row.id));
+  }
 }
+
+/** ช่องของ Call log ที่ตามไปที่ Ticket. */
+const ticketData = (row: TicketSource) => ({
+  subject: row.subject,
+  detail: row.detail,
+  channelId: row.channelId,
+  requestedAt: row.contactedAt,
+  customerId: row.customerId,
+  unlistedCustomerName: row.unlistedCustomerName,
+  locationId: row.locationId,
+  locationText: row.locationText,
+  contactId: row.contactId,
+  contactName: row.contactName,
+  contactPhone: row.contactPhone,
+  contactEmail: row.contactEmail,
+  callerName: row.callerName,
+  callerPhone: row.callerPhone,
+  callerEmail: row.callerEmail,
+  assetId: row.assetId,
+  contractId: row.contractId,
+  saleUserId: row.saleUserId,
+  distance: row.distance,
+});
+type TicketSource = Omit<
+  Awaited<ReturnType<CoordinationRefsService['callLog']>>,
+  'distance'
+> &
+  Pick<Prisma.TicketUncheckedCreateInput, 'distance'>;

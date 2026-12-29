@@ -12,10 +12,17 @@ import { CustomerContractRepository } from '../crm/contract.repositories';
 import { CustomerRepository } from '../crm/customer.repository';
 import { ServiceAssetRepository } from '../support/support.repositories';
 import { CallLogReader } from './call-log-reader.service';
-import { PRODUCT_LEVEL } from './coordination-options';
+import {
+  OTHER_WORK_LOG,
+  PRODUCT_LEVEL,
+  type OptionKind,
+} from './coordination-options';
 import {
   CallLogRepository,
   CoordinationOptionRepository,
+  TicketJobTypeRepository,
+  TicketRepository,
+  TicketSymptomRepository,
   TicketWorkTypeRepository,
 } from './coordination.repositories';
 import {
@@ -26,7 +33,12 @@ import {
   type AssetRow,
   type ContractView,
 } from './customer-refs';
+import { TicketAccessService } from './ticket-access.service';
+import { clockView } from './ticket-clock';
+import { TicketReader } from './ticket-reader.service';
+import { CLOSED_STATUSES } from './ticket-rules';
 
+const MAX_OPEN_TICKETS = 20;
 const RECENT_CALL_LOGS = 5;
 /** ลูกค้ารายใหญ่มีอุปกรณ์เป็นพัน รายการเลือกยาวกว่านี้ใช้งานไม่ได้. */
 const MAX_CHOICES = 200;
@@ -64,17 +76,31 @@ const CUSTOMER = {
 } satisfies Prisma.CustomerSelect;
 type CustomerRow = Prisma.CustomerGetPayload<{ select: typeof CUSTOMER }>;
 
+const OPEN_TICKET = {
+  id: true,
+  ticketNo: true,
+  subject: true,
+  status: true,
+  assignee: { select: { displayName: true } },
+  slaClock: true,
+} satisfies Prisma.TicketSelect;
+
 /** สิ่งที่ฟอร์ม Call log และ Ticket ต้องใช้: ตัวเลือก และข้อมูลของลูกค้าที่เลือก. */
 @Injectable()
 export class CoordinationLookupsService {
   constructor(
     private readonly options: CoordinationOptionRepository,
     private readonly workTypes: TicketWorkTypeRepository,
+    private readonly jobTypes: TicketJobTypeRepository,
+    private readonly symptoms: TicketSymptomRepository,
     private readonly customers: CustomerRepository,
     private readonly contracts: CustomerContractRepository,
     private readonly assets: ServiceAssetRepository,
     private readonly callLogs: CallLogRepository,
     private readonly reader: CallLogReader,
+    private readonly tickets: TicketRepository,
+    private readonly ticketAccess: TicketAccessService,
+    private readonly ticketReader: TicketReader,
   ) {}
 
   /** เฉพาะที่เปิดใช้ ใบเดิมที่ใช้ค่าที่ปิดแล้วมีชื่อมากับใบ. */
@@ -84,17 +110,27 @@ export class CoordinationLookupsService {
       { sortOrder: 'asc' as const },
       { createdAt: 'asc' as const },
     ];
-    const [options, workTypes] = await Promise.all([
+    const [options, workTypes, jobTypes, symptoms] = await Promise.all([
       this.options.findMany({
-        where: {
-          companyId,
-          active: true,
-          kind: { in: ['call_log_type', 'channel'] },
-        },
+        where: { companyId, active: true },
         orderBy,
-        select: { id: true, kind: true, name: true, requiresResult: true },
-      }) as Promise<
-        { id: string; kind: string; name: string; requiresResult: boolean }[]
+        select: {
+          id: true,
+          kind: true,
+          name: true,
+          code: true,
+          forStatus: true,
+          requiresResult: true,
+        },
+      }) as unknown as Promise<
+        {
+          id: string;
+          kind: OptionKind;
+          name: string;
+          code: string;
+          forStatus: string | null;
+          requiresResult: boolean;
+        }[]
       >,
       this.workTypes.findMany({
         where: { companyId },
@@ -115,7 +151,39 @@ export class CoordinationLookupsService {
           active: boolean;
         }[]
       >,
+      this.jobTypes.findMany({
+        where: { companyId, active: true },
+        orderBy,
+        select: { id: true, name: true, requestTypes: true, priorityIds: true },
+      }),
+      this.symptoms.findMany({
+        where: { companyId, active: true },
+        orderBy,
+        select: {
+          id: true,
+          name: true,
+          workTypeId: true,
+          requestType: true,
+          priorityId: true,
+          hours: true,
+          coverage: true,
+        },
+      }) as unknown as Promise<
+        {
+          id: string;
+          name: string;
+          workTypeId: string;
+          requestType: string | null;
+          priorityId: string;
+          hours: { toString(): string };
+          coverage: string;
+        }[]
+      >,
     ]);
+    const named = (kind: OptionKind) =>
+      options
+        .filter((row) => row.kind === kind)
+        .map(({ id, name }) => ({ id, name }));
     const byId = new Map(workTypes.map((row) => [row.id, row]));
     const pathOf = (id: string | null): string[] => {
       const row = id ? byId.get(id) : undefined;
@@ -125,9 +193,26 @@ export class CoordinationLookupsService {
       types: options
         .filter((row) => row.kind === 'call_log_type')
         .map(({ id, name, requiresResult }) => ({ id, name, requiresResult })),
-      channels: options
-        .filter((row) => row.kind === 'channel')
-        .map(({ id, name }) => ({ id, name })),
+      channels: named('channel'),
+      priorities: named('priority'),
+      causes: named('cause'),
+      solutionTypes: named('solution_type'),
+      workLogTypes: options
+        .filter((row) => row.kind === 'work_log_type')
+        .map(({ id, name, code }) => ({
+          id,
+          name,
+          requiresNote: code === OTHER_WORK_LOG,
+        })),
+      subStatuses: options
+        .filter((row) => row.kind === 'sub_status')
+        .map(({ id, name, forStatus }) => ({ id, name, forStatus })),
+      jobTypes,
+      /** หนึ่งแถวต่อสินค้าต่อระดับ. */
+      symptoms: symptoms.map((row) => ({
+        ...row,
+        hours: Number(row.hours.toString()),
+      })),
       workTypes: workTypes
         .filter((row) => row.level === PRODUCT_LEVEL && row.active)
         .map(({ id, name, parentId }) => ({
@@ -152,10 +237,11 @@ export class CoordinationLookupsService {
     })) as CustomerRow | null;
     if (!row) throw new AppError('NOT_FOUND', 'ไม่พบลูกค้าที่ระบุ');
 
-    const [contracts, assets, recentCallLogs] = await Promise.all([
+    const [contracts, assets, recentCallLogs, openTickets] = await Promise.all([
       this.contractsOf(actor, id),
       this.assetsOf(actor, id),
       this.recentCallLogsOf(actor, id),
+      this.openTicketsOf(actor, id),
     ]);
 
     return {
@@ -179,6 +265,7 @@ export class CoordinationLookupsService {
       contracts,
       assets,
       recentCallLogs,
+      openTickets,
     };
   }
 
@@ -226,5 +313,37 @@ export class CoordinationLookupsService {
       type: { name: string };
     }[];
     return rows.map(({ type, ...log }) => ({ ...log, typeName: type.name }));
+  }
+
+  /** `null` = ผู้ดูไม่มีสิทธิ์เข้าเมนู Ticket. */
+  private async openTicketsOf(actor: Principal, customerId: string) {
+    if (!hasPermission(actor, 'ticket.read')) return null;
+    const companyId = actor.activeCompanyId;
+    const where = {
+      companyId,
+      customerId,
+      status: { notIn: [...CLOSED_STATUSES] },
+      AND: [await this.ticketAccess.visibleWhere(actor)],
+    } as Prisma.TicketWhereInput;
+    const [total, rows, calendar] = await Promise.all([
+      this.tickets.count({ where }),
+      this.tickets.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        take: MAX_OPEN_TICKETS,
+        select: OPEN_TICKET,
+      }) as unknown as Promise<
+        Prisma.TicketGetPayload<{ select: typeof OPEN_TICKET }>[]
+      >,
+      this.ticketReader.calendar(companyId),
+    ]);
+    return {
+      total,
+      items: rows.map(({ assignee, slaClock, ...ticket }) => ({
+        ...ticket,
+        assigneeName: assignee?.displayName ?? null,
+        sla: slaClock && clockView(slaClock, calendar),
+      })),
+    };
   }
 }

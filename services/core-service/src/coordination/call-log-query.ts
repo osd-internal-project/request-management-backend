@@ -1,8 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import type { ListCallLogsQueryDto, StatusFilter } from './call-logs.dto';
-
-const DAY_MS = 86_400_000;
-const bangkokMidnight = (day: string) => new Date(`${day}T00:00:00+07:00`);
+import { contactMatches, dayRange } from './filters';
+import type { Segment } from './segments';
 
 const STATUS_WHERE: Record<StatusFilter, Prisma.CallLogWhereInput> = {
   pending: {
@@ -15,28 +14,12 @@ const STATUS_WHERE: Record<StatusFilter, Prisma.CallLogWhereInput> = {
 
 function matching(q: string): Prisma.CallLogWhereInput {
   const text = { contains: q, mode: 'insensitive' as const };
-  const digits = q.replace(/[\s()-]/g, '');
-  const phone = /^\+?\d{3,}$/.test(digits)
-    ? [
-        { contactPhone: { contains: digits } },
-        { callerPhone: { contains: digits } },
-      ]
-    : [];
   return {
     OR: [
       { callLogNo: text },
       { subject: text },
-      { unlistedCustomerName: text },
-      { contactName: text },
-      { contactEmail: text },
-      { callerName: text },
-      { callerEmail: text },
-      {
-        customer: {
-          OR: [{ nameTh: text }, { nameEn: text }, { customerCode: text }],
-        },
-      },
-      ...phone,
+      { ticket: { ticketNo: text } },
+      ...contactMatches(q),
     ],
   };
 }
@@ -46,6 +29,7 @@ export function callLogFilters(
   query: ListCallLogsQueryDto,
 ): Prisma.CallLogWhereInput {
   const q = query.q?.trim();
+  const contacted = dayRange(query.from, query.to);
   return {
     AND: [
       ...(q ? [matching(q)] : []),
@@ -55,38 +39,23 @@ export function callLogFilters(
       ...(query.type_id ? [{ typeId: query.type_id }] : []),
       ...(query.channel_id ? [{ channelId: query.channel_id }] : []),
       ...(query.customer_id ? [{ customerId: query.customer_id }] : []),
-      ...(query.from
-        ? [{ contactedAt: { gte: bangkokMidnight(query.from) } }]
-        : []),
-      ...(query.to
-        ? [
-            {
-              contactedAt: {
-                lt: new Date(bangkokMidnight(query.to).getTime() + DAY_MS),
-              },
-            },
-          ]
-        : []),
+      ...(contacted ? [{ contactedAt: contacted }] : []),
     ],
   };
 }
 
-export interface Segment {
-  where: Prisma.CallLogWhereInput;
-  orderBy: Prisma.CallLogOrderByWithRelationInput[];
-}
+type CallLogSegment = Segment<
+  Prisma.CallLogWhereInput,
+  Prisma.CallLogOrderByWithRelationInput
+>;
 
-/**
- * รายการเรียงต่อกันเป็นช่วง. ปกติมีช่วงเดียว เรียงตามลูกค้ามีสองช่วง: ลูกค้าในทะเบียน
- * แล้วต่อด้วยชื่อที่พิมพ์เองกับใบที่ไม่ระบุ เพราะ Prisma สั่งให้แถวที่ไม่มี relation
- * ไปอยู่ท้ายไม่ได้ และแถวที่ไม่มีค่าต้องอยู่ท้ายทั้งสองทิศ.
- */
-export function callLogSegments(sort: string | undefined): Segment[] {
+/** เรียงตามลูกค้าและ Ticket มีสองช่วง แถวที่ไม่มีค่าอยู่ท้ายทั้งสองทิศ. */
+export function callLogSegments(sort: string | undefined): CallLogSegment[] {
   const direction = sort?.startsWith('-') ? 'desc' : 'asc';
   const last = [{ contactedAt: 'desc' as const }, { id: 'asc' as const }];
-  const all = (first: Prisma.CallLogOrderByWithRelationInput): Segment[] => [
-    { where: {}, orderBy: [first, ...last] },
-  ];
+  const all = (
+    first: Prisma.CallLogOrderByWithRelationInput,
+  ): CallLogSegment[] => [{ where: {}, orderBy: [first, ...last] }];
 
   switch (sort?.replace(/^-/, '')) {
     case 'no':
@@ -111,6 +80,14 @@ export function callLogSegments(sort: string | undefined): Segment[] {
             ...last,
           ],
         },
+      ];
+    case 'ticket':
+      return [
+        {
+          where: { ticket: { isNot: null } },
+          orderBy: [{ ticket: { ticketNo: direction } }, ...last],
+        },
+        { where: { ticket: { is: null } }, orderBy: last },
       ];
     case 'contacted_at':
       return all({ contactedAt: direction });

@@ -3,13 +3,16 @@ import { CallLogFollowUpService } from './call-log-follow-up.service';
 import { CallLogReader } from './call-log-reader.service';
 import type { RecordCallLogDto, UpdateCallLogDto } from './call-logs.dto';
 import { CallLogsService } from './call-logs.service';
+import { CoordinationTimeline } from './coordination-timeline.service';
+import type { OpenTicketDto } from './tickets.dto';
 
 const actor = {
   userId: 'me',
   username: 'me',
   activeCompanyId: 'osd',
   isServiceAccount: false,
-} as Principal;
+  permissions: ['ticket.create'],
+} as unknown as Principal;
 
 const open = {
   id: 'cl',
@@ -19,6 +22,7 @@ const open = {
   followUpAt: null as Date | null,
   result: null as string | null,
   type: { requiresResult: true },
+  ticket: null as { id: string } | null,
 };
 
 /** `moved` = จำนวนแถวที่ตรงเงื่อนไขตอนเขียน 0 คือมีคนเปลี่ยนไปก่อนแล้ว. */
@@ -34,7 +38,17 @@ function build(row: object = open, { moved = 1, requiresResult = true } = {}) {
     create: jest.fn((_args: { data: { type: string } }) => Promise.resolve()),
   };
   const comments = { create: jest.fn(() => Promise.resolve()) };
-  const numbers = { callLog: jest.fn(() => Promise.resolve('CL-1')) };
+  const numbers = {
+    callLog: jest.fn(() => Promise.resolve('CL-1')),
+    ticket: jest.fn(() => Promise.resolve('TK-1')),
+    callLogWithTicket: jest.fn(() =>
+      Promise.resolve({ callLogNo: 'CL-1', ticketNo: 'TK-1' }),
+    ),
+  };
+  const tickets = {
+    draft: jest.fn(() => Promise.resolve('draft')),
+    open: jest.fn((..._args: unknown[]) => Promise.resolve('tk')),
+  };
   const audit = { record: jest.fn(() => Promise.resolve()) };
   const reader = {
     require: jest.fn(() => Promise.resolve(row)),
@@ -47,20 +61,28 @@ function build(row: object = open, { moved = 1, requiresResult = true } = {}) {
   };
   const service = new CallLogsService(
     callLogs as never,
-    events as never,
     comments as never,
+    tickets as never,
+    {} as never,
+    {} as never,
     reader as never,
+    {} as never,
     {
-      resolve: () => Promise.resolve({ typeId: 't', subject: 's' }),
+      callLog: (_actor: Principal, dto: { work_type_id?: string }) =>
+        Promise.resolve({
+          typeId: 't',
+          subject: 's',
+          workTypeId: dto.work_type_id,
+        }),
       requiresResult: () => Promise.resolve(requiresResult),
     } as never,
     numbers as never,
     { orgUnitIdOf: () => Promise.resolve('unit') } as never,
-    audit as never,
+    new CoordinationTimeline(events as never, {} as never, audit as never),
     { execute: (work: (tx: string) => unknown) => work('tx') } as never,
   );
   const written = () => events.create.mock.calls.map(([args]) => args.data);
-  return { service, callLogs, comments, numbers, audit, written };
+  return { service, callLogs, comments, numbers, tickets, audit, written };
 }
 
 const create = (input: Partial<RecordCallLogDto>) => input as RecordCallLogDto;
@@ -96,6 +118,74 @@ describe('บันทึก Call log', () => {
       result: null,
     });
     expect(written().map(({ type }) => type)).toEqual(['created']);
+  });
+});
+
+describe('ให้ทีมอื่นทำต่อ', () => {
+  const ticket = {
+    job: { work_type_id: 'sip' },
+    message: 'รบกวนดูให้หน่อย',
+  } as OpenTicketDto;
+
+  it('บันทึกพร้อมเปิด Ticket: ปิดใบ ไม่ต้องลงผล และใช้สินค้าเดียวกัน', async () => {
+    const { service, callLogs, tickets, written } = build();
+    await service.create(actor, create({ outcome: 'ticket', ticket }));
+    expect(callLogs.create.mock.calls[0][0].data).toMatchObject({
+      status: 'closed',
+      result: null,
+      workTypeId: 'sip',
+    });
+    expect(tickets.open).toHaveBeenCalledWith(
+      actor,
+      'TK-1',
+      'draft',
+      expect.objectContaining({ callLogId: 'cl', subject: 's' }),
+      { prisma: 'tx' },
+      { callLogNo: 'CL-1', message: 'รบกวนดูให้หน่อย' },
+    );
+    expect(written().map(({ type }) => type)).toEqual([
+      'created',
+      'ticket_opened',
+    ]);
+  });
+
+  it('เปิดจากใบเดิม: ปิดใบและล้างวันติดตาม', async () => {
+    const { service, callLogs, tickets } = build();
+    await service.openTicket(actor, 'cl', ticket);
+    expect(callLogs.updateMany.mock.calls[0][0].data).toMatchObject({
+      status: 'closed',
+      followUpAt: null,
+    });
+    expect(tickets.open).toHaveBeenCalledTimes(1);
+  });
+
+  it('ไม่มีสิทธิ์เปิด Ticket หรือปิดไปแล้ว เปิดไม่ได้และไม่เสียเลข', async () => {
+    const { service, numbers } = build();
+    const viewer = { ...actor, permissions: [] } as Principal;
+    for (const attempt of [
+      () => service.create(viewer, create({ outcome: 'ticket', ticket })),
+      () => service.openTicket(viewer, 'cl', ticket),
+    ])
+      await expect(attempt()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(
+      build({ ...open, status: 'closed' }).service.openTicket(
+        actor,
+        'cl',
+        ticket,
+      ),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(numbers.ticket).not.toHaveBeenCalled();
+    expect(numbers.callLogWithTicket).not.toHaveBeenCalled();
+  });
+
+  it('แก้ใบที่เปิด Ticket ต่อแล้ว ไม่บังคับผลลัพธ์', async () => {
+    const { service, callLogs } = build({
+      ...open,
+      status: 'closed',
+      ticket: { id: 'tk' },
+    });
+    await service.update(actor, 'cl', { reason: 'ผิด' } as UpdateCallLogDto);
+    expect(callLogs.updateMany).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -182,7 +272,9 @@ describe('สิทธิ์บนใบ', () => {
   const reader = (row: object | null) =>
     new CallLogReader(
       { findFirst: () => Promise.resolve(row) } as never,
-      ...([] as never[] as [never, never, never, never, never]),
+      {} as never,
+      {} as never,
+      {} as never,
     );
   const principal = {
     ...actor,

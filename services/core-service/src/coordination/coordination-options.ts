@@ -27,6 +27,16 @@ export const SUB_STATUS_OF = [
   'cancelled',
 ] as const;
 
+/**
+ * สถานะย่อยที่ระบบเลือกให้เอง (รหัสจากค่าตั้งต้น): เริ่มทำงานซ่อม และตีกลับให้แก้.
+ * ผู้ดูแลปิดใช้แล้วเว้นว่าง.
+ */
+export const START_SUB_STATUS = 'TKT-SS-0001';
+export const RECHECK_SUB_STATUS = 'TKT-SS-0004';
+
+/** "Other (Specific if any)" ในค่าตั้งต้น เลือกแล้วต้องบอกว่าทำอะไร. */
+export const OTHER_WORK_LOG = 'TKT-WL-0001';
+
 /** `24` = นับทุกชั่วโมง · `8` = เวลาทำการ (หนึ่งวันทำการ = 8 ชั่วโมง). */
 export const COVERAGES = ['24', '8'] as const;
 export type Coverage = (typeof COVERAGES)[number];

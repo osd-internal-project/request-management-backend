@@ -3,6 +3,7 @@ import { CallLogsController } from './call-logs.controller';
 import { CoordinationLookupsController } from './coordination-lookups.controller';
 import { CoordinationSettingsController } from './coordination-settings.controller';
 import { CoordinationModule } from './coordination.module';
+import { TicketsController } from './tickets.controller';
 
 /** The screen-facing routes of {@link CoordinationModule}. */
 @Module({
@@ -11,6 +12,7 @@ import { CoordinationModule } from './coordination.module';
     CallLogsController,
     CoordinationLookupsController,
     CoordinationSettingsController,
+    TicketsController,
   ],
 })
 export class CoordinationHttpModule {}
