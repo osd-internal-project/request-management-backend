@@ -480,9 +480,12 @@ export class ExternalActionDto {
   /** `approve`, `reject`, `send_back` — the step a LINE card was sent for. */
   @ApiPropertyOptional({
     description:
-      '**`approve`, `reject`, `send_back`** — ไม่บังคับ: id ของขั้นอนุมัติที่การ์ด/ลิงก์นี้ส่งมาให้ตัดสิน ' +
+      '**`approve`, `reject`, `send_back`** — id ของขั้นอนุมัติที่การ์ด/ลิงก์นี้ส่งมาให้ตัดสิน ' +
       '(`approvalStepId` ที่ workflow "อนุมัติผ่าน LINE" ได้รับ) ถ้าขั้นนั้นตัดสินไปแล้ว ' +
-      'ตอบ `409 CONFLICT` (field `approval_step_id`, reason `step_moved`) แทนที่จะไปตัดสินขั้นถัดไป',
+      'ตอบ `409 CONFLICT` (field `approval_step_id`, reason `step_moved`) แทนที่จะไปตัดสินขั้นถัดไป ' +
+      'บังคับเมื่อคำขอถูกแก้ไขระหว่างรออนุมัติ (`approvalCases[0].snapshotVersion` มากกว่า 1): ' +
+      'ไม่ส่งมา หรือเป็นขั้นก่อนการแก้ ตอบ `409 APV_VERSION_STALE` (reason `request_edited`) ' +
+      'ขั้นปัจจุบันอ่านจาก `approvalCases[0].steps[].id` ที่ `stepNo` = `currentStep`',
     format: 'uuid',
   })
   @IsOptional()

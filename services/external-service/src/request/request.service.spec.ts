@@ -30,7 +30,10 @@ function build() {
     // Requests without a step flow report no moves.
     flowMovesOf: jest.fn().mockResolvedValue(null),
   };
-  const approvals = { coveringFor: jest.fn().mockResolvedValue([]) };
+  const approvals = {
+    coveringFor: jest.fn().mockResolvedValue([]),
+    decide: jest.fn().mockResolvedValue({}),
+  };
   const requestRows = {
     countByStatus: jest.fn(),
     countWhere: jest.fn(),
@@ -61,6 +64,48 @@ function build() {
     ),
   };
 }
+
+describe('a decision on a request edited while it waited (29 ธ.ค. 2569)', () => {
+  const decide = (snapshotVersion: number, approval_step_id?: string) => {
+    const { requests, approvals, service } = build();
+    requests.findOne.mockResolvedValue({
+      id: 'req-1',
+      status: 'pending_approval',
+      approvalCases: [{ id: 'case-1', snapshotVersion }],
+    });
+    const sent = service.perform(
+      '11111111-1111-4111-8111-111111111111',
+      'approve',
+      { note: 'ok', approval_step_id },
+      principal({ permissions: ['approval.decide'] }),
+      'Bearer token',
+      ['integration.approval.decide'],
+    );
+    return { sent, approvals };
+  };
+
+  it('is refused when the caller cannot say which step its card was for', async () => {
+    const { sent, approvals } = decide(2);
+    await expect(sent).rejects.toMatchObject({
+      code: 'APV_VERSION_STALE',
+      details: [{ field: 'approval_step_id', reason: 'request_edited' }],
+    });
+    expect(approvals.decide).not.toHaveBeenCalled();
+  });
+
+  it('goes through with the step, and without one when nothing was edited', async () => {
+    const named = decide(2, 'step-2');
+    await named.sent;
+    expect(named.approvals.decide).toHaveBeenCalledWith(
+      'case-1',
+      expect.objectContaining({ expected_step_id: 'step-2' }),
+      expect.anything(),
+    );
+    const plain = decide(1);
+    await plain.sent;
+    expect(plain.approvals.decide).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('G-02 — the summary counts what the list would show (SCOPE-02)', () => {
   it('builds its filter with the same function the list builds its page with', async () => {

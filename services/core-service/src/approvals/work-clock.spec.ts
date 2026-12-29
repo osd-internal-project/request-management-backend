@@ -71,7 +71,7 @@ function deciding(
     },
   };
   const service = new ApprovalsService(
-    {} as never,
+    { countWhere: () => Promise.resolve(0) } as never,
     { findActiveFor: jest.fn(() => Promise.resolve(null)) } as never,
     {} as never,
     {} as never,

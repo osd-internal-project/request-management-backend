@@ -141,7 +141,15 @@ import {
   readSeverityTargets,
   severityTargetProblems,
 } from '../sla/severity';
-import { ApprovalsService } from '../approvals/approvals.service';
+import {
+  ApprovalsService,
+  type NewRound,
+} from '../approvals/approvals.service';
+import type {
+  CaseWithSteps,
+  OpenRound,
+} from '../approvals/approval-case.repository';
+import { judgedDataOf, type JudgedData } from './judged-data';
 import {
   NotificationsService,
   type RequestProgress,
@@ -963,13 +971,16 @@ export class RequestsService {
   /**
    * The requester's edit: a draft or returned request as before, and since 14 ธ.ค. 2569
    * also `submitted` / `in_progress` / `on_hold`, where only answers change, the fields
-   * another module or a ladder reads stay locked, and the team is told.
+   * another module or a ladder reads stay locked, and the team is told. While it waits
+   * for approval (29 ธ.ค. 2569) the edit must leave it submittable, and the approvers
+   * are asked again about what it now says (`planNewRound`).
    */
   async update(id: string, dto: UpdateRequestDto, actor: Principal) {
     const found = this.withOpenReceiver(
       await this.requireEditableOwn(id, actor, 'แก้ไข'),
     );
-    const live = REQUESTER_LIVE_EDIT.includes(found.status);
+    const pending = await this.pendingRoundOf(found);
+    const live = pending !== null || REQUESTER_LIVE_EDIT.includes(found.status);
     const schema = found.requestType.formSchema;
 
     if (live) assertAnswersOnly(dto);
@@ -990,6 +1001,14 @@ export class RequestsService {
         )
       : [];
     if (live) this.assertUnlocked(changes, await this.lockedFieldsFor(found));
+    // Nothing the approver reads is different: nobody is asked again.
+    if (pending && !changes.length) return found;
+    const edited = {
+      ...found,
+      ...(formData ? { formData: formData as Prisma.JsonValue } : {}),
+    };
+    if (pending) await this.assertStillSubmittable(edited, pending.judged);
+    const round = await this.planRound(pending, edited);
 
     const receiverUserId =
       dto.receiver_user_id !== undefined
@@ -1011,12 +1030,13 @@ export class RequestsService {
       (dto.receiver_user_id !== undefined &&
         receiverUserId !== holderUserIdOf(found));
 
-    const updated = await this.transactions.execute(async (prisma) => {
+    const updated = await this.withRound(round, actor, async (prisma) => {
       const row = await this.requests
         .update(
           {
             where: {
               id,
+              ...(pending ? { status: found.status } : {}),
               ...(dto.expected_updated_at
                 ? { updatedAt: new Date(dto.expected_updated_at) }
                 : {}),
@@ -1047,22 +1067,121 @@ export class RequestsService {
       const fields = [...changes, ...settingChanges(found, row), ...dated];
       // A draft is autosaved and nobody else is waiting on it yet.
       if (found.status !== 'draft' && fields.length) {
-        await this.recordEdit(prisma, found, actor, 'requester', { fields });
+        await this.recordEdit(prisma, found, actor, 'requester', {
+          fields,
+          ...restartOf(round),
+        });
       } else {
         await this.recordNeededByEdit(prisma, found, actor, dated);
       }
       return row;
     });
 
-    if (live && changes.length) {
-      await this.announceEdit(
-        found,
-        actor,
-        'requester',
-        changes.map((change) => change.title).join(', '),
-      );
+    const summary = changes.map((change) => change.title).join(', ');
+    if (round) {
+      await this.announceRound(round, updated.opened, actor, summary);
+    } else if (live && changes.length) {
+      await this.announceEdit(found, actor, 'requester', summary);
     }
-    return updated;
+    return updated.result;
+  }
+
+  // --- Edits while an approval waits (29 ธ.ค. 2569) ------------------------
+
+  /**
+   * The approval a request waits on and whose data it judges; null when nothing
+   * is waiting, or what it judges is nobody's form to edit from here.
+   */
+  private async pendingRoundOf(
+    found: RequestWithType,
+  ): Promise<PendingRound | null> {
+    if (found.status !== 'pending_approval') return null;
+    const open = await this.approvals.openRoundOf(found.id, found.companyId);
+    if (!open) return null;
+    const judged = judgedDataOf(
+      open.subjectType,
+      found.currentStepCode,
+      await this.flowV2Of(found),
+    );
+    return judged && { open, judged };
+  }
+
+  /** What an edit does to the round, worked out before anything is written. */
+  private async planRound(
+    pending: PendingRound | null,
+    edited: RequestWithType,
+    options: { readonly onlyIfApproved?: boolean } = {},
+  ): Promise<RoundEdit | null> {
+    if (!pending) return null;
+    return {
+      open: pending.open,
+      plan: await this.approvals.planNewRound(
+        edited,
+        pending.open,
+        answersOf(answersWithNeededBy(edited), edited.stepFormData),
+        options,
+      ),
+    };
+  }
+
+  /** A file is on no approval card, so it asks again only somebody who already answered. */
+  async planFileRound(
+    found: RequestWithType,
+    without?: string,
+  ): Promise<RoundEdit | null> {
+    const pending = await this.pendingRoundOf(found);
+    if (!pending) return null;
+    const edited = {
+      ...found,
+      attachments: found.attachments.filter((file) => file.id !== without),
+    };
+    if (without && pending.judged.side === 'requester') {
+      await this.assertStillSubmittable(edited, pending.judged);
+    }
+    return this.planRound(pending, edited, { onlyIfApproved: true });
+  }
+
+  /** Runs an edit's writes between closing the round it makes stale and opening the next. */
+  async withRound<T>(
+    round: RoundEdit | null,
+    actor: Principal,
+    write: (prisma: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<{ result: T; opened: CaseWithSteps | null }> {
+    return this.transactions.execute(async (prisma) => {
+      if (round) {
+        await this.approvals.claimRound(prisma, round.open, round.plan, actor);
+      }
+      const result = await write(prisma);
+      return {
+        result,
+        opened: round?.plan
+          ? await this.approvals.openRound(prisma, round.plan, actor)
+          : null,
+      };
+    });
+  }
+
+  /** After commit: the approvers hear that what they are asked about changed. */
+  async announceRound(
+    round: RoundEdit,
+    opened: CaseWithSteps | null,
+    actor: Principal,
+    summary: string,
+  ): Promise<void> {
+    await (round.plan && opened
+      ? this.approvals.announceRound(round.plan, opened, actor, summary)
+      : this.approvals.announceEdit(round.open, actor, summary));
+  }
+
+  /** The same checks the submit ran: an approver is never asked about an incomplete request. */
+  private async assertStillSubmittable(
+    edited: RequestWithType,
+    judged: JudgedData,
+  ): Promise<void> {
+    const flow = await this.flowV2Of(edited);
+    await (flow && judged.stepCode
+      ? this.assertStepDoneV2(edited, flow, stepOf(flow, judged.stepCode))
+      : this.assertFormSubmittable(edited));
   }
 
   /**
@@ -1087,6 +1206,17 @@ export class RequestsService {
     found: RequestWithType,
   ): Promise<Record<string, LockReason>> {
     const schema = found.requestType.formSchema;
+    if (found.status === 'pending_approval') {
+      // The ladder and the path are worked out again from the new answers, so only
+      // what a module has already taken stays as it is.
+      const read = await this.bindings?.fieldsAlreadyRead(
+        found.typeCode,
+        schema,
+        found.companyId,
+        found.id,
+      );
+      return lockedFieldsOf(schema, read ?? [], [], { lockTagged: !read });
+    }
     const [moduleFields, ladderFields, flowFields] = await Promise.all([
       this.bindings?.readFields(found.typeCode, schema, found.companyId) ??
         Promise.resolve([]),
@@ -1136,6 +1266,7 @@ export class RequestsService {
       fields?: readonly FieldChange[];
       files_added?: readonly string[];
       files_removed?: readonly string[];
+      approval_restarted?: true;
     },
   ): Promise<void> {
     const data = {
@@ -1196,12 +1327,12 @@ export class RequestsService {
    */
   async removeAttachment(id: string, attachmentId: string, actor: Principal) {
     const found = await this.requireEditableOwn(id, actor, 'ลบเอกสาร');
-    // Once the team holds the request, files they attached are not the requester's to remove.
-    const ownOnly = REQUESTER_LIVE_EDIT.includes(found.status);
+    const live = REQUESTER_LIVE_EDIT.includes(found.status);
     return this.withdrawAttachment(found, attachmentId, actor, {
       side: 'requester',
-      ownOnly,
-      announce: ownOnly,
+      // Once sent, files somebody else attached are not the requester's to remove.
+      ownOnly: live || found.status === 'pending_approval',
+      announce: live,
     });
   }
 
@@ -1237,7 +1368,8 @@ export class RequestsService {
       throw new AppError('FORBIDDEN', 'ลบได้เฉพาะเอกสารที่ตนเองแนบ');
     }
 
-    const removed = await this.transactions.execute(async (prisma) => {
+    const round = await this.planFileRound(found, attachment.id);
+    const removed = await this.withRound(round, actor, async (prisma) => {
       const row = await this.attachments.update(
         { where: { id: attachment.id }, data: { deletedAt: new Date() } },
         { prisma },
@@ -1267,20 +1399,19 @@ export class RequestsService {
       if (found.status !== 'draft') {
         await this.recordEdit(prisma, found, actor, rule.side, {
           files_removed: [attachment.fileName],
+          ...restartOf(round),
         });
       }
       return row;
     });
 
-    if (rule.announce) {
-      await this.announceEdit(
-        found,
-        actor,
-        rule.side,
-        `ลบไฟล์ ${attachment.fileName}`,
-      );
+    const summary = `ลบไฟล์ ${attachment.fileName}`;
+    if (round) {
+      await this.announceRound(round, removed.opened, actor, summary);
+    } else if (rule.announce) {
+      await this.announceEdit(found, actor, rule.side, summary);
     }
-    return removed;
+    return removed.result;
   }
 
   /**
@@ -1295,15 +1426,18 @@ export class RequestsService {
     );
   }
 
-  private assertWorkEditable(
+  private async assertWorkEditable(
     found: RequestWithType,
     actor: Principal,
     action: string,
-  ): RequestWithType {
-    if (!RECEIVER_LIVE_EDIT.includes(found.status)) {
+  ): Promise<RequestWithType> {
+    if (
+      !RECEIVER_LIVE_EDIT.includes(found.status) &&
+      (await this.pendingRoundOf(found))?.judged.side !== 'worker'
+    ) {
       throw new AppError(
         'REQ_STATE_INVALID',
-        `${action}ได้ระหว่างทำงานและหลังแจ้งเสร็จจนผู้ขอปิดงาน`,
+        `${action}ได้ระหว่างทำงาน ระหว่างรอตรวจผลงาน และหลังแจ้งเสร็จจนผู้ขอปิดงาน`,
         [{ field: 'status', reason: found.status }],
       );
     }
@@ -1313,7 +1447,8 @@ export class RequestsService {
 
   /**
    * The receiver's form saved without finishing: a draft while working, a correction
-   * once completed. A completed form must stay complete, and the requester is told.
+   * once completed. A completed form must stay complete, and the requester is told; one
+   * an approver is checking must stay complete too, and the check starts over.
    */
   async saveReceiverForm(id: string, dto: ReceiverFormDto, actor: Principal) {
     const found = await this.requireWorkEditable(id, actor, 'บันทึกผลงาน');
@@ -1325,15 +1460,27 @@ export class RequestsService {
     const before = asRecord(found.receiverFormData);
     const merged = { ...before, ...dto.data };
     const completed = found.status === 'completed';
-    if (completed) assertReceiverFormComplete(schema, merged);
+    const pending = await this.pendingRoundOf(found);
+    if (pending?.judged.stepCode) {
+      throw new AppError(
+        'REQ_STATE_INVALID',
+        'ผู้อนุมัติกำลังตรวจขั้นนี้ — แก้ที่ฟอร์มของขั้น',
+        [{ field: 'status', reason: found.status }],
+      );
+    }
+    const reported = completed || pending !== null;
+    if (reported) assertReceiverFormComplete(schema, merged);
     const changes = formChanges(schema, before, merged);
+    if (pending && !changes.length) return this.findOne(id, actor);
+    const round = await this.planRound(pending, found);
 
-    await this.transactions.execute(async (prisma) => {
+    const { opened } = await this.withRound(round, actor, async (prisma) => {
       await this.requests
         .update(
           {
             where: {
               id,
+              ...(pending ? { status: found.status } : {}),
               ...(dto.expected_updated_at
                 ? { updatedAt: new Date(dto.expected_updated_at) }
                 : {}),
@@ -1361,20 +1508,19 @@ export class RequestsService {
         { prisma },
       );
       // While working it is a draft; once the requester was told it is done, it is an edit.
-      if (completed && changes.length) {
+      if (reported && changes.length) {
         await this.recordEdit(prisma, found, actor, 'receiver', {
           fields: changes,
+          ...restartOf(round),
         });
       }
     });
 
-    if (completed && changes.length) {
-      await this.announceEdit(
-        found,
-        actor,
-        'receiver',
-        changes.map((change) => change.title).join(', '),
-      );
+    const summary = changes.map((change) => change.title).join(', ');
+    if (round) {
+      await this.announceRound(round, opened, actor, summary);
+    } else if (completed && changes.length) {
+      await this.announceEdit(found, actor, 'receiver', summary);
     }
     return this.findOne(id, actor);
   }
@@ -3879,8 +4025,8 @@ export class RequestsService {
 
   /**
    * The gate every requester write shares (form and files): the request exists, is
-   * visible to this caller, is theirs, and is a draft, returned, or live but not yet
-   * judged (`REQUESTER_LIVE_EDIT`).
+   * visible to this caller, is theirs, and is a draft, returned, live
+   * (`REQUESTER_LIVE_EDIT`) or waiting for an approver to judge what they asked for.
    */
   async requireEditableOwn(id: string, actor: Principal, action: string) {
     return this.assertEditableOwn(await this.require(id, actor), actor, action);
@@ -3891,16 +4037,21 @@ export class RequestsService {
     actor: Principal,
     action: string,
   ): Promise<RequestWithType> {
-    const flowV2 = await this.flowV2Of(found);
-    if (flowV2)
-      return this.requireRequesterStepHolder(found, flowV2, actor, action);
+    const judged = (await this.pendingRoundOf(found))?.judged;
+    if (judged?.side !== 'requester') {
+      const flowV2 = await this.flowV2Of(found);
+      if (flowV2)
+        return this.requireRequesterStepHolder(found, flowV2, actor, action);
 
-    if (!['draft', 'returned', ...REQUESTER_LIVE_EDIT].includes(found.status)) {
-      throw new AppError(
-        'REQ_STATE_INVALID',
-        `${action}ไม่ได้ระหว่างรออนุมัติหรือหลังงานเสร็จ`,
-        [{ field: 'status', reason: found.status }],
-      );
+      if (
+        !['draft', 'returned', ...REQUESTER_LIVE_EDIT].includes(found.status)
+      ) {
+        throw new AppError(
+          'REQ_STATE_INVALID',
+          `${action}ไม่ได้ระหว่างตรวจผลงานหรือหลังงานเสร็จ`,
+          [{ field: 'status', reason: found.status }],
+        );
+      }
     }
 
     if (found.requesterId !== actor.userId) {
@@ -3933,17 +4084,38 @@ export class RequestsService {
     return found;
   }
 
+  /** The request's own form, reference and documents hold everything its type requires. */
+  private async assertFormSubmittable(request: RequestWithType): Promise<void> {
+    assertSubmittable({
+      formSchema: request.requestType.formSchema,
+      requiredDocs: request.requestType.requiredDocs,
+      formData: request.formData as Record<string, unknown>,
+      refRequired: request.requestType.refRequired,
+      refId: request.refId,
+      neededByDate: neededByOf(request),
+      attachmentCodes: request.attachments
+        .filter((attachment) => !attachment.deletedAt)
+        .map((attachment) => attachment.docCode ?? ''),
+    });
+    await this.optionSources?.assertValid(
+      request.companyId,
+      request.requestType.formSchema,
+      request.formData,
+    );
+  }
+
   /** Document codes a file may be filed under: the type's, plus a v2 step's own. */
   async attachableDocs(found: RequestWithType): Promise<unknown[]> {
     const typeDocs = Array.isArray(found.requestType.requiredDocs)
       ? found.requestType.requiredDocs
       : [];
     const flowV2 = await this.flowV2Of(found);
-    if (!flowV2 || !found.currentStepCode) return typeDocs;
-    return [
-      ...typeDocs,
-      ...(stepOf(flowV2, found.currentStepCode).requiredDocs ?? []),
-    ];
+    // While an approval waits, the documents are those of the step it judges.
+    const code =
+      (await this.pendingRoundOf(found))?.judged.stepCode ??
+      found.currentStepCode;
+    if (!flowV2 || !code) return typeDocs;
+    return [...typeDocs, ...(stepOf(flowV2, code).requiredDocs ?? [])];
   }
 
   /**
@@ -4020,22 +4192,7 @@ export class RequestsService {
 
     // REQ-03 first: nothing is reserved until the request is actually valid,
     // so a rejected submit leaves no gap in the number sequence.
-    assertSubmittable({
-      formSchema: before.requestType.formSchema,
-      requiredDocs: before.requestType.requiredDocs,
-      formData: before.formData as Record<string, unknown>,
-      refRequired: before.requestType.refRequired,
-      refId: before.refId,
-      neededByDate: neededByOf(before),
-      attachmentCodes: before.attachments
-        .filter((attachment) => !attachment.deletedAt)
-        .map((attachment) => attachment.docCode ?? ''),
-    });
-    await this.optionSources?.assertValid(
-      before.companyId,
-      before.requestType.formSchema,
-      before.formData,
-    );
+    await this.assertFormSubmittable(before);
 
     await this.assertNeededBy(before, before.requestType.formSchema);
 
@@ -4740,6 +4897,17 @@ export class RequestsService {
     const before = await this.require(id, actor);
     this.assertMayAct(before, actor, 'advance', 'บันทึกฟอร์มขั้นนี้');
 
+    const pending = await this.pendingRoundOf(before);
+    if (
+      pending?.judged.side === 'worker' &&
+      pending.judged.stepCode &&
+      before.flowVersionId
+    ) {
+      const flow = await this.flows.load(before.flowVersionId);
+      const step = stepOf(flow, pending.judged.stepCode);
+      return this.saveJudgedStepForm(before, pending, flow, step, dto, actor);
+    }
+
     const flowV2 = await this.flowV2Of(before);
     if (flowV2) return this.saveStepFormV2(before, flowV2, dto, actor);
 
@@ -4781,6 +4949,65 @@ export class RequestsService {
     });
 
     return this.findOne(id, actor);
+  }
+
+  /**
+   * The step an approver is checking, corrected by whoever did it: it must still
+   * pass its exit rules, and the check starts over.
+   */
+  private async saveJudgedStepForm(
+    before: RequestWithType,
+    pending: PendingRound,
+    flow: Flow,
+    step: FlowStep,
+    dto: StepFormDto,
+    actor: Principal,
+  ) {
+    const stepFormData = asRecord(before.stepFormData);
+    const old = asRecord(stepFormData[step.code]);
+    const merged = { ...old, ...dto.data };
+    const answers =
+      flow.schemaVersion === 2
+        ? applyComputedFields(step.formSchema, merged)
+        : merged;
+    const changes = formChanges(step.formSchema, old, answers);
+    if (!changes.length) return this.findOne(before.id, actor);
+    assertStepExitable(step, answers);
+
+    const edited = {
+      ...before,
+      stepFormData: {
+        ...stepFormData,
+        [step.code]: answers,
+      } as Prisma.JsonObject,
+    };
+    const round = await this.planRound(pending, edited);
+    const { opened } = await this.withRound(round, actor, async (prisma) => {
+      await prisma.request
+        .update({
+          where: { id: before.id, status: before.status },
+          data: {
+            stepFormData: edited.stepFormData,
+            updatedBy: actor.userId,
+          },
+        })
+        .catch((error: unknown) => {
+          throw movedMeanwhile(error, 'status');
+        });
+      await this.recordEdit(prisma, before, actor, 'receiver', {
+        fields: changes,
+        ...restartOf(round),
+      });
+    });
+    if (round) {
+      await this.announceRound(
+        round,
+        opened,
+        actor,
+        changes.map((change) => change.title).join(', '),
+      );
+    }
+    return this.findOne(before.id, actor);
   }
 
   /** The current step's exit rules, against its answers. */
@@ -5519,18 +5746,35 @@ export class RequestsService {
         throw error;
       },
     );
-    let receiverCanEdit = true;
-    try {
-      this.assertWorkEditable(found, actor, 'บันทึกผลงาน');
-    } catch (error) {
-      if (!(error instanceof AppError)) throw error;
-      receiverCanEdit = false;
-    }
+    const receiverCanEdit = await this.assertWorkEditable(
+      found,
+      actor,
+      'บันทึกผลงาน',
+    ).then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof AppError) return false;
+        throw error;
+      },
+    );
+    const pending = await this.pendingRoundOf(found);
     return {
       requester_can_edit: canEdit,
       receiver_can_edit: receiverCanEdit,
+      /** The step whose form the waiting approver is checking, while it is the worker's. */
+      judged_step_code:
+        pending?.judged.side === 'worker' ? pending.judged.stepCode : null,
+      /** Somebody already approved: an edit now sends it back to the first level. */
+      edit_restarts_approval:
+        pending !== null &&
+        (canEdit || receiverCanEdit) &&
+        (await this.approvals.editRestarts(
+          found,
+          pending.open,
+          answersOf(answersWithNeededBy(found), found.stepFormData),
+        )),
       locked_fields:
-        canEdit && REQUESTER_LIVE_EDIT.includes(found.status)
+        canEdit && (pending || REQUESTER_LIVE_EDIT.includes(found.status))
           ? await this.lockedFieldsFor(found)
           : {},
     };
@@ -6417,6 +6661,25 @@ function settingChanges(
       before: before[column],
       after: after[column],
     }));
+}
+
+/** The approval a request waits on, and whose data it judges. */
+interface PendingRound {
+  readonly open: OpenRound;
+  readonly judged: JudgedData;
+}
+
+/** What an edit does to that approval; `plan` null = told about, not asked again. */
+export interface RoundEdit {
+  readonly open: OpenRound;
+  readonly plan: NewRound | null;
+}
+
+/** On the timeline: somebody had already approved and is asked again. */
+export function restartOf(round: RoundEdit | null): {
+  approval_restarted?: true;
+} {
+  return round?.plan?.restarted ? { approval_restarted: true } : {};
 }
 
 /** An update guarded by `updatedAt` that matched no row lost the race. */

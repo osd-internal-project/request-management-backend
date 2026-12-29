@@ -3,8 +3,9 @@ import type { RequestStatus } from '@prisma/client';
 
 /**
  * Statuses where the requester edits a request that has already been sent
- * (user decision 14 ธ.ค. 2569). `draft` and `returned` were always editable;
- * `pending_approval` stays locked because an approver is judging this data.
+ * (user decision 14 ธ.ค. 2569). `draft` and `returned` were always editable.
+ * `pending_approval` is editable too (29 ธ.ค. 2569) but is not listed: it depends on
+ * whose data the round judges (`judgedDataOf`), and the approver is asked again.
  */
 export const REQUESTER_LIVE_EDIT: readonly RequestStatus[] = [
   'submitted',
@@ -64,15 +65,17 @@ function hasBind(property: unknown): boolean {
  * The form fields nobody may change after submit, each with its reason.
  * `moduleFields` are the keys another module reads (tagged or by legacy name);
  * `conditionFields` are those an approval ladder or a flow exit tests.
+ * `lockTagged` false: `moduleFields` already says which tagged fields were read.
  */
 export function lockedFieldsOf(
   schema: unknown,
   moduleFields: readonly string[],
   conditionFields: readonly string[],
+  { lockTagged = true }: { readonly lockTagged?: boolean } = {},
 ): Record<string, LockReason> {
   const locked: Record<string, LockReason> = {};
   for (const [key, property] of Object.entries(propertiesOf(schema))) {
-    if (hasBind(property) || moduleFields.includes(key)) {
+    if ((lockTagged && hasBind(property)) || moduleFields.includes(key)) {
       locked[key] = 'bound';
     } else if (conditionFields.includes(key)) {
       locked[key] = 'approval_condition';

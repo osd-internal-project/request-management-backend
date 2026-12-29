@@ -10,6 +10,11 @@ import type { ApprovalCase, ApprovalStep } from '@prisma/client';
 
 export type CaseWithSteps = ApprovalCase & { steps: ApprovalStep[] };
 
+/** A round still waiting, and whether anybody has voted in it. */
+export type OpenRound = ApprovalCase & {
+  steps: (ApprovalStep & { votes: { id: string }[] })[];
+};
+
 /** APV-06 (CD-45) — one row of the decision log. */
 export const DECISION_LOG_SELECT = {
   id: true,
@@ -61,6 +66,23 @@ export class ApprovalCaseRepository extends BaseRepository<
     return client.approvalCase.findUnique({
       where: { id },
       include: { steps: { orderBy: { stepNo: 'asc' } } },
+    });
+  }
+
+  /** The round a request is waiting on, with its votes; null when it waits on none. */
+  findOpenRound(
+    requestId: string,
+    companyId: string,
+  ): Promise<OpenRound | null> {
+    return this.prisma.approvalCase.findFirst({
+      where: { requestId, companyId, status: 'pending' },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        steps: {
+          orderBy: { stepNo: 'asc' },
+          include: { votes: { select: { id: true } } },
+        },
+      },
     });
   }
 

@@ -221,10 +221,14 @@ export const REQUEST_DETAIL_INCLUDE = {
       subjectType: true,
       currentStep: true,
       matrixVersion: true,
+      // Above 1: what it judges was edited, and the approvers were asked again.
+      snapshotVersion: true,
       amount: true,
       steps: {
         orderBy: { stepNo: 'asc' },
         select: {
+          // What an external caller sends back as `approval_step_id`.
+          id: true,
           stepNo: true,
           approverRole: true,
           approverUserId: true,

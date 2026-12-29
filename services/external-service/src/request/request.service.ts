@@ -591,6 +591,9 @@ export class RequestApiService {
    * The case id is read from the request rather than taken from the caller: a
    * chatbot holds a request number and nothing else, and asking it to carry an
    * approval case id would be asking it to model the approval engine.
+   *
+   * Once what is being approved was edited (29 ธ.ค. 2569), a caller that does not
+   * say which step its card was for may be answering about the old data: refused.
    */
   private async decide(
     id: string,
@@ -606,6 +609,14 @@ export class RequestApiService {
         'REQ_STATE_INVALID',
         'คำขอนี้ไม่ได้อยู่ระหว่างรอการอนุมัติ',
         [{ field: 'status', reason: request.status }],
+      );
+    }
+
+    if (approvalCase.snapshotVersion > 1 && !dto.approval_step_id) {
+      throw new AppError(
+        'APV_VERSION_STALE',
+        'คำขอนี้ถูกแก้ไขหลังส่งให้อนุมัติครั้งแรก — เปิดคำขอที่หน้าเว็บเพื่อดูข้อมูลล่าสุดแล้วตัดสิน',
+        [{ field: 'approval_step_id', reason: 'request_edited' }],
       );
     }
 

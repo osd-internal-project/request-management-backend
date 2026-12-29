@@ -49,7 +49,11 @@ export function categoryOf(eventType: string): NotificationCategory {
     return 'sla';
   }
   if (STUCK_REQUEST_EVENTS.has(eventType)) return 'sla';
-  if (eventType === 'approval.awaiting' || eventType === 'approval.withdrawn') {
+  if (
+    eventType === 'approval.awaiting' ||
+    eventType === 'approval.edited' ||
+    eventType === 'approval.withdrawn'
+  ) {
     return 'approval';
   }
   if (eventType.startsWith('approval.')) return 'my_requests';
