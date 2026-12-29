@@ -305,6 +305,25 @@ export const PERMISSIONS = {
     'service.care.read.all',
   ],
   /**
+   * ประสานงานลูกค้า: Call log และ Ticket (docs/features/customer-coordination.md).
+   * `read` เปิดเมนู ส่วนเห็นใบไหนตัดสินใน `coordination-rules.ts`.
+   */
+  coordination: [
+    'calllog.read',
+    'calllog.read.all',
+    /** บันทึก แก้ ปิด และเปิด Ticket จาก Call log ของตัวเอง. */
+    'calllog.manage',
+    'ticket.read',
+    'ticket.read.all',
+    'ticket.create',
+    /** รับงาน พัก ทำเสร็จ ส่งกลับผู้เปิด และลงผล. */
+    'ticket.work',
+    /** ปิดงาน ตีกลับ และแก้หลังปิด. */
+    'ticket.close',
+    /** ไฟล์ CSV มีชื่อและเบอร์ลูกค้า จึงแยกจากสิทธิ์ดู. */
+    'coordination.export',
+  ],
+  /**
    * CD-20 Delivery — the delivery team's plans of what goes where and when
    * (CD-250). A project's manager and `pm.project.manage` change their own
    * project's plan too; its team reads it.
@@ -411,6 +430,8 @@ export const PERMISSIONS = {
      * other systems download through `integration.document.read`.
      */
     'admin.document.manage',
+    /** ตัวเลือก ประเภทงาน สินค้า อาการ เวลา และสมาชิกทีมของ Call log กับ Ticket. */
+    'admin.coordination.manage',
   ],
   /**
    * P5 ระดับระบบ — ถือได้เฉพาะ role `level = SYSTEM` ผ่าน `SystemUserRole` และตรวจด้วย

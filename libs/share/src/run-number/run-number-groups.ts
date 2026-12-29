@@ -182,6 +182,21 @@ export const RUN_NUMBER_GROUPS: readonly RunNumberGroup[] = [
     ],
   },
   {
+    code: 'CALL_LOG',
+    label: 'Call log',
+    area: 'DELIVERY',
+    entries: [
+      number('CALL_LOG', 'เลข Call log'),
+      file('CALL_LOG', ' Call log'),
+    ],
+  },
+  {
+    code: 'TICKET',
+    label: 'Ticket',
+    area: 'DELIVERY',
+    entries: [number('TICKET', 'เลข Ticket'), file('TICKET', ' Ticket')],
+  },
+  {
     code: 'SERVICE',
     label: 'งานบริการ',
     area: 'DELIVERY',

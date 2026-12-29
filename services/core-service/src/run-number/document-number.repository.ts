@@ -27,6 +27,8 @@ const NUMBER_COLUMNS = {
   KB_ARTICLE: ['kbArticle', 'articleNo'],
   SERVICE_PROBLEM: ['serviceProblem', 'problemNo'],
   SERVICE_REPORT: ['serviceReport', 'reportNo'],
+  CALL_LOG: ['callLog', 'callLogNo'],
+  TICKET: ['ticket', 'ticketNo'],
 } as const satisfies Partial<
   Record<RunNumberDocType, readonly [keyof PrismaService, string]>
 >;

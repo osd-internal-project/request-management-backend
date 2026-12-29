@@ -32,6 +32,8 @@ export const RUN_NUMBER_DOC_TYPES = [
   'SERVICE_HANDOVER',
   'LEAVE',
   'TIMESHEET',
+  'CALL_LOG',
+  'TICKET',
   'FILE',
 ] as const;
 

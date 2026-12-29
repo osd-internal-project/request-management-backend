@@ -94,6 +94,8 @@ describe('AUTH-04: a group may be deleted only while nothing points at it', () =
     ['children', { children: 1 }],
     ['request_types', { receivedTypes: 2 }],
     ['bi_audiences', { biAudiences: 1 }],
+    ['tickets', { tickets: 4 }],
+    ['ticket_members', { ticketMembers: 1 }],
   ])('refuses and names the blocker: %s', async (field, counts) => {
     const { service, deleteUnit } = serviceWith({
       dependents: {

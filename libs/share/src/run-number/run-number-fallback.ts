@@ -187,6 +187,18 @@ export const RUN_NUMBER_FALLBACK: Readonly<
     startNumber: 1,
     resetPeriod: 'none',
   },
+  CALL_LOG: {
+    pattern: 'CL-{COMPANY_PREFIX}-{YYMM}{SEQ}',
+    seqPadding: 4,
+    startNumber: 1,
+    resetPeriod: 'monthly',
+  },
+  TICKET: {
+    pattern: 'TK-{COMPANY_PREFIX}-{YYMM}{SEQ}',
+    seqPadding: 4,
+    startNumber: 1,
+    resetPeriod: 'monthly',
+  },
 };
 
 /** รูปแบบสำรองของชนิดนี้ — `null` เฉพาะ `FILE` ซึ่งผู้ใช้ต้องตั้งเอง. */

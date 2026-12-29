@@ -114,11 +114,11 @@ function fileContext(scopeKey: string) {
 }
 
 describe('หน้าตั้งค่าแสดงครบทุกกลุ่ม', () => {
-  it('แสดง 19 กลุ่มแม้ยังไม่มีใครตั้งอะไรเลย', async () => {
+  it('แสดง 21 กลุ่มแม้ยังไม่มีใครตั้งอะไรเลย', async () => {
     const { areas, unused } = await build([]).catalog.catalog(principal(), NOW);
 
     const groups = areas.flatMap((area) => area.groups);
-    expect(groups).toHaveLength(19);
+    expect(groups).toHaveLength(21);
     expect(unused).toEqual([]);
     const request = groups[0];
     expect(request.entries[0]).toMatchObject({
