@@ -39104,6 +39104,597 @@
         ]
       }
     },
+    "/api/v1/admin/coordination/options": {
+      "get": {
+        "operationId": "CoordinationSettingsController_listOptions",
+        "parameters": [
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "call_log_type",
+                "channel",
+                "sub_status",
+                "cause",
+                "solution_type",
+                "priority",
+                "work_log_type"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ตัวเลือกหนึ่งชุด รวมที่ปิดใช้",
+        "tags": [
+          "coordination-settings"
+        ],
+        "x-permission": [
+          "admin.coordination.manage"
+        ]
+      },
+      "post": {
+        "operationId": "CoordinationSettingsController_createOption",
+        "parameters": [
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOptionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "เพิ่มตัวเลือก",
+        "tags": [
+          "coordination-settings"
+        ],
+        "x-permission": [
+          "admin.coordination.manage"
+        ]
+      }
+    },
+    "/api/v1/admin/coordination/options/{id}": {
+      "patch": {
+        "operationId": "CoordinationSettingsController_updateOption",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateOptionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "แก้ชื่อ หรือปิดใช้ตัวเลือก",
+        "tags": [
+          "coordination-settings"
+        ],
+        "x-permission": [
+          "admin.coordination.manage"
+        ]
+      }
+    },
+    "/api/v1/admin/coordination/job-types": {
+      "get": {
+        "operationId": "CoordinationSettingsController_listJobTypes",
+        "parameters": [
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Job Type และเวลา",
+        "tags": [
+          "coordination-settings"
+        ],
+        "x-permission": [
+          "admin.coordination.manage"
+        ]
+      },
+      "post": {
+        "operationId": "CoordinationSettingsController_createJobType",
+        "parameters": [
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateJobTypeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "เพิ่ม Job Type",
+        "tags": [
+          "coordination-settings"
+        ],
+        "x-permission": [
+          "admin.coordination.manage"
+        ]
+      }
+    },
+    "/api/v1/admin/coordination/job-types/{id}": {
+      "patch": {
+        "operationId": "CoordinationSettingsController_updateJobType",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateJobTypeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "แก้ชื่อ เวลา หรือปิดใช้ Job Type",
+        "tags": [
+          "coordination-settings"
+        ],
+        "x-permission": [
+          "admin.coordination.manage"
+        ]
+      }
+    },
+    "/api/v1/admin/coordination/work-types": {
+      "get": {
+        "operationId": "CoordinationSettingsController_listWorkTypes",
+        "parameters": [
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "สินค้า/บริการ ทุกชั้น (ชั้น 1–2 คือหมวด)",
+        "tags": [
+          "coordination-settings"
+        ],
+        "x-permission": [
+          "admin.coordination.manage"
+        ]
+      },
+      "post": {
+        "operationId": "CoordinationSettingsController_createWorkType",
+        "parameters": [
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWorkTypeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "เพิ่มสินค้า/บริการในหมวดที่มีอยู่",
+        "tags": [
+          "coordination-settings"
+        ],
+        "x-permission": [
+          "admin.coordination.manage"
+        ]
+      }
+    },
+    "/api/v1/admin/coordination/work-types/{id}": {
+      "patch": {
+        "operationId": "CoordinationSettingsController_updateWorkType",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateWorkTypeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "แก้ชื่อ หมวด รหัส SAP หรือปิดใช้สินค้า/บริการ",
+        "tags": [
+          "coordination-settings"
+        ],
+        "x-permission": [
+          "admin.coordination.manage"
+        ]
+      }
+    },
+    "/api/v1/admin/coordination/symptoms": {
+      "get": {
+        "operationId": "CoordinationSettingsController_listSymptoms",
+        "parameters": [
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "อาการ/งานย่อย รวมสินค้าที่เวลาเท่ากันเป็นกลุ่ม",
+        "tags": [
+          "coordination-settings"
+        ],
+        "x-permission": [
+          "admin.coordination.manage"
+        ]
+      },
+      "post": {
+        "operationId": "CoordinationSettingsController_createSymptom",
+        "parameters": [
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSymptomDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "เพิ่มอาการ/งานย่อยให้สินค้า",
+        "tags": [
+          "coordination-settings"
+        ],
+        "x-permission": [
+          "admin.coordination.manage"
+        ]
+      },
+      "patch": {
+        "operationId": "CoordinationSettingsController_updateSymptom",
+        "parameters": [
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSymptomDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "แก้ชื่อ เวลา หรือปิดใช้อาการทั้งกลุ่ม",
+        "tags": [
+          "coordination-settings"
+        ],
+        "x-permission": [
+          "admin.coordination.manage"
+        ]
+      }
+    },
+    "/api/v1/admin/coordination/teams": {
+      "get": {
+        "operationId": "CoordinationSettingsController_listTeams",
+        "parameters": [
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ทีมในผังองค์กร พร้อมสมาชิกประจำและสมาชิกเพิ่ม",
+        "tags": [
+          "coordination-settings"
+        ],
+        "x-permission": [
+          "admin.coordination.manage"
+        ]
+      }
+    },
+    "/api/v1/admin/coordination/teams/{orgUnitId}/members": {
+      "put": {
+        "operationId": "CoordinationSettingsController_replaceTeamMembers",
+        "parameters": [
+          {
+            "name": "orgUnitId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceTeamMembersDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ตั้งสมาชิกเพิ่มของทีม ใช้กับ Ticket เท่านั้น",
+        "tags": [
+          "coordination-settings"
+        ],
+        "x-permission": [
+          "admin.coordination.manage"
+        ]
+      }
+    },
     "/api/v1/macom/results": {
       "get": {
         "operationId": "MacomController_campaignResults",
@@ -58053,6 +58644,252 @@
           }
         }
       },
+      "CreateOptionDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": [
+              "call_log_type",
+              "channel",
+              "sub_status",
+              "cause",
+              "solution_type",
+              "priority",
+              "work_log_type"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 255,
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "for_status": {
+            "enum": [
+              "in_progress",
+              "on_hold",
+              "finished",
+              "completed",
+              "cancelled"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name"
+        ]
+      },
+      "UpdateOptionDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "maxLength": 255,
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "for_status": {
+            "enum": [
+              "in_progress",
+              "on_hold",
+              "finished",
+              "completed",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CreateJobTypeDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "maxLength": 255,
+            "type": "string",
+            "minLength": 1
+          },
+          "request_types": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "Service",
+                "Incident",
+                "Preventive Maintenance",
+                "Internal Job"
+              ],
+              "type": "string"
+            }
+          },
+          "priority_ids": {
+            "type": "array",
+            "items": {}
+          },
+          "hours": {
+            "maximum": 9999,
+            "type": "number"
+          },
+          "coverage": {
+            "enum": [
+              "24",
+              "8"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "coverage",
+          "name",
+          "priority_ids",
+          "request_types"
+        ]
+      },
+      "UpdateJobTypeDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "maxLength": 255,
+            "type": "string",
+            "minLength": 1
+          },
+          "hours": {
+            "maximum": 9999,
+            "type": "number"
+          },
+          "coverage": {
+            "enum": [
+              "24",
+              "8"
+            ],
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CreateWorkTypeDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "maxLength": 255,
+            "type": "string",
+            "minLength": 1
+          },
+          "parent_id": {},
+          "product_code": {
+            "maxLength": 50,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "parent_id"
+        ]
+      },
+      "UpdateWorkTypeDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "maxLength": 255,
+            "type": "string",
+            "minLength": 1
+          },
+          "parent_id": {},
+          "product_code": {
+            "maxLength": 50,
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CreateSymptomDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "maxLength": 500,
+            "type": "string",
+            "minLength": 1
+          },
+          "request_type": {
+            "enum": [
+              "Service",
+              "Incident",
+              "Preventive Maintenance",
+              "Internal Job"
+            ],
+            "type": "string"
+          },
+          "work_type_ids": {
+            "type": "array",
+            "items": {},
+            "maxItems": 200
+          },
+          "levels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SymptomLevelDto"
+            }
+          }
+        },
+        "required": [
+          "levels",
+          "name",
+          "work_type_ids"
+        ]
+      },
+      "UpdateSymptomDto": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {},
+            "maxItems": 1000
+          },
+          "name": {
+            "maxLength": 500,
+            "type": "string",
+            "minLength": 1
+          },
+          "levels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SymptomLevelDto"
+            }
+          },
+          "active": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "ReplaceTeamMembersDto": {
+        "type": "object",
+        "properties": {
+          "user_ids": {
+            "type": "array",
+            "items": {},
+            "maxItems": 500
+          }
+        },
+        "required": [
+          "user_ids"
+        ]
+      },
       "CreateBrandAssetDto": {
         "type": "object",
         "properties": {
@@ -60420,6 +61257,28 @@
             "type": "string"
           }
         }
+      },
+      "SymptomLevelDto": {
+        "type": "object",
+        "properties": {
+          "priority_id": {},
+          "hours": {
+            "maximum": 9999,
+            "type": "number"
+          },
+          "coverage": {
+            "enum": [
+              "24",
+              "8"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "coverage",
+          "hours",
+          "priority_id"
+        ]
       }
     }
   }

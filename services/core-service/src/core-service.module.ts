@@ -45,6 +45,7 @@ import { AssignmentHttpModule } from './assignment/assignment-http.module';
 import { CareHttpModule } from './care/care-http.module';
 import { DeliveryHttpModule } from './delivery/delivery-http.module';
 import { DisbursementHttpModule } from './disbursement/disbursement-http.module';
+import { CoordinationHttpModule } from './coordination/coordination-http.module';
 import { CostCentersHttpModule } from './cost-centers/cost-centers-http.module';
 import { KbModule } from './kb/kb.module';
 import { MacomHttpModule } from './macom/macom-http.module';
@@ -112,6 +113,8 @@ import configs from './configs';
     // การเบิก — advances and petty cash (docs/features/disbursement.md)
     DisbursementHttpModule,
     CostCentersHttpModule,
+    // Call log และ Ticket (docs/features/customer-coordination.md)
+    CoordinationHttpModule,
     // CD-22 KBMS
     KbModule,
     // CD-15 MACOM

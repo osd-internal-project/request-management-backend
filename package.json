@@ -60,6 +60,7 @@
     "osd:run-number-sql": "ts-node --compiler-options '{\"module\":\"commonjs\"}' libs/prisma/osd-run-number-sql.ts",
     "osd:seed": "ts-node --compiler-options '{\"module\":\"commonjs\"}' -r dotenv/config libs/prisma/seed-osd.ts",
     "call-log:seed": "ts-node --compiler-options '{\"module\":\"commonjs\"}' -r dotenv/config libs/prisma/seed-call-log-type.ts",
+    "coordination:seed": "ts-node --compiler-options '{\"module\":\"commonjs\"}' -r dotenv/config libs/prisma/seed-coordination.ts",
     "presales:seed": "ts-node --compiler-options '{\"module\":\"commonjs\"}' -r dotenv/config libs/prisma/seed-presales-type.ts",
     "user:add": "ts-node --compiler-options '{\"module\":\"commonjs\"}' -r dotenv/config libs/prisma/add-user.ts",
     "apikey:issue": "ts-node --compiler-options '{\"module\":\"commonjs\"}' -r dotenv/config libs/prisma/api-key.ts issue",
