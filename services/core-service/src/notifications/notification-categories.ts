@@ -1,3 +1,7 @@
+import {
+  ticketEventType,
+  type TicketReminderEvent,
+} from './coordination-notification-rules';
 import { localDay, type WorkingCalendar } from '../sla/business-hours';
 
 /**
@@ -12,6 +16,8 @@ export const NOTIFICATION_CATEGORIES = [
   'my_requests',
   /** เตือนงานขาย เช่น ดีลเงียบ. */
   'crm',
+  /** ความคืบหน้าของ Ticket. */
+  'coordination',
   /** เกินกำหนด / เลยเวลาตอบกลับ — urgent, never batched. */
   'sla',
 ] as const;
@@ -31,9 +37,24 @@ export const DIGESTIBLE: ReadonlySet<NotificationCategory> = new Set([
   'approval',
   'my_requests',
   'crm',
+  'coordination',
 ]);
 
 export const DEFAULT_DIGEST_HOUR = 8;
+
+/** Ticket reminders that lose their point if they wait for a digest. */
+const TICKET_REMINDERS: ReadonlySet<string> = new Set(
+  (
+    [
+      'unaccepted',
+      'time_used',
+      'on_hold',
+      'due',
+      'overdue',
+      'uncompleted',
+    ] satisfies TicketReminderEvent[]
+  ).map(ticketEventType),
+);
 
 export function categoryOf(eventType: string): NotificationCategory {
   // Overdue approvals are SLA warnings: never held for a digest.
@@ -44,7 +65,10 @@ export function categoryOf(eventType: string): NotificationCategory {
     return 'approval';
   }
   if (eventType.startsWith('approval.')) return 'my_requests';
-  if (eventType.startsWith('sla.')) return 'sla';
+  if (eventType.startsWith('sla.') || TICKET_REMINDERS.has(eventType)) {
+    return 'sla';
+  }
+  if (eventType.startsWith('coordination.ticket.')) return 'coordination';
   if (eventType.startsWith('crm.')) return 'crm';
   if (eventType.startsWith('disbursement.')) return 'my_requests';
   if (eventType.startsWith('request.')) return 'my_requests';

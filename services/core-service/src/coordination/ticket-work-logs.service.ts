@@ -11,7 +11,9 @@ import {
   CoordinationOptionRepository,
   TicketWorkLogRepository,
 } from './coordination.repositories';
+import { TicketNoticesService } from './ticket-notices.service';
 import { TicketReader } from './ticket-reader.service';
+import { durationText } from './ticket-reminders';
 import type { TicketWorkLogDto } from './tickets.dto';
 import { TicketsService } from './tickets.service';
 
@@ -28,6 +30,7 @@ export class TicketWorkLogsService {
     private readonly reader: TicketReader,
     private readonly tickets: TicketsService,
     private readonly timeline: CoordinationTimeline,
+    private readonly notices: TicketNoticesService,
     private readonly transactions: PrismaTransactionService,
   ) {}
 
@@ -109,6 +112,13 @@ export class TicketWorkLogsService {
       );
       return saved.id;
     });
+    if (!before)
+      await this.notices.happened(
+        actor,
+        ticketId,
+        'work_logged',
+        `${type.name} ${durationText(data.minutes * 60_000)}`,
+      );
     return { id, ticket: await this.reader.detail(actor, ticketId) };
   }
 }

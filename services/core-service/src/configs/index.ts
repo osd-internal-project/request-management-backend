@@ -438,6 +438,10 @@ export default () => ({
     followUpIntervalMs: Number(
       process.env.CALL_LOG_FOLLOW_UP_INTERVAL_MS ?? 60_000,
     ),
+    /** เตือนตามเวลาของ Ticket (ms); 0 = off. */
+    ticketReminderIntervalMs: Number(
+      process.env.TICKET_REMINDER_INTERVAL_MS ?? 60_000,
+    ),
   },
   lake: {
     databaseUrl: process.env.LAKE_DATABASE_URL ?? '',

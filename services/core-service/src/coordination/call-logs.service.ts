@@ -36,6 +36,7 @@ import {
 } from './coordination.repositories';
 import { readSegments } from './segments';
 import { TicketAccessService } from './ticket-access.service';
+import { TicketNoticesService } from './ticket-notices.service';
 import type { OpenTicketDto } from './tickets.dto';
 import { TicketsService } from './tickets.service';
 
@@ -104,6 +105,7 @@ export class CallLogsService {
     private readonly numbers: CoordinationNumbersService,
     private readonly people: CompanyMemberRepository,
     private readonly timeline: CoordinationTimeline,
+    private readonly notices: TicketNoticesService,
     private readonly transactions: PrismaTransactionService,
   ) {}
 
@@ -214,7 +216,7 @@ export class CallLogsService {
     const { callLogNo, ticketNo } = draft
       ? await this.numbers.callLogWithTicket(companyId)
       : { callLogNo: await this.numbers.callLog(companyId), ticketNo: '' };
-    const id = await this.transactions.execute(async (prisma) => {
+    const { id, ticketId } = await this.transactions.execute(async (prisma) => {
       const option = { prisma };
       const row = (await this.callLogs.create(
         {
@@ -241,8 +243,9 @@ export class CallLogsService {
         toStatus: 'new',
         audit: { callLogNo, subject: data.subject },
       });
+      let ticketId: string | null = null;
       if (draft) {
-        await this.tickets.open(
+        ticketId = await this.tickets.open(
           actor,
           ticketNo,
           draft,
@@ -264,8 +267,9 @@ export class CallLogsService {
           data: { at: followUpAt.toISOString() },
         });
       }
-      return row.id;
+      return { id: row.id, ticketId };
     });
+    if (ticketId) await this.notices.happened(actor, ticketId, 'created');
     return this.reader.detail(actor, id);
   }
 
@@ -275,7 +279,7 @@ export class CallLogsService {
     const row = await this.requireStatus(actor, id, 'new');
     const draft = await this.tickets.draft(actor, dto);
     const ticketNo = await this.numbers.ticket(row.companyId);
-    await this.transactions.execute(async (prisma) => {
+    const ticketId = await this.transactions.execute(async (prisma) => {
       const option = { prisma };
       await this.move(
         actor,
@@ -283,7 +287,7 @@ export class CallLogsService {
         { status: 'closed', closedAt: new Date(), followUpAt: null },
         option,
       );
-      await this.tickets.open(
+      const opened = await this.tickets.open(
         actor,
         ticketNo,
         draft,
@@ -292,7 +296,9 @@ export class CallLogsService {
         { callLogNo: row.callLogNo, message: dto.message ?? null },
       );
       await this.record(actor, id, openedEntry(ticketNo), option);
+      return opened;
     });
+    await this.notices.happened(actor, ticketId, 'created');
     return this.reader.detail(actor, id);
   }
 

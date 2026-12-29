@@ -48,7 +48,7 @@ export class TicketAssigneesService {
     if (Boolean(dto.user_id) === Boolean(dto.org_unit_id))
       throw refused('เลือกคนหรือทีม', 'required');
     if (dto.user_id) {
-      const [person] = await this.workers(actor.activeCompanyId, dto.user_id);
+      const [person] = await this.workers(actor.activeCompanyId, [dto.user_id]);
       if (!person) throw refused('คนนี้รับ Ticket ไม่ได้', 'cannot_work');
       return {
         assigneeUserId: person.id,
@@ -68,10 +68,21 @@ export class TicketAssigneesService {
     };
   }
 
-  private async workers(companyId: string, id?: string): Promise<PersonRow[]> {
+  /** เฉพาะคนที่รับ Ticket ได้. */
+  async workersAmong(
+    companyId: string,
+    ids: readonly string[],
+  ): Promise<string[]> {
+    return (await this.workers(companyId, ids)).map(({ id }) => id);
+  }
+
+  private async workers(
+    companyId: string,
+    ids?: readonly string[],
+  ): Promise<PersonRow[]> {
     return (await this.people.findMany({
       where: {
-        ...(id ? { id } : {}),
+        ...(ids ? { id: { in: [...ids] } } : {}),
         status: 'ACTIVE',
         companies: { some: { companyId } },
         roles: {

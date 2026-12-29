@@ -42,6 +42,29 @@ export class NotificationRulesService {
     };
   }
 
+  /** One company's rule, for something that has just happened. */
+  async of(companyId: string, code: string): Promise<EffectiveRule> {
+    return (await this.allOf(companyId, [code])).get(code)!;
+  }
+
+  /** Several of one company's rules in one read. */
+  async allOf(
+    companyId: string,
+    codes: readonly string[],
+  ): Promise<Map<string, EffectiveRule>> {
+    const rows = await this.prisma.notificationRule.findMany({
+      where: { companyId, code: { in: [...codes] } },
+      select: { code: true, enabled: true, params: true },
+    });
+    const own = new Map(rows.map((row) => [row.code, row]));
+    return new Map(
+      codes.map((code) => [
+        code,
+        effectiveRule(this.definitionOf(code), own.get(code)),
+      ]),
+    );
+  }
+
   private definitionOf(code: string): RuleDefinition {
     const definition = ruleOf(code);
     if (!definition) throw new Error(`no notification rule ${code}`);

@@ -58,6 +58,22 @@ export class CompanyMemberRepository extends BaseRepository<
     );
   }
 
+  /** Everybody placed in any of these groups, closed accounts included. */
+  async idsInUnits(
+    orgUnitIds: readonly string[],
+    companyId: string,
+  ): Promise<string[]> {
+    if (!orgUnitIds.length) return [];
+
+    const rows = (await this.findMany({
+      where: {
+        companies: { some: { companyId, orgUnitId: { in: [...orgUnitIds] } } },
+      },
+      select: { id: true },
+    })) as { id: string }[];
+    return rows.map((row) => row.id);
+  }
+
   /** These people, if they are active members of this company — same shape as `findInUnits`. */
   async findActiveByIds(
     ids: readonly string[],

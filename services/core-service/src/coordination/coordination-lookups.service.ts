@@ -10,6 +10,11 @@ import {
 import { contractVisibleWhere } from '../crm/contract-visibility';
 import { CustomerContractRepository } from '../crm/contract.repositories';
 import { CustomerRepository } from '../crm/customer.repository';
+import {
+  FOLLOW_UP_RULE,
+  ticketNoticeRule,
+} from '../notifications/coordination-notification-rules';
+import { NotificationRulesService } from '../notifications/notification-rules.service';
 import { ServiceAssetRepository } from '../support/support.repositories';
 import { CallLogReader } from './call-log-reader.service';
 import {
@@ -38,6 +43,7 @@ import { clockView } from './ticket-clock';
 import { TicketReader } from './ticket-reader.service';
 import { CLOSED_STATUSES } from './ticket-rules';
 
+const FINISHED_RULE = ticketNoticeRule('finished');
 const MAX_OPEN_TICKETS = 20;
 const RECENT_CALL_LOGS = 5;
 /** ลูกค้ารายใหญ่มีอุปกรณ์เป็นพัน รายการเลือกยาวกว่านี้ใช้งานไม่ได้. */
@@ -101,6 +107,7 @@ export class CoordinationLookupsService {
     private readonly tickets: TicketRepository,
     private readonly ticketAccess: TicketAccessService,
     private readonly ticketReader: TicketReader,
+    private readonly rules: NotificationRulesService,
   ) {}
 
   /** เฉพาะที่เปิดใช้ ใบเดิมที่ใช้ค่าที่ปิดแล้วมีชื่อมากับใบ. */
@@ -110,7 +117,7 @@ export class CoordinationLookupsService {
       { sortOrder: 'asc' as const },
       { createdAt: 'asc' as const },
     ];
-    const [options, workTypes, jobTypes, symptoms] = await Promise.all([
+    const [options, workTypes, jobTypes, symptoms, rules] = await Promise.all([
       this.options.findMany({
         where: { companyId, active: true },
         orderBy,
@@ -179,7 +186,9 @@ export class CoordinationLookupsService {
           coverage: string;
         }[]
       >,
+      this.rules.allOf(companyId, [FOLLOW_UP_RULE, FINISHED_RULE]),
     ]);
+    const followUp = rules.get(FOLLOW_UP_RULE)!;
     const named = (kind: OptionKind) =>
       options
         .filter((row) => row.kind === kind)
@@ -220,6 +229,14 @@ export class CoordinationLookupsService {
           name,
           path: [...new Set(pathOf(parentId))].join(' / '),
         })),
+      /** หน้าจอบอกว่าจะเตือนเฉพาะเมื่อผู้ดูแลเปิดกติกาไว้. */
+      notices: {
+        /** `null` = ไม่เตือน. */
+        followUpMinutes: followUp.enabled
+          ? (followUp.params.before_minutes as number)
+          : null,
+        finished: rules.get(FINISHED_RULE)!.enabled,
+      },
     };
   }
 

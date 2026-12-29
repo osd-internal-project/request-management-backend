@@ -15,6 +15,8 @@ export interface CallLogAccessSubject extends OwnedSubject {
 export interface TicketAccessSubject extends OwnedSubject {
   /** ทีมที่อยู่ในคิว: หน่วยของตัวเองกับสายบน และทีมที่เป็นสมาชิกเพิ่ม. */
   readonly teamIds: readonly string[];
+  /** คนในหน่วยที่คนนี้เป็นหัวหน้า. */
+  readonly ledUserIds: readonly string[];
   /** `ticket.read.all` — ทุกใบในบริษัท. */
   readonly readsAllTickets: boolean;
 }
@@ -44,16 +46,18 @@ export function callLogAccessSubject(
   };
 }
 
-/** `extraTeamIds` คือทีมจาก `ticket_team_members` ซึ่งไม่อยู่บน principal. */
+/** `extraTeamIds` คือทีมจาก `ticket_team_members` และ `ledUserIds` อ่านจากผัง ทั้งสองอย่างไม่อยู่บน principal. */
 export function ticketAccessSubject(
   principal: CoordinationPrincipal,
   extraTeamIds: readonly string[],
+  ledUserIds: readonly string[],
 ): TicketAccessSubject {
   return {
     ...ownedSubject(principal),
     teamIds: [
       ...new Set([...(principal.memberUnitIds ?? []), ...extraTeamIds]),
     ],
+    ledUserIds,
     readsAllTickets: principal.permissions.includes('ticket.read.all'),
   };
 }
@@ -81,7 +85,8 @@ export function visibleCallLogsWhere(
 }
 
 /**
- * ผู้สร้าง ผู้รับ และหัวหน้าของผู้รับหรือของทีม บวกคนในทีมตอนที่ยังไม่มีใครรับ.
+ * ผู้สร้าง ผู้รับ หัวหน้าของผู้รับหรือของทีม และหัวหน้าของผู้สร้าง (ได้สำเนาแจ้งเตือน
+ * จึงต้องเปิดใบได้) บวกคนในทีมตอนที่ยังไม่มีใครรับ.
  *
  * หัวหน้ามีสองกิ่ง: ทีมบนใบ กับหน่วยปัจจุบันของผู้รับ เพราะสมาชิกเพิ่มที่รับงานของ
  * ทีมอื่นมีหัวหน้าคนละคนกับทีมบนใบ.
@@ -101,6 +106,9 @@ export function visibleTicketsWhere(subject: TicketAccessSubject): AccessWhere {
       assigneeOrgUnitId: { in: subject.teamIds },
     });
   }
+
+  if (subject.ledUserIds.length)
+    branches.push({ createdBy: { in: subject.ledUserIds } });
 
   return { ...company, OR: branches };
 }

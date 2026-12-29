@@ -7,6 +7,7 @@ import {
   PrismaTransactionService,
   toSkipTake,
 } from '@request-management/share';
+import type { TicketNotice } from '../notifications/coordination-notification-rules';
 import { changesBetween } from './changes';
 import { ContactReader } from './contact-reader.service';
 import { RECHECK_SUB_STATUS, START_SUB_STATUS } from './coordination-options';
@@ -38,6 +39,7 @@ import {
   type StoredJob,
 } from './ticket-jobs.service';
 import { ticketFilters, ticketSegments } from './ticket-query';
+import { TicketNoticesService } from './ticket-notices.service';
 import {
   staleTicket,
   TicketReader,
@@ -109,6 +111,8 @@ type OpeningData = Omit<
 >;
 
 type Change = Prisma.TicketUncheckedUpdateManyInput;
+/** ขั้นที่เปลี่ยนสถานะ. */
+type MovingAction = Exclude<TicketAction, 'edit' | 'report' | 'attach'>;
 
 const needs = (field: string, message: string) =>
   new AppError('VALIDATION_FAILED', message, [{ field, reason: 'required' }]);
@@ -134,6 +138,7 @@ export class TicketsService {
     private readonly clocks: TicketClocksService,
     private readonly numbers: CoordinationNumbersService,
     private readonly timeline: CoordinationTimeline,
+    private readonly notices: TicketNoticesService,
     private readonly transactions: PrismaTransactionService,
   ) {}
 
@@ -272,6 +277,7 @@ export class TicketsService {
         { prisma },
       ),
     );
+    await this.notices.happened(actor, id, 'created');
     return this.reader.detail(actor, id);
   }
 
@@ -555,6 +561,7 @@ export class TicketsService {
     await this.transactions.execute((prisma) =>
       this.addComment(actor, id, body, { prisma }),
     );
+    await this.notices.happened(actor, id, 'commented', body);
     return this.reader.detail(actor, id);
   }
 
@@ -583,7 +590,7 @@ export class TicketsService {
   private async act(
     actor: Principal,
     row: TicketRow,
-    action: TicketAction,
+    action: MovingAction,
     change: Parameters<TicketsService['write']>[3],
   ) {
     await this.write(actor, row, action, change);
@@ -594,7 +601,7 @@ export class TicketsService {
   private async write(
     actor: Principal,
     row: TicketRow,
-    action: TicketAction,
+    action: MovingAction,
     change: {
       data?: (now: Date) => Change;
       subStatusId?: string | null;
@@ -625,6 +632,13 @@ export class TicketsService {
       await this.timeline.ticket(actor, row.id, entry, option);
       if (row.slaClock) await this.clocks.sync(row.id, row.companyId, option);
     });
+    const { subStatus, reason, note } = change.event ?? {};
+    await this.notices.happened(
+      actor,
+      row.id,
+      EVENT_OF[action],
+      [subStatus, reason, note].filter(Boolean).join(' · '),
+    );
   }
 
   /** ไฟล์จริงไฟล์เดียวและเลขเดียว มีแถวทั้งสองใบ. */
@@ -770,10 +784,7 @@ const EVENT_OF = {
   return: 'returned',
   resubmit: 'resubmitted',
   cancel: 'cancelled',
-  edit: 'updated',
-  report: 'reported',
-  attach: 'files_added',
-} as const satisfies Record<TicketAction, string>;
+} as const satisfies Record<MovingAction, TicketNotice>;
 
 /** ตัดช่องที่ไม่มีค่าออก ไทม์ไลน์จึงเก็บเฉพาะสิ่งที่กรอก. */
 function present(

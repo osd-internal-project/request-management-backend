@@ -6,12 +6,13 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { backgroundTick } from '../common/background-tick';
+import { CompanyRepository } from '../crm/product.repositories';
+import { FOLLOW_UP_RULE } from '../notifications/coordination-notification-rules';
+import { NotificationRulesService } from '../notifications/notification-rules.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CallLogRepository } from './coordination.repositories';
 
 const DEFAULT_INTERVAL_MS = 60_000;
-/** เตือนก่อนถึงวันติดตาม 15 นาที (ผู้ใช้อนุมัติ P9). */
-export const REMIND_BEFORE_MS = 15 * 60_000;
 const BATCH = 200;
 
 interface Due {
@@ -26,7 +27,7 @@ interface Due {
 }
 
 /**
- * เตือนผู้บันทึกก่อนถึงวันติดตาม รวมใบที่ปิดแล้วแต่ยังตั้งวันไว้. `followUpNotifiedAt`
+ * เตือนผู้บันทึกก่อนถึงวันติดตามตามกติกา `calllog.follow_up` รวมใบที่ปิดแล้วแต่ยังตั้งวันไว้. `followUpNotifiedAt`
  * จองก่อนส่ง จึงเตือนครั้งเดียวแม้มีหลาย instance เลื่อนวันแล้วเตือนใหม่.
  */
 @Injectable()
@@ -35,6 +36,8 @@ export class CallLogFollowUpService implements OnModuleInit, OnModuleDestroy {
   private timer: NodeJS.Timeout | null = null;
 
   constructor(
+    private readonly companies: CompanyRepository,
+    private readonly rules: NotificationRulesService,
     private readonly callLogs: CallLogRepository,
     private readonly notifications: NotificationsService,
     private readonly config: ConfigService,
@@ -58,12 +61,34 @@ export class CallLogFollowUpService implements OnModuleInit, OnModuleDestroy {
   }
 
   async sweep(now: Date = new Date()): Promise<{ reminded: number }> {
+    const companies = (await this.companies.findMany({
+      select: { id: true },
+    })) as unknown as { id: string }[];
+    let reminded = 0;
+    for (const { id } of companies) {
+      const { enabled, params } = await this.rules.of(id, FOLLOW_UP_RULE);
+      if (enabled)
+        reminded += await this.company(
+          id,
+          now,
+          (params.before_minutes as number) * 60_000,
+        );
+    }
+    return { reminded };
+  }
+
+  private async company(
+    companyId: string,
+    now: Date,
+    beforeMs: number,
+  ): Promise<number> {
     const due = (await this.callLogs.findMany({
       where: {
+        companyId,
         status: { not: 'cancelled' },
         ownerUserId: { not: null },
         followUpNotifiedAt: null,
-        followUpAt: { lte: new Date(now.getTime() + REMIND_BEFORE_MS) },
+        followUpAt: { lte: new Date(now.getTime() + beforeMs) },
       },
       orderBy: { followUpAt: 'asc' },
       take: BATCH,
@@ -100,6 +125,6 @@ export class CallLogFollowUpService implements OnModuleInit, OnModuleDestroy {
       });
       reminded += 1;
     }
-    return { reminded };
+    return reminded;
   }
 }

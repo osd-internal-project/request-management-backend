@@ -16,8 +16,14 @@ const me = {
 
 const callLogs = (principal: Partial<typeof me> & object = {}) =>
   visibleCallLogsWhere(callLogAccessSubject({ ...me, ...principal }));
-const tickets = (principal: object = {}, extraTeams: string[] = []) =>
-  visibleTicketsWhere(ticketAccessSubject({ ...me, ...principal }, extraTeams));
+const tickets = (
+  principal: object = {},
+  extraTeams: string[] = [],
+  ledUsers: string[] = [],
+) =>
+  visibleTicketsWhere(
+    ticketAccessSubject({ ...me, ...principal }, extraTeams, ledUsers),
+  );
 
 /** หนึ่ง test ต่อหนึ่งแถวของตาราง "ใครเห็นอะไร" ที่ผู้ใช้อนุมัติ. */
 describe('Call log — ใครเห็นใบไหน', () => {
@@ -58,6 +64,12 @@ describe('Ticket — ใครเห็นใบไหน', () => {
     expect(OR).toContainEqual({ assigneeOrgUnitId: { in: ['noc'] } });
     expect(OR).toContainEqual({
       assignee: { companies: { some: { orgUnitId: { in: ['noc'] } } } },
+    });
+  });
+
+  it('หัวหน้าของผู้สร้างเห็น เพราะได้สำเนาแจ้งเตือน', () => {
+    expect(tickets({ ledUnitIds: ['crm'] }, [], ['staff']).OR).toContainEqual({
+      createdBy: { in: ['staff'] },
     });
   });
 

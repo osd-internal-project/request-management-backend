@@ -20,12 +20,14 @@ describe('CD-52 categories and the digest clock', () => {
     expect(categoryOf('sla.breached')).toBe('sla');
     expect(categoryOf('sla.response_overdue')).toBe('sla');
     expect(categoryOf('crm.opportunity.stale')).toBe('crm');
+    expect(categoryOf('coordination.ticket.commented')).toBe('coordination');
     expect(categoryOf('something.new')).toBe('other');
   });
 
   it('an overdue approval is urgent, never held for a digest', () => {
     expect(categoryOf('approval.overdue')).toBe('sla');
     expect(categoryOf('approval.escalated')).toBe('sla');
+    expect(categoryOf('coordination.ticket.overdue')).toBe('sla');
     expect(categoryOf('approval.withdrawn')).toBe('approval');
     expect(categoryOf('approval.step_passed')).toBe('my_requests');
   });
@@ -265,6 +267,7 @@ describe('CD-52 updatePreferences', () => {
       digestHour: 7,
       categorySettings: {
         approval: { email: true, frequency: 'daily' },
+        coordination: { email: true, frequency: 'immediate' },
         my_requests: { email: true, frequency: 'immediate' },
         crm: { email: false, frequency: 'daily' },
         sla: { email: true, frequency: 'immediate' },

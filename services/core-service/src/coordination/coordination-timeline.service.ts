@@ -72,6 +72,31 @@ export class CoordinationTimeline {
     await this.log(actor, 'ticket', ticketId, entry, option);
   }
 
+  /** ระบบเตือนเองตามเวลา ไม่มีผู้ทำและไม่ได้เปลี่ยนข้อมูล จึงไม่ลง audit. */
+  async reminded(
+    ticketId: string,
+    data: Prisma.InputJsonObject,
+    at: Date,
+    option: Tx,
+  ): Promise<void> {
+    const last = (await this.ticketEvents.findFirst(
+      { where: { ticketId }, ...LAST },
+      option,
+    )) as { seq: number } | null;
+    await this.ticketEvents.create(
+      {
+        data: {
+          ticketId,
+          seq: (last?.seq ?? 0) + 1,
+          type: 'reminded',
+          data,
+          createdAt: at,
+        },
+      },
+      option,
+    );
+  }
+
   /** audit อย่างเดียว เช่น ความเห็น ซึ่งมีที่แสดงของตัวเอง. */
   async log(
     actor: Principal,

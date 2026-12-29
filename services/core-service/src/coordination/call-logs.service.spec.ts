@@ -49,6 +49,7 @@ function build(row: object = open, { moved = 1, requiresResult = true } = {}) {
     draft: jest.fn(() => Promise.resolve('draft')),
     open: jest.fn((..._args: unknown[]) => Promise.resolve('tk')),
   };
+  const notices = { happened: jest.fn(() => Promise.resolve()) };
   const audit = { record: jest.fn(() => Promise.resolve()) };
   const reader = {
     require: jest.fn(() => Promise.resolve(row)),
@@ -79,10 +80,20 @@ function build(row: object = open, { moved = 1, requiresResult = true } = {}) {
     numbers as never,
     { orgUnitIdOf: () => Promise.resolve('unit') } as never,
     new CoordinationTimeline(events as never, {} as never, audit as never),
+    notices as never,
     { execute: (work: (tx: string) => unknown) => work('tx') } as never,
   );
   const written = () => events.create.mock.calls.map(([args]) => args.data);
-  return { service, callLogs, comments, numbers, tickets, audit, written };
+  return {
+    service,
+    callLogs,
+    comments,
+    numbers,
+    tickets,
+    audit,
+    notices,
+    written,
+  };
 }
 
 const create = (input: Partial<RecordCallLogDto>) => input as RecordCallLogDto;
@@ -128,8 +139,9 @@ describe('ให้ทีมอื่นทำต่อ', () => {
   } as OpenTicketDto;
 
   it('บันทึกพร้อมเปิด Ticket: ปิดใบ ไม่ต้องลงผล และใช้สินค้าเดียวกัน', async () => {
-    const { service, callLogs, tickets, written } = build();
+    const { service, callLogs, tickets, notices, written } = build();
     await service.create(actor, create({ outcome: 'ticket', ticket }));
+    expect(notices.happened).toHaveBeenCalledWith(actor, 'tk', 'created');
     expect(callLogs.create.mock.calls[0][0].data).toMatchObject({
       status: 'closed',
       result: null,
@@ -150,8 +162,9 @@ describe('ให้ทีมอื่นทำต่อ', () => {
   });
 
   it('เปิดจากใบเดิม: ปิดใบและล้างวันติดตาม', async () => {
-    const { service, callLogs, tickets } = build();
+    const { service, callLogs, tickets, notices } = build();
     await service.openTicket(actor, 'cl', ticket);
+    expect(notices.happened).toHaveBeenCalledWith(actor, 'tk', 'created');
     expect(callLogs.updateMany.mock.calls[0][0].data).toMatchObject({
       status: 'closed',
       followUpAt: null,
@@ -298,7 +311,7 @@ describe('สิทธิ์บนใบ', () => {
 });
 
 describe('เตือนวันติดตาม', () => {
-  it('จองก่อนส่ง ใบที่คนอื่นจองไปแล้วไม่ส่งซ้ำ และมองล่วงหน้า 15 นาที', async () => {
+  it('จองก่อนส่ง ใบที่คนอื่นจองไปแล้วไม่ส่งซ้ำ และมองล่วงหน้าตามกติกาของบริษัท บริษัทที่ปิดกติกาไม่เตือน', async () => {
     const now = new Date('2026-12-29T02:00:00Z');
     const due = (id: string) => ({
       id,
@@ -321,12 +334,24 @@ describe('เตือนวันติดตาม', () => {
     };
     const callLogFollowUp = jest.fn(() => Promise.resolve());
     const service = new CallLogFollowUpService(
+      {
+        findMany: () => Promise.resolve([{ id: 'osd' }, { id: 'off' }]),
+      } as never,
+      {
+        of: (id: string) =>
+          Promise.resolve({
+            enabled: id !== 'off',
+            params: { before_minutes: 15 },
+          }),
+      } as never,
       callLogs as never,
       { callLogFollowUp } as never,
       {} as never,
     );
     await expect(service.sweep(now)).resolves.toEqual({ reminded: 1 });
+    expect(callLogs.findMany).toHaveBeenCalledTimes(1);
     expect(callLogs.findMany.mock.calls[0][0].where).toMatchObject({
+      companyId: 'osd',
       status: { not: 'cancelled' },
       followUpAt: { lte: new Date('2026-12-29T02:15:00Z') },
     });

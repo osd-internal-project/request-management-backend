@@ -6,6 +6,7 @@ import {
   visibleTicketsWhere,
   type AccessWhere,
 } from '@request-management/share';
+import { CompanyMemberRepository } from '../access/company-member.repository';
 import type { TicketActor } from './ticket-rules';
 import { TicketTeamMemberRepository } from './ticket-team-member.repository';
 
@@ -15,14 +16,22 @@ import { TicketTeamMemberRepository } from './ticket-team-member.repository';
  */
 @Injectable()
 export class TicketAccessService {
-  constructor(private readonly members: TicketTeamMemberRepository) {}
+  constructor(
+    private readonly members: TicketTeamMemberRepository,
+    private readonly people: CompanyMemberRepository,
+  ) {}
 
   async visibleWhere(actor: Principal): Promise<AccessWhere> {
-    const extraTeams = hasPermission(actor, 'ticket.read.all')
-      ? []
-      : await this.extraTeams(actor);
+    const [extraTeams, ledUserIds] = hasPermission(actor, 'ticket.read.all')
+      ? [[], []]
+      : await Promise.all([
+          this.extraTeams(actor),
+          this.people.idsInUnits(actor.ledUnitIds, actor.activeCompanyId),
+        ]);
 
-    return visibleTicketsWhere(ticketAccessSubject(actor, extraTeams));
+    return visibleTicketsWhere(
+      ticketAccessSubject(actor, extraTeams, ledUserIds),
+    );
   }
 
   /** ทีมที่คนนี้อยู่ ทั้งสมาชิกประจำและสมาชิกเพิ่ม. */

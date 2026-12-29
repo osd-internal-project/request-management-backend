@@ -8,7 +8,10 @@ import {
   CustomerLocationRepository,
 } from '../crm/customer-child.repositories';
 import { CustomerRepository } from '../crm/customer.repository';
-import { ProductRepository } from '../crm/product.repositories';
+import {
+  CompanyRepository,
+  ProductRepository,
+} from '../crm/product.repositories';
 import { FilesModule } from '../files/files.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { RunNumberClientModule } from '../run-number/run-number-client.module';
@@ -49,7 +52,9 @@ import { TicketAssigneesService } from './ticket-assignees.service';
 import { TicketAttachmentsService } from './ticket-attachments.service';
 import { TicketClocksService } from './ticket-clocks.service';
 import { TicketJobsService } from './ticket-jobs.service';
+import { TicketNoticesService } from './ticket-notices.service';
 import { TicketReader } from './ticket-reader.service';
+import { TicketReminderService } from './ticket-reminder.service';
 import { TicketTeamMemberRepository } from './ticket-team-member.repository';
 import { TicketTeamsService } from './ticket-teams.service';
 import { TicketWorkLogsService } from './ticket-work-logs.service';
@@ -86,7 +91,9 @@ import { TicketsService } from './tickets.service';
     TicketAttachmentsService,
     TicketClocksService,
     TicketJobsService,
+    TicketNoticesService,
     TicketReader,
+    TicketReminderService,
     TicketTeamsService,
     TicketWorkLogsService,
     TicketsService,
@@ -106,6 +113,7 @@ import { TicketsService } from './tickets.service';
     TicketWorkLogRepository,
     TicketWorkTypeRepository,
     // ทะเบียนของโมดูลอื่น อ่านอย่างเดียว (stateless repositories)
+    CompanyRepository,
     CustomerContactRepository,
     CustomerContractRepository,
     CustomerLocationRepository,

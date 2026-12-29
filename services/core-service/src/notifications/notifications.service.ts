@@ -20,6 +20,11 @@ import {
   templateOf,
 } from './notification-templates';
 import {
+  ticketEventType,
+  type TicketNotice,
+  type TicketReminderEvent,
+} from './coordination-notification-rules';
+import {
   DEFAULT_DIGEST_HOUR,
   DIGESTIBLE,
   NOTIFICATION_CATEGORIES,
@@ -2165,6 +2170,23 @@ export class NotificationsService {
       },
       resourceType: 'call_log',
       resourceId: callLog.id,
+    });
+  }
+
+  /** Something happened to a Ticket, or its time is running out. */
+  async ticketNotice(
+    userIds: readonly string[],
+    companyId: string,
+    ticketId: string,
+    event: TicketNotice | TicketReminderEvent,
+    values: Record<string, string>,
+  ): Promise<void> {
+    await this.emitTo(userIds, {
+      companyId,
+      eventType: ticketEventType(event),
+      values,
+      resourceType: 'ticket',
+      resourceId: ticketId,
     });
   }
 

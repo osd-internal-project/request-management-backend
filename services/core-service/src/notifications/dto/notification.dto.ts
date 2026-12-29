@@ -60,7 +60,7 @@ export class UpdateNotificationPreferencesDto {
 
   /**
    * CD-52 — per category: `{ approval: { email: true, frequency: "daily" } }`.
-   * Categories: approval · my_requests · crm · sla (sla is immediate only).
+   * Categories: approval · my_requests · crm · coordination · sla (sla is immediate only).
    */
   @ApiPropertyOptional({
     type: Object,

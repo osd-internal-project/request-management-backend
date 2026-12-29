@@ -49,7 +49,10 @@ const STATE: Record<TicketStatus, ClockState> = {
   completed: 'stopped',
   cancelled: 'stopped',
 };
-const COVERAGE: Record<Coverage, SlaCoverage> = { '24': 'H24X7', '8': 'H8X5' };
+export const COVERAGE: Record<Coverage, SlaCoverage> = {
+  '24': 'H24X7',
+  '8': 'H8X5',
+};
 
 const latest = (a: Date, b: Date) => (a > b ? a : b);
 

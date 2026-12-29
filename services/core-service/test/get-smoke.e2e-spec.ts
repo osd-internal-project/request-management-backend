@@ -54,6 +54,7 @@ function pinEnvironment(url: string): void {
     'LAKE_EXTRACT_INTERVAL_MS',
     'LAKE_SAP_INTERVAL_MS',
     'CALL_LOG_FOLLOW_UP_INTERVAL_MS',
+    'TICKET_REMINDER_INTERVAL_MS',
   ]) {
     process.env[key] = '0';
   }

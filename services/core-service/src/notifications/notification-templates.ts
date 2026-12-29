@@ -1,3 +1,5 @@
+import { TICKET_TEMPLATES } from './ticket-notification-templates';
+
 /**
  * CD-54 — the standard wording of every notification, per event, with the
  * `{{name}}` placeholders each one may use. A company may replace the title
@@ -224,6 +226,7 @@ export const NOTIFICATION_TEMPLATES: readonly TemplateDefinition[] = [
       follow_up_at: { label: 'วันติดตาม', sample: '24 ธ.ค. 15:00' },
     },
   },
+  ...TICKET_TEMPLATES,
   {
     eventType: 'legal.contract.expiring',
     label: 'สัญญาใกล้หมดอายุ (ถึงผู้รับผิดชอบสัญญา)',
