@@ -218,7 +218,8 @@ describe('the requester edits a request already sent (14 ธ.ค. 2569)', () => 
     expect(update).not.toHaveBeenCalled();
   });
 
-  it.each(['pending_approval', 'completed', 'approved', 'closed', 'cancelled'])(
+  // `pending_approval` has its own spec: pending-approval-edit.spec.ts.
+  it.each(['completed', 'approved', 'closed', 'cancelled'])(
     'refuses any edit on a %s request',
     async (status) => {
       const { service } = serviceWith(status);

@@ -6,6 +6,9 @@ export const MOVE_EVENTS: readonly string[] = [
   'HANDOVER',
   'TRANSFERRED',
   'RECEIVER_CHANGED',
+  // The answer to work handed on mid-way (28 ธ.ค. 2569).
+  'HANDOVER_ACCEPTED',
+  'HANDOVER_DECLINED',
   // A sub-request's requester, moved along with its main request (24 ธ.ค. 2569).
   'request.requester_changed',
   'service.oncall.dispatched',

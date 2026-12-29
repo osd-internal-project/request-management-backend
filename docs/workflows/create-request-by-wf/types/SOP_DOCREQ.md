@@ -70,7 +70,7 @@ flowchart TB
 | `counterparty_name` | ✓ | — |
 | `purpose` | ✓ | ผู้ดูแลเอกสารใช้ตรวจที่ขั้น `RECEIVE` |
 | `watermark_text` | ✓ | ข้อความที่จะคาดบนสำเนา (DOC-STAMP-DELIVER) |
-| `needed_by` | ✓ | ใช้ตรวจใน DOC-CERT-CHECK |
+| `needed_by` | — (28 ธ.ค. 2569) | ใช้ตรวจใน DOC-CERT-CHECK · อ่านจาก `neededByDate` ของคำขอ ว่างได้ |
 | `note` | — | — |
 
 ## `PROPOSED` ในวงจรนี้

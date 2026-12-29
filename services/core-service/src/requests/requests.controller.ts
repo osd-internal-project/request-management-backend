@@ -39,6 +39,7 @@ import { SlaComplianceService } from '../reports/sla-compliance.service';
 import {
   CancelRequestDto,
   CreateRequestDto,
+  DeclineRequestDto,
   HoldRequestDto,
   ListRequestsQueryDto,
   AssignRequestDto,
@@ -339,11 +340,25 @@ export class RequestsController {
     return this.requests.cancel(id, dto, principal);
   }
 
-  /** The named receiver accepts the ticket — the working clock starts here. */
+  /**
+   * The named receiver accepts the ticket — the working clock starts here. Also
+   * accepts work handed to the caller mid-way, which changes nothing else.
+   */
   @Post('requests/:id/receive')
   @Permissions('request.work')
   receive(@Param('id') id: string, @CurrentPrincipal() principal: Principal) {
     return this.requests.receive(id, principal);
+  }
+
+  /** Handed work mid-way and not taking it: back to whoever had it, with a reason. */
+  @Post('requests/:id/decline')
+  @Permissions('request.work')
+  decline(
+    @Param('id') id: string,
+    @Body() dto: DeclineRequestDto,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.requests.decline(id, dto, principal);
   }
 
   /** Hands the work on. `ASSIGNED` the first time, `HANDOVER` afterwards. */

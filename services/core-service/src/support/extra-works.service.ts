@@ -9,6 +9,7 @@ import {
 } from '@request-management/share';
 import { CompanyMemberRepository } from '../access/company-member.repository';
 import { thaiToday } from '../crm/vendor-costs';
+import { worksOn } from '../requests/available-actions';
 import { RequestRepository } from '../requests/request.repository';
 import { RequestsService } from '../requests/requests.service';
 import { DecideExtraWorkDto, ProposeExtraWorkDto } from './support.dto';
@@ -317,9 +318,9 @@ export class ExtraWorksService implements OnModuleInit {
     if (actor.permissions.includes('service.asset.manage')) return true;
     const request = (await this.requestRows.findFirst({
       where: { id: order.requestId },
-      select: { assigneeUserId: true },
-    })) as { assigneeUserId: string | null } | null;
-    return request?.assigneeUserId === actor.userId;
+      select: { assigneeUserId: true, handoverAt: true },
+    })) as { assigneeUserId: string | null; handoverAt: Date | null } | null;
+    return worksOn(request, actor.userId);
   }
 
   private async assertWorker(actor: Principal, order: OrderRow) {

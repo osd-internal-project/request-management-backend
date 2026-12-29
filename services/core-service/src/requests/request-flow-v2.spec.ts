@@ -281,6 +281,7 @@ function serviceWith(request: Record<string, unknown>, caseType = false) {
         writes.push(data);
         return Promise.resolve({ ...request, ...data });
       }),
+      updateMany: jest.fn(() => Promise.resolve({ count: 1 })),
     },
     $queryRaw: jest.fn(() => Promise.resolve([])),
     requestEvent: {

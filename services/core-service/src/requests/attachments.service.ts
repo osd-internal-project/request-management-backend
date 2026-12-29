@@ -4,15 +4,15 @@ import {
   AuditWriter,
   auditActor,
   OBJECT_STORAGE,
-  PrismaTransactionService,
 } from '@request-management/share';
 import type { ObjectStorage, Principal } from '@request-management/share';
 import type { RequestAttachment } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import { FileRegistry } from '../files/file-registry.service';
+import type { CaseWithSteps } from '../approvals/approval-case.repository';
 import { AttachmentRepository } from './attachment.repository';
-import { RequestsService } from './requests.service';
+import { RequestsService, restartOf } from './requests.service';
 import { REQUESTER_LIVE_EDIT, type EditSide } from './request-edits';
 import type { RequestWithType } from './request.repository';
 import { assertKnownDocCode } from './submit-rules';
@@ -46,7 +46,6 @@ export class AttachmentsService {
     private readonly requests: RequestsService,
     private readonly attachments: AttachmentRepository,
     private readonly audit: AuditWriter,
-    private readonly transactions: PrismaTransactionService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly registry: FileRegistry,
   ) {}
@@ -106,6 +105,7 @@ export class AttachmentsService {
     actor: Principal,
     rule: { side: EditSide; announce: boolean },
   ): Promise<NumberedAttachment> {
+    const round = await this.requests.planFileRound(found);
     const attachmentId = randomUUID();
     const fileName = safeFileName(file.originalname);
     const mimeType = file.mimetype || 'application/octet-stream';
@@ -123,61 +123,65 @@ export class AttachmentsService {
     const { fileNo } = stored;
 
     let attachment: RequestAttachment;
+    let opened: CaseWithSteps | null;
     try {
-      attachment = await this.transactions.execute(async (prisma) => {
-        const created = await this.attachments.create(
-          {
-            data: {
-              id: attachmentId,
-              requestId: found.id,
-              docCode,
-              fileName,
-              mimeType,
-              sizeBytes: file.size,
-              storageKey,
-              uploadedById: actor.userId,
+      ({ result: attachment, opened } = await this.requests.withRound(
+        round,
+        actor,
+        async (prisma) => {
+          const created = await this.attachments.create(
+            {
+              data: {
+                id: attachmentId,
+                requestId: found.id,
+                docCode,
+                fileName,
+                mimeType,
+                sizeBytes: file.size,
+                storageKey,
+                uploadedById: actor.userId,
+              },
             },
-          },
-          { prisma },
-        );
-        await this.registry.register(stored, { prisma });
+            { prisma },
+          );
+          await this.registry.register(stored, { prisma });
 
-        await this.audit.record(
-          {
-            eventType: 'request.attachment.added',
-            companyId: found.companyId,
-            ...auditActor(actor),
-            resourceType: 'request_attachment',
-            resourceId: created.id,
-            after: {
-              requestId: found.id,
-              docCode,
-              fileName,
-              fileNo,
-              sizeBytes: file.size,
+          await this.audit.record(
+            {
+              eventType: 'request.attachment.added',
+              companyId: found.companyId,
+              ...auditActor(actor),
+              resourceType: 'request_attachment',
+              resourceId: created.id,
+              after: {
+                requestId: found.id,
+                docCode,
+                fileName,
+                fileNo,
+                sizeBytes: file.size,
+              },
             },
-          },
-          { prisma },
-        );
-        if (found.status !== 'draft') {
-          await this.requests.recordEdit(prisma, found, actor, rule.side, {
-            files_added: [fileName],
-          });
-        }
+            { prisma },
+          );
+          if (found.status !== 'draft') {
+            await this.requests.recordEdit(prisma, found, actor, rule.side, {
+              files_added: [fileName],
+              ...restartOf(round),
+            });
+          }
 
-        return created;
-      });
+          return created;
+        },
+      ));
     } catch (error) {
       await this.discard(storageKey);
       throw error;
     }
-    if (rule.announce) {
-      await this.requests.announceEdit(
-        found,
-        actor,
-        rule.side,
-        `แนบไฟล์ ${fileName}`,
-      );
+    const summary = `แนบไฟล์ ${fileName}`;
+    if (round) {
+      await this.requests.announceRound(round, opened, actor, summary);
+    } else if (rule.announce) {
+      await this.requests.announceEdit(found, actor, rule.side, summary);
     }
     return { ...attachment, fileNo };
   }

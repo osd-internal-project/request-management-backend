@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { AppError } from '@request-management/share';
-import { boundKeys, missingBindings } from './form-binding';
+import { boundFields, boundKeys, missingBindings } from './form-binding';
 
 /** A module that reads a request type's form through `x-bind`. */
 export interface FormBindingRule {
@@ -15,6 +15,11 @@ export interface FormBindingRule {
   ) => Promise<readonly string[]> | readonly string[];
   /** Keys read when a form has no tag (`readBound`'s fallback): `path → key`. */
   readonly fallback?: Readonly<Record<string, string>>;
+  /**
+   * Whether the module has already taken this request's answers. Until it has,
+   * they may still change; a module that does not say is taken to have.
+   */
+  readonly hasRead?: (requestId: string) => Promise<boolean>;
 }
 
 /**
@@ -54,5 +59,38 @@ export class FormBindingRegistry {
       }
     }
     return [...fields];
+  }
+
+  /**
+   * The fields of one request that a module has already read, and so must stay as
+   * they are while it waits for approval. A tag no module answers for stays put.
+   */
+  async fieldsAlreadyRead(
+    typeCode: string,
+    schema: unknown,
+    companyId: string,
+    requestId: string,
+  ): Promise<string[]> {
+    const free = new Set<string>();
+    const legacy: string[] = [];
+    for (const rule of this.rules) {
+      const reads = (await rule.typeCodes(companyId)).includes(typeCode);
+      if (!reads || (rule.hasRead && !(await rule.hasRead(requestId)))) {
+        free.add(rule.target);
+        continue;
+      }
+      const tagged = boundKeys(schema, rule.target);
+      for (const [path, key] of Object.entries(rule.fallback ?? {})) {
+        if (!path.includes('.') && !tagged.has(path)) legacy.push(key);
+      }
+    }
+    return [
+      ...new Set([
+        ...legacy,
+        ...boundFields(schema)
+          .filter((field) => field.targets.some((target) => !free.has(target)))
+          .map((field) => field.key),
+      ]),
+    ];
   }
 }

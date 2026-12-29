@@ -16,7 +16,7 @@ import configs from '../services/core-service/src/configs';
 @Module({
   imports: [
     EventsModule,
-    // Interval 0 keeps the SLA sweep and digest timers from running under a one-off script.
+    // Interval 0 keeps the SLA sweep, request follow-up and digest timers from running under a one-off script.
     ConfigModule.forRoot({
       isGlobal: true,
       ignoreEnvFile: true,
@@ -24,6 +24,7 @@ import configs from '../services/core-service/src/configs';
         () => ({
           ...configs(),
           slaSweepIntervalMs: 0,
+          requestFollowUpIntervalMs: 0,
           notificationDigestIntervalMs: 0,
         }),
       ],

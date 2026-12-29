@@ -23,6 +23,14 @@ import { Prisma } from '@prisma/client';
 import type { RequestSeverity, RequestStatus } from '@prisma/client';
 import { toFormFields } from './form-schema';
 import {
+  awaitsAcceptance,
+  followsSlaRules,
+  NO_HANDOVER,
+  SLA_RULES,
+} from './request-rules';
+import { followUpDate } from './request-hold';
+import { systemActor } from './system-actor';
+import {
   assertTransition,
   OPEN_STATUSES,
   TERMINAL_STATUSES,
@@ -30,6 +38,7 @@ import {
 import {
   assignableFrom,
   availableActions,
+  HANDOVER_STATUSES,
   hasAuthority,
   holderUserIdOf,
   specFor,
@@ -71,7 +80,13 @@ import {
   type Flow,
   type FlowStep,
 } from './request-flow';
-import { holderOf, isSubmitMove, roleOf, scopeOf } from './request-flow-v2';
+import {
+  asksNothing,
+  holderOf,
+  isSubmitMove,
+  roleOf,
+  scopeOf,
+} from './request-flow-v2';
 import {
   goesWithMain,
   labelOf,
@@ -100,6 +115,19 @@ import { OrgUnitRepository } from '../access/org-unit.repository';
 import { SlaService, type ClockSubject } from '../sla/sla.service';
 import { applyComputedFields } from './computed-fields';
 import {
+  answersWithNeededBy,
+  isNeededByKey,
+  isPastDay,
+  NEEDED_BY_FIELD,
+  NEEDED_BY_TITLE,
+  neededByChangedIn,
+  neededByEdit,
+  neededByOf,
+  pastNeededBy,
+  requiresNeededBy,
+  takeNeededBy,
+} from './needed-by-date';
+import {
   formChanges,
   lockedFieldsOf,
   RECEIVER_LIVE_EDIT,
@@ -113,8 +141,19 @@ import {
   readSeverityTargets,
   severityTargetProblems,
 } from '../sla/severity';
-import { ApprovalsService } from '../approvals/approvals.service';
-import { NotificationsService } from '../notifications/notifications.service';
+import {
+  ApprovalsService,
+  type NewRound,
+} from '../approvals/approvals.service';
+import type {
+  CaseWithSteps,
+  OpenRound,
+} from '../approvals/approval-case.repository';
+import { judgedDataOf, type JudgedData } from './judged-data';
+import {
+  NotificationsService,
+  type RequestProgress,
+} from '../notifications/notifications.service';
 import { DomainEventsService } from '../events/domain-events.service';
 import { DOMAIN_EVENTS } from '../events/event-catalog';
 import {
@@ -135,6 +174,7 @@ import {
   AddCommentDto,
   CloseRequestDto,
   CompleteRequestDto,
+  DeclineRequestDto,
   ReceiverFormDto,
   AdvanceRequestDto,
   StepFormDto,
@@ -367,8 +407,8 @@ export class RequestsService {
             []) as unknown as Prisma.InputJsonValue,
           approvalPolicy: (dto.approval_policy ?? {}) as Prisma.InputJsonValue,
           slaHours: dto.sla_hours ?? null,
-          slaCoverage: dto.sla_coverage ?? 'H24X7',
-          slaStartsAt: dto.sla_starts_at ?? 'RECEIVE',
+          slaCoverage: dto.sla_coverage ?? 'H8X5',
+          slaStartsAt: dto.sla_starts_at ?? 'SUBMIT',
           receiveMode: dto.receive_mode ?? 'POOL',
           slaWarnHours: dto.sla_warn_hours ?? null,
           refRequired: dto.ref_required ?? false,
@@ -741,6 +781,10 @@ export class RequestsService {
 
   async create(dto: CreateRequestDto, actor: Principal) {
     const type = await this.requireType(dto.type_code, actor.activeCompanyId);
+    const { neededByDate = null, answers } = takeNeededBy(
+      dto.needed_by_date,
+      dto.form_data,
+    );
 
     if (dto.parent_request_id) {
       await this.assertUsableParent(dto.parent_request_id, actor);
@@ -782,8 +826,9 @@ export class RequestsService {
             // CD-80 — computed fields are the system's, never the caller's.
             formData: applyComputedFields(
               flowV2 ? firstStep(toFlow(flowV2)).formSchema : type.formSchema,
-              dto.form_data ?? {},
+              answers,
             ) as Prisma.InputJsonValue,
+            neededByDate,
             refType: dto.ref_type ?? null,
             refId: dto.ref_id ?? null,
             severity: dto.severity ?? null,
@@ -926,29 +971,44 @@ export class RequestsService {
   /**
    * The requester's edit: a draft or returned request as before, and since 14 ธ.ค. 2569
    * also `submitted` / `in_progress` / `on_hold`, where only answers change, the fields
-   * another module or a ladder reads stay locked, and the team is told.
+   * another module or a ladder reads stay locked, and the team is told. While it waits
+   * for approval (29 ธ.ค. 2569) the edit must leave it submittable, and the approvers
+   * are asked again about what it now says (`planNewRound`).
    */
   async update(id: string, dto: UpdateRequestDto, actor: Principal) {
     const found = this.withOpenReceiver(
       await this.requireEditableOwn(id, actor, 'แก้ไข'),
     );
-    const live = REQUESTER_LIVE_EDIT.includes(found.status);
+    const pending = await this.pendingRoundOf(found);
+    const live = pending !== null || REQUESTER_LIVE_EDIT.includes(found.status);
     const schema = found.requestType.formSchema;
 
     if (live) assertAnswersOnly(dto);
 
     // Answers merge rather than replace: a field masked from this viewer never
     // reached their screen, and a full replace would delete it.
-    const incoming = dto.form_data
-      ? { ...asRecord(found.formData), ...dto.form_data }
-      : undefined;
+    const { form: incoming, change: neededBy } = neededByEdit(
+      found,
+      dto.needed_by_date,
+      dto.form_data,
+    );
     const formData = incoming
       ? applyComputedFields(schema, incoming)
       : undefined;
     const changes = formData
-      ? formChanges(schema, found.formData, formData)
+      ? formChanges(schema, found.formData, formData).filter(
+          (change) => !isNeededByKey(change.field),
+        )
       : [];
     if (live) this.assertUnlocked(changes, await this.lockedFieldsFor(found));
+    // Nothing the approver reads is different: nobody is asked again.
+    if (pending && !changes.length) return found;
+    const edited = {
+      ...found,
+      ...(formData ? { formData: formData as Prisma.JsonValue } : {}),
+    };
+    if (pending) await this.assertStillSubmittable(edited, pending.judged);
+    const round = await this.planRound(pending, edited);
 
     const receiverUserId =
       dto.receiver_user_id !== undefined
@@ -970,12 +1030,13 @@ export class RequestsService {
       (dto.receiver_user_id !== undefined &&
         receiverUserId !== holderUserIdOf(found));
 
-    const updated = await this.transactions.execute(async (prisma) => {
+    const updated = await this.withRound(round, actor, async (prisma) => {
       const row = await this.requests
         .update(
           {
             where: {
               id,
+              ...(pending ? { status: found.status } : {}),
               ...(dto.expected_updated_at
                 ? { updatedAt: new Date(dto.expected_updated_at) }
                 : {}),
@@ -984,6 +1045,7 @@ export class RequestsService {
               ...(formData
                 ? { formData: formData as Prisma.InputJsonValue }
                 : {}),
+              ...(neededBy ? { neededByDate: neededBy.neededByDate } : {}),
               ...(dto.ref_type !== undefined ? { refType: dto.ref_type } : {}),
               ...(dto.ref_id !== undefined ? { refId: dto.ref_id } : {}),
               ...(dto.severity !== undefined ? { severity: dto.severity } : {}),
@@ -1001,23 +1063,139 @@ export class RequestsService {
           throw staleOr(error);
         });
 
-      const fields = [...changes, ...settingChanges(found, row)];
+      const dated = neededBy ? [neededBy.field] : [];
+      const fields = [...changes, ...settingChanges(found, row), ...dated];
       // A draft is autosaved and nobody else is waiting on it yet.
       if (found.status !== 'draft' && fields.length) {
-        await this.recordEdit(prisma, found, actor, 'requester', { fields });
+        await this.recordEdit(prisma, found, actor, 'requester', {
+          fields,
+          ...restartOf(round),
+        });
+      } else {
+        await this.recordNeededByEdit(prisma, found, actor, dated);
       }
       return row;
     });
 
-    if (live && changes.length) {
-      await this.announceEdit(
-        found,
-        actor,
-        'requester',
-        changes.map((change) => change.title).join(', '),
-      );
+    const summary = changes.map((change) => change.title).join(', ');
+    if (round) {
+      await this.announceRound(round, updated.opened, actor, summary);
+    } else if (live && changes.length) {
+      await this.announceEdit(found, actor, 'requester', summary);
     }
-    return updated;
+    return updated.result;
+  }
+
+  // --- Edits while an approval waits (29 ธ.ค. 2569) ------------------------
+
+  /**
+   * The approval a request waits on and whose data it judges; null when nothing
+   * is waiting, or what it judges is nobody's form to edit from here.
+   */
+  private async pendingRoundOf(
+    found: RequestWithType,
+  ): Promise<PendingRound | null> {
+    if (found.status !== 'pending_approval') return null;
+    const open = await this.approvals.openRoundOf(found.id, found.companyId);
+    if (!open) return null;
+    const judged = judgedDataOf(
+      open.subjectType,
+      found.currentStepCode,
+      await this.flowV2Of(found),
+    );
+    return judged && { open, judged };
+  }
+
+  /** What an edit does to the round, worked out before anything is written. */
+  private async planRound(
+    pending: PendingRound | null,
+    edited: RequestWithType,
+    options: { readonly onlyIfApproved?: boolean } = {},
+  ): Promise<RoundEdit | null> {
+    if (!pending) return null;
+    return {
+      open: pending.open,
+      plan: await this.approvals.planNewRound(
+        edited,
+        pending.open,
+        answersOf(answersWithNeededBy(edited), edited.stepFormData),
+        options,
+      ),
+    };
+  }
+
+  /** A file is on no approval card, so it asks again only somebody who already answered. */
+  async planFileRound(
+    found: RequestWithType,
+    without?: string,
+  ): Promise<RoundEdit | null> {
+    const pending = await this.pendingRoundOf(found);
+    if (!pending) return null;
+    const edited = {
+      ...found,
+      attachments: found.attachments.filter((file) => file.id !== without),
+    };
+    if (without && pending.judged.side === 'requester') {
+      await this.assertStillSubmittable(edited, pending.judged);
+    }
+    return this.planRound(pending, edited, { onlyIfApproved: true });
+  }
+
+  /** Runs an edit's writes between closing the round it makes stale and opening the next. */
+  async withRound<T>(
+    round: RoundEdit | null,
+    actor: Principal,
+    write: (prisma: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<{ result: T; opened: CaseWithSteps | null }> {
+    return this.transactions.execute(async (prisma) => {
+      if (round) {
+        await this.approvals.claimRound(prisma, round.open, round.plan, actor);
+      }
+      const result = await write(prisma);
+      return {
+        result,
+        opened: round?.plan
+          ? await this.approvals.openRound(prisma, round.plan, actor)
+          : null,
+      };
+    });
+  }
+
+  /** After commit: the approvers hear that what they are asked about changed. */
+  async announceRound(
+    round: RoundEdit,
+    opened: CaseWithSteps | null,
+    actor: Principal,
+    summary: string,
+  ): Promise<void> {
+    await (round.plan && opened
+      ? this.approvals.announceRound(round.plan, opened, actor, summary)
+      : this.approvals.announceEdit(round.open, actor, summary));
+  }
+
+  /** The same checks the submit ran: an approver is never asked about an incomplete request. */
+  private async assertStillSubmittable(
+    edited: RequestWithType,
+    judged: JudgedData,
+  ): Promise<void> {
+    const flow = await this.flowV2Of(edited);
+    await (flow && judged.stepCode
+      ? this.assertStepDoneV2(edited, flow, stepOf(flow, judged.stepCode))
+      : this.assertFormSubmittable(edited));
+  }
+
+  /**
+   * v2 sends a request back to a `draft` step too. A new date there is on
+   * record, because the resubmit asks whether it changed (`assertNeededBy`).
+   */
+  private async recordNeededByEdit(
+    prisma: Prisma.TransactionClient,
+    found: RequestWithType,
+    actor: Principal,
+    fields: readonly FieldChange[],
+  ): Promise<void> {
+    if (!found.requestNo || !fields.length) return;
+    await this.recordEdit(prisma, found, actor, 'requester', { fields });
   }
 
   /**
@@ -1028,6 +1206,17 @@ export class RequestsService {
     found: RequestWithType,
   ): Promise<Record<string, LockReason>> {
     const schema = found.requestType.formSchema;
+    if (found.status === 'pending_approval') {
+      // The ladder and the path are worked out again from the new answers, so only
+      // what a module has already taken stays as it is.
+      const read = await this.bindings?.fieldsAlreadyRead(
+        found.typeCode,
+        schema,
+        found.companyId,
+        found.id,
+      );
+      return lockedFieldsOf(schema, read ?? [], [], { lockTagged: !read });
+    }
     const [moduleFields, ladderFields, flowFields] = await Promise.all([
       this.bindings?.readFields(found.typeCode, schema, found.companyId) ??
         Promise.resolve([]),
@@ -1077,6 +1266,7 @@ export class RequestsService {
       fields?: readonly FieldChange[];
       files_added?: readonly string[];
       files_removed?: readonly string[];
+      approval_restarted?: true;
     },
   ): Promise<void> {
     const data = {
@@ -1137,12 +1327,12 @@ export class RequestsService {
    */
   async removeAttachment(id: string, attachmentId: string, actor: Principal) {
     const found = await this.requireEditableOwn(id, actor, 'ลบเอกสาร');
-    // Once the team holds the request, files they attached are not the requester's to remove.
-    const ownOnly = REQUESTER_LIVE_EDIT.includes(found.status);
+    const live = REQUESTER_LIVE_EDIT.includes(found.status);
     return this.withdrawAttachment(found, attachmentId, actor, {
       side: 'requester',
-      ownOnly,
-      announce: ownOnly,
+      // Once sent, files somebody else attached are not the requester's to remove.
+      ownOnly: live || found.status === 'pending_approval',
+      announce: live,
     });
   }
 
@@ -1178,7 +1368,8 @@ export class RequestsService {
       throw new AppError('FORBIDDEN', 'ลบได้เฉพาะเอกสารที่ตนเองแนบ');
     }
 
-    const removed = await this.transactions.execute(async (prisma) => {
+    const round = await this.planFileRound(found, attachment.id);
+    const removed = await this.withRound(round, actor, async (prisma) => {
       const row = await this.attachments.update(
         { where: { id: attachment.id }, data: { deletedAt: new Date() } },
         { prisma },
@@ -1208,20 +1399,19 @@ export class RequestsService {
       if (found.status !== 'draft') {
         await this.recordEdit(prisma, found, actor, rule.side, {
           files_removed: [attachment.fileName],
+          ...restartOf(round),
         });
       }
       return row;
     });
 
-    if (rule.announce) {
-      await this.announceEdit(
-        found,
-        actor,
-        rule.side,
-        `ลบไฟล์ ${attachment.fileName}`,
-      );
+    const summary = `ลบไฟล์ ${attachment.fileName}`;
+    if (round) {
+      await this.announceRound(round, removed.opened, actor, summary);
+    } else if (rule.announce) {
+      await this.announceEdit(found, actor, rule.side, summary);
     }
-    return removed;
+    return removed.result;
   }
 
   /**
@@ -1236,15 +1426,18 @@ export class RequestsService {
     );
   }
 
-  private assertWorkEditable(
+  private async assertWorkEditable(
     found: RequestWithType,
     actor: Principal,
     action: string,
-  ): RequestWithType {
-    if (!RECEIVER_LIVE_EDIT.includes(found.status)) {
+  ): Promise<RequestWithType> {
+    if (
+      !RECEIVER_LIVE_EDIT.includes(found.status) &&
+      (await this.pendingRoundOf(found))?.judged.side !== 'worker'
+    ) {
       throw new AppError(
         'REQ_STATE_INVALID',
-        `${action}ได้ระหว่างทำงานและหลังแจ้งเสร็จจนผู้ขอปิดงาน`,
+        `${action}ได้ระหว่างทำงาน ระหว่างรอตรวจผลงาน และหลังแจ้งเสร็จจนผู้ขอปิดงาน`,
         [{ field: 'status', reason: found.status }],
       );
     }
@@ -1254,7 +1447,8 @@ export class RequestsService {
 
   /**
    * The receiver's form saved without finishing: a draft while working, a correction
-   * once completed. A completed form must stay complete, and the requester is told.
+   * once completed. A completed form must stay complete, and the requester is told; one
+   * an approver is checking must stay complete too, and the check starts over.
    */
   async saveReceiverForm(id: string, dto: ReceiverFormDto, actor: Principal) {
     const found = await this.requireWorkEditable(id, actor, 'บันทึกผลงาน');
@@ -1266,15 +1460,27 @@ export class RequestsService {
     const before = asRecord(found.receiverFormData);
     const merged = { ...before, ...dto.data };
     const completed = found.status === 'completed';
-    if (completed) assertReceiverFormComplete(schema, merged);
+    const pending = await this.pendingRoundOf(found);
+    if (pending?.judged.stepCode) {
+      throw new AppError(
+        'REQ_STATE_INVALID',
+        'ผู้อนุมัติกำลังตรวจขั้นนี้ — แก้ที่ฟอร์มของขั้น',
+        [{ field: 'status', reason: found.status }],
+      );
+    }
+    const reported = completed || pending !== null;
+    if (reported) assertReceiverFormComplete(schema, merged);
     const changes = formChanges(schema, before, merged);
+    if (pending && !changes.length) return this.findOne(id, actor);
+    const round = await this.planRound(pending, found);
 
-    await this.transactions.execute(async (prisma) => {
+    const { opened } = await this.withRound(round, actor, async (prisma) => {
       await this.requests
         .update(
           {
             where: {
               id,
+              ...(pending ? { status: found.status } : {}),
               ...(dto.expected_updated_at
                 ? { updatedAt: new Date(dto.expected_updated_at) }
                 : {}),
@@ -1302,20 +1508,19 @@ export class RequestsService {
         { prisma },
       );
       // While working it is a draft; once the requester was told it is done, it is an edit.
-      if (completed && changes.length) {
+      if (reported && changes.length) {
         await this.recordEdit(prisma, found, actor, 'receiver', {
           fields: changes,
+          ...restartOf(round),
         });
       }
     });
 
-    if (completed && changes.length) {
-      await this.announceEdit(
-        found,
-        actor,
-        'receiver',
-        changes.map((change) => change.title).join(', '),
-      );
+    const summary = changes.map((change) => change.title).join(', ');
+    if (round) {
+      await this.announceRound(round, opened, actor, summary);
+    } else if (completed && changes.length) {
+      await this.announceEdit(found, actor, 'receiver', summary);
     }
     return this.findOne(id, actor);
   }
@@ -1355,6 +1560,10 @@ export class RequestsService {
     }
     const companyId = resolveTargetCompany(actor, dto.company_id);
     const type = await this.requireType(dto.type_code, companyId);
+    const { neededByDate = null, answers } = takeNeededBy(
+      dto.needed_by_date,
+      dto.form_data,
+    );
     const requesterId =
       dto.requester_user_id ?? (await this.systemRequesterFor(key, companyId));
     // SCOPE-02 — the requester's group at submit, as the screen path snapshots it;
@@ -1373,8 +1582,9 @@ export class RequestsService {
         requesterOrgUnitId,
         formData: applyComputedFields(
           type.formSchema,
-          dto.form_data ?? {},
+          answers,
         ) as Prisma.InputJsonValue,
+        neededByDate,
         refType: dto.ref_type ?? null,
         refId: dto.ref_id ?? null,
         severity: dto.severity ?? null,
@@ -1477,6 +1687,11 @@ export class RequestsService {
     authorization: string,
   ): Promise<{ detail: RequestDetail; statusToken: string }> {
     const type = await this.requireType(input.typeCode, input.companyId);
+    // A channel's form has only its own fields, so the date comes under an old name.
+    const { neededByDate = null, answers } = takeNeededBy(
+      undefined,
+      input.formData,
+    );
     const statusToken = randomBytes(24).toString('base64url');
     const requesterOrgUnitId = await this.orgUnits.unitOfMember(
       input.requesterUserId,
@@ -1492,8 +1707,9 @@ export class RequestsService {
         requesterOrgUnitId,
         formData: applyComputedFields(
           type.formSchema,
-          input.formData,
+          answers,
         ) as Prisma.InputJsonValue,
+        neededByDate,
         refType: input.ref?.type ?? null,
         refId: input.ref?.id ?? null,
         severity: input.severity ?? null,
@@ -2032,15 +2248,20 @@ export class RequestsService {
    *
    * Only the named receiver may accept. Anyone else doing it would leave the
    * ticket recorded as somebody's while sitting in someone else's hands.
+   *
+   * Also how somebody handed work mid-way takes it on (`acceptHandOver`).
    */
   async receive(id: string, actor: Principal) {
-    return this.announcingHandOver(id, actor, 'receive', () =>
+    const received = await this.announcingHandOver(id, actor, 'receive', () =>
       this.receiveAction(id, actor),
     );
+    await this.announceProgress(id, 'received', actor);
+    return received;
   }
 
   private async receiveAction(id: string, actor: Principal) {
     let before = await this.require(id, actor);
+    if (awaitsAcceptance(before)) return this.acceptHandOver(before, actor);
 
     if (before.receiverUserId !== actor.userId) {
       // 17 ธ.ค. 2569 — waiting in a team's queue: a member takes it first.
@@ -2125,7 +2346,205 @@ export class RequestsService {
   }
 
   /**
+   * The new person takes on work handed to them mid-way (user decision 28 ธ.ค.
+   * 2569). Only who is responsible is settled: the status, the step, the clock
+   * and `receiverUserId` stay, so parked work is still parked.
+   */
+  private async acceptHandOver(before: RequestWithType, actor: Principal) {
+    this.assertMayAct(before, actor, 'receive', 'รับงานที่โอนมา');
+
+    return this.transactions.execute(async (prisma) => {
+      const updated = await prisma.request
+        .update({
+          // Conditional: a head moving it to somebody else at this moment wins.
+          where: { id: before.id, ...heldAsRead(before) },
+          data: { ...NO_HANDOVER, updatedBy: actor.userId },
+        })
+        .catch((error: unknown) => {
+          throw movedMeanwhile(error);
+        });
+
+      await this.recordEvent(prisma, {
+        requestId: before.id,
+        type: 'HANDOVER_ACCEPTED',
+        actor,
+        data: { from: before.handoverFromUserId, to: actor.userId },
+      });
+      await this.audit.record(
+        {
+          eventType: 'request.handover.accepted',
+          companyId: before.companyId,
+          ...auditActor(actor),
+          resourceType: 'request',
+          resourceId: before.id,
+          before: handOverColumnsOf(before),
+          after: NO_HANDOVER,
+        },
+        { prisma },
+      );
+      return updated;
+    });
+  }
+
+  /**
+   * The new person does not take it: the work goes back to whoever really held
+   * it, or to whoever handed it on when that person has left (user decision 28
+   * ธ.ค. 2569). They carry on without accepting again. What came with it — the
+   * receiving team, the sub-requests — goes back too.
+   */
+  async decline(id: string, dto: DeclineRequestDto, actor: Principal) {
+    const before = await this.require(id, actor);
+
+    if (!awaitsAcceptance(before)) {
+      throw new AppError(
+        'REQ_STATE_INVALID',
+        'คำขอนี้ไม่มีงานที่โอนมาและรอกดรับ',
+        [{ field: 'handover_at', reason: 'not_pending' }],
+      );
+    }
+    this.assertMayAct(before, actor, 'decline', 'ไม่รับงานที่โอนมา');
+
+    const reason = dto.reason?.trim();
+    if (!reason) {
+      throw new AppError('VALIDATION_FAILED', 'กรุณาระบุเหตุผล', [
+        { field: 'reason', reason: 'required' },
+      ]);
+    }
+    const to = await this.holderBeforeHandOver(before);
+    if (!to) {
+      throw new AppError(
+        'REQ_STATE_INVALID',
+        'คนที่โอนงานมาไม่อยู่ในระบบแล้ว จึงส่งงานกลับไม่ได้ — ให้หัวหน้าทีมมอบหมายงานให้คนอื่น',
+        [{ field: 'handover_from_user_id', reason: 'nobody_to_return_to' }],
+      );
+    }
+    const team = await this.requests.teamBeforeHandOver(before);
+    const subs = await this.subRequestsToGiveBack(before, to);
+    const holder = {
+      assigneeUserId: to,
+      ...NO_HANDOVER,
+      ...(team ? { receiverOrgUnitId: team.orgUnitId } : {}),
+    };
+
+    const declined = await this.transactions.execute(async (prisma) => {
+      const updated = await prisma.request
+        .update({
+          where: { id, ...heldAsRead(before) },
+          data: { ...holder, updatedBy: actor.userId },
+        })
+        .catch((error: unknown) => {
+          throw movedMeanwhile(error);
+        });
+
+      await this.recordEvent(prisma, {
+        requestId: id,
+        type: 'HANDOVER_DECLINED',
+        actor,
+        data: {
+          from: actor.userId,
+          to,
+          reason,
+          ...(team
+            ? {
+                org_unit_from: before.receiverOrgUnitId,
+                org_unit_to: team.orgUnitId,
+              }
+            : {}),
+        },
+      });
+      await this.audit.record(
+        {
+          eventType: 'request.handover.declined',
+          companyId: before.companyId,
+          ...auditActor(actor),
+          resourceType: 'request',
+          resourceId: id,
+          before: {
+            ...holderColumnsOf(before),
+            ...handOverColumnsOf(before),
+            receiverOrgUnitId: before.receiverOrgUnitId,
+          },
+          after: { ...holder, reason },
+        },
+        { prisma },
+      );
+      await this.moveSubRequests(prisma, before, subs, reason, actor);
+      return updated;
+    });
+
+    await this.announceDeclined(before, to, reason, actor);
+    await this.announceMovedSubRequests(subs, actor);
+    return declined;
+  }
+
+  /** What a hand-over nobody accepted gives back when the request is returned instead of declined. */
+  private async undoneHandOver(before: RequestWithType) {
+    const to = await this.holderBeforeHandOver(before);
+    if (!to) return null;
+    const team = await this.requests.teamBeforeHandOver(before);
+    return {
+      holder: {
+        assigneeUserId: to,
+        ...(team ? { receiverOrgUnitId: team.orgUnitId } : {}),
+      },
+      subs: await this.subRequestsToGiveBack(before, to),
+    };
+  }
+
+  /** Who declined work goes back to: the last real holder, else whoever handed it on; null when both have left. */
+  private async holderBeforeHandOver(
+    request: RequestWithType,
+  ): Promise<string | null> {
+    for (const userId of [
+      request.handoverFromUserId,
+      request.handoverByUserId,
+    ]) {
+      if (
+        userId &&
+        // Handed back to the very person it came from: not "back" to them again.
+        userId !== request.assigneeUserId &&
+        (await this.requests.findReceiver(userId, request.companyId))
+      ) {
+        return userId;
+      }
+    }
+    return null;
+  }
+
+  /** A failed notice is logged: the decline itself has already committed. */
+  private async announceDeclined(
+    request: RequestWithType,
+    holderUserId: string,
+    reason: string,
+    actor: Principal,
+  ): Promise<void> {
+    try {
+      await this.notifications.handOverDeclined(
+        {
+          id: request.id,
+          companyId: request.companyId,
+          requestNo: request.requestNo,
+          typeName: request.requestType.name,
+        },
+        { holderUserId, handedOnByUserId: request.handoverByUserId },
+        {
+          userId: actor.userId,
+          displayName: actor.displayName || actor.username,
+        },
+        reason,
+      );
+    } catch (cause) {
+      this.logger.warn(
+        `request.handover_declined for ${request.id} not sent: ${cause instanceof Error ? cause.message : String(cause)}`,
+      );
+    }
+  }
+
+  /**
    * Hands the work to someone else without changing what state it is in.
+   *
+   * Once it is under way they accept it before anybody works on it again
+   * (user decision 28 ธ.ค. 2569) — see `handOverTo`.
    *
    * The source records `ASSIGNED` and `HANDOVER` as events in their own right —
    * who accepted a ticket and who finished it are often different people, and
@@ -2194,8 +2613,10 @@ export class RequestsService {
     if (schema === 2) return this.handOnV2(before, dto, actor, team, subs);
 
     const from = holderUserIdOf(before);
+    const handOver = handOverTo(before, dto.assignee_user_id, actor);
     const holder = {
       ...holderColumnsFor(before.status, dto.assignee_user_id),
+      ...handOver,
       ...team?.data,
     };
 
@@ -2215,7 +2636,10 @@ export class RequestsService {
         await this.sla.resume(prisma, id);
       }
       // CD-67 — handing it to someone counts as the receiving side responding.
-      await this.sla.markResponded(id, new Date(), prisma);
+      if (respondsByHandOver(before)) {
+        await this.sla.markResponded(id, new Date(), prisma);
+      }
+      if (followsSlaRules(before)) await this.sla.handedOver(prisma, id);
 
       await this.recordEvent(prisma, {
         requestId: id,
@@ -2242,7 +2666,14 @@ export class RequestsService {
         },
         { prisma },
       );
-      await this.moveSubRequests(prisma, before, subs, dto.note, actor);
+      await this.moveSubRequests(
+        prisma,
+        before,
+        subs,
+        dto.note,
+        actor,
+        handOver.handoverAt,
+      );
 
       return updated;
     });
@@ -2305,6 +2736,41 @@ export class RequestsService {
     };
   }
 
+  /**
+   * The sub-requests that came with a hand-over nobody accepted, on their way to
+   * `to` — except the ones already going to the next person with the work.
+   *
+   * They move at once and need no รับเรื่อง of their own (28 ธ.ค. 2569): being
+   * their requester is not doing the work. So a hand-over that falls through
+   * gives them back, instead of leaving them with somebody who said no.
+   */
+  private async subRequestsToGiveBack(
+    main: RequestWithType,
+    to: string,
+    goingOn: readonly OpenSubRequest[] = [],
+  ): Promise<SubRequestMove> {
+    if (!main.handoverAt) return NO_SUBS;
+    const came = new Set(
+      await this.requests.subRequestIdsMovedWith(main, main.handoverAt),
+    );
+    for (const sub of goingOn) came.delete(sub.id);
+    if (!came.size) return NO_SUBS;
+
+    const moving = (
+      await this.requests.findOpenDescendants(main, OPEN_STATUSES)
+    ).filter(
+      (sub) =>
+        came.has(sub.id) &&
+        goesWithMain(sub, main.id, main.assigneeUserId) &&
+        moveRefusal(sub, to) === null,
+    );
+    return {
+      to,
+      moving,
+      orgUnitId: await this.orgUnits.unitOfMember(to, main.companyId),
+    };
+  }
+
   /** Their requester becomes the new person, inside the hand-over's transaction. */
   private async moveSubRequests(
     prisma: Prisma.TransactionClient,
@@ -2312,6 +2778,8 @@ export class RequestsService {
     { to, moving, orgUnitId }: SubRequestMove,
     note: string | undefined,
     actor: Principal,
+    /** The main request's, when it waits to be accepted: what finds them again if it is not. */
+    handoverAt?: Date | null,
   ): Promise<void> {
     for (const sub of moving) {
       const from = sub.requesterId;
@@ -2320,6 +2788,8 @@ export class RequestsService {
         requesterOrgUnitId: orgUnitId,
         // A step the requester holds goes with them, or the old one keeps it.
         ...(sub.stepHolderUserId === from ? { stepHolderUserId: null } : {}),
+        // Their own step, handed to somebody who has not accepted it: declined, it comes to the new requester.
+        ...(sub.handoverFromUserId === from ? { handoverFromUserId: to } : {}),
         ...(sub.flowVersion?.schemaVersion === 1 &&
         sub.currentStepCode &&
         sub.assigneeUserId === from
@@ -2339,7 +2809,13 @@ export class RequestsService {
         requestId: sub.id,
         type: 'request.requester_changed',
         actor,
-        data: { from, to, main_id: main.id, note: note ?? null },
+        data: {
+          from,
+          to,
+          main_id: main.id,
+          note: note ?? null,
+          ...(handoverAt ? { handover_at: handoverAt.toISOString() } : {}),
+        },
       });
       await this.audit.record(
         {
@@ -2561,13 +3037,21 @@ export class RequestsService {
     }
 
     const from = holderUserIdOf(before);
-    const holder = holderColumnsFor(before.status, target);
+    const handOver = handOverTo(before, target, actor);
+    const holder = { ...holderColumnsFor(before.status, target), ...handOver };
     if (from === target) {
       throw new AppError('VALIDATION_FAILED', 'งานนี้อยู่กับคนนี้อยู่แล้ว', [
         { field: 'assignee_user_id', reason: 'unchanged' },
       ]);
     }
     const subs = await this.subRequestsToMove(before, dto);
+    // Moved again before anyone accepted: what is not going on goes back.
+    const previous = awaitsAcceptance(before)
+      ? await this.holderBeforeHandOver(before)
+      : null;
+    const givenBack = previous
+      ? await this.subRequestsToGiveBack(before, previous, subs.moving)
+      : NO_SUBS;
 
     const handedOn = await this.transactions.execute(async (prisma) => {
       // Conditional, like a claim: a member taking it from the queue while the
@@ -2577,17 +3061,20 @@ export class RequestsService {
         data: { ...holder, updatedBy: actor.userId },
       });
       if (moved.count !== 1) {
-        throw new AppError('CONFLICT', 'คำขอนี้เปลี่ยนไปแล้ว — โหลดหน้าใหม่', [
-          { field: 'assignee_user_id', reason: 'changed' },
-        ]);
+        throw changedMeanwhile('assignee_user_id');
       }
 
       // D9: a RECEIVE type counts from the first รับ/มอบหมาย — a transfer is
       // one. Not while on hold: that clock is paused for its own reason.
-      if (before.status === 'submitted' || before.status === 'in_progress') {
+      // Since 28 ธ.ค. 2569 it counts from รับเรื่อง alone (ข้อ 13).
+      if (
+        (before.status === 'submitted' || before.status === 'in_progress') &&
+        respondsByHandOver(before)
+      ) {
         await this.sla.resume(prisma, id);
         await this.sla.markResponded(id, new Date(), prisma);
       }
+      if (followsSlaRules(before)) await this.sla.handedOver(prisma, id);
 
       await this.recordEvent(prisma, {
         requestId: id,
@@ -2613,11 +3100,20 @@ export class RequestsService {
         },
         { prisma },
       );
-      await this.moveSubRequests(prisma, before, subs, dto.note, actor);
+      await this.moveSubRequests(
+        prisma,
+        before,
+        subs,
+        dto.note,
+        actor,
+        handOver.handoverAt,
+      );
+      await this.moveSubRequests(prisma, before, givenBack, dto.note, actor);
 
       return prisma.request.findUniqueOrThrow({ where: { id } });
     });
     await this.announceMovedSubRequests(subs, actor);
+    await this.announceMovedSubRequests(givenBack, actor);
     return handedOn;
   }
 
@@ -2884,7 +3380,7 @@ export class RequestsService {
         '',
       ));
 
-    return this.transactions.execute(async (prisma) => {
+    const closed = await this.transactions.execute(async (prisma) => {
       if (before.status === 'completed') {
         await this.acceptBeforeClose(prisma, before, actor, hasMatrix);
       }
@@ -2927,6 +3423,121 @@ export class RequestsService {
 
       return updated;
     });
+    await this.announceProgress(id, 'closed', actor, dto.note);
+    return closed;
+  }
+
+  /**
+   * Closes finished work its requester never answered (user decision 28 ธ.ค.
+   * 2569, ข้อ 3), with everything their own close does and `request.auto_closed`
+   * on the timeline as the system's step. Called by `RequestFollowUpService`,
+   * never by a route.
+   *
+   * `seen` is the request as the sweep read it: anything that moved since
+   * answers `false` and is left alone. A step that still needs an answer, or a
+   * module holding the request, throws like it does to the requester.
+   */
+  async closeUnanswered(
+    id: string,
+    seen: Pick<RequestWithType, 'status' | 'currentStepCode' | 'completedAt'>,
+    waitedDays: number,
+  ): Promise<boolean> {
+    const before = await this.requests.findWithType(id);
+    const moved =
+      before?.status !== seen.status ||
+      before.currentStepCode !== seen.currentStepCode ||
+      before.completedAt?.getTime() !== seen.completedAt?.getTime();
+    if (!before || moved) return false;
+    if (!followsSlaRules(before)) {
+      throw new AppError(
+        'REQ_STATE_INVALID',
+        'คำขอนี้ยื่นก่อนกติกาปิดอัตโนมัติ ระบบไม่ปิดให้',
+      );
+    }
+    assertTransition(before.status, 'closed');
+
+    const actor = systemActor(before.companyId);
+    const flow = await this.flowV2Of(before);
+    const step = flow ? stepOf(flow, before.currentStepCode) : null;
+    if (flow && step) {
+      if (!isLastStep(flow, step.code) || !asksNothing(step)) {
+        throw new AppError(
+          'REQ_STEP_INVALID',
+          'ขั้นนี้ยังต้องให้ผู้ขอดำเนินการ ระบบไม่ปิดให้',
+          [{ field: 'step', reason: step.code }],
+        );
+      }
+      await this.assertStepDoneV2(before, flow, step);
+      await this.runGuards('advance', before, {
+        from: step.code,
+        to: END_STEP,
+        backward: false,
+      });
+    }
+    // Reads this service's own matrix table, as `close` does.
+    const hasMatrix =
+      before.status === 'completed' &&
+      (await this.approvals.hasPublishedMatrix(
+        AFTER_WORK.subjectOf(before.typeCode),
+        before.companyId,
+        '',
+      ));
+
+    const closed = await this.transactions.execute(async (prisma) => {
+      // First, and conditional: it locks the row, so a requester closing or
+      // sending the work back at this moment, or a second pod, wins or waits.
+      const taken = await prisma.request.updateMany({
+        where: {
+          id,
+          companyId: before.companyId,
+          status: before.status,
+          currentStepCode: before.currentStepCode,
+          completedAt: before.completedAt,
+        },
+        data: step
+          ? { updatedBy: actor.userId }
+          : {
+              status: 'closed',
+              closedAt: new Date(),
+              updatedBy: actor.userId,
+            },
+      });
+      if (taken.count !== 1) return false;
+
+      if (step) {
+        await this.flows.finishV2(prisma, before, step, actor);
+        await this.sla.stop(prisma, id, 'met');
+      } else if (before.status === 'completed') {
+        await this.acceptBeforeClose(prisma, before, actor, hasMatrix);
+      }
+
+      await this.recordEvent(prisma, {
+        requestId: id,
+        type: 'request.auto_closed',
+        actor,
+        fromStatus: before.status,
+        toStatus: 'closed',
+        data: { reason: 'requester_silent', waited_days: waitedDays },
+      });
+      await this.audit.record(
+        {
+          eventType: 'request.closed',
+          companyId: before.companyId,
+          ...auditActor(actor),
+          resourceType: 'request',
+          resourceId: id,
+          before: { status: before.status },
+          after: { status: 'closed', reason: 'requester_silent' },
+        },
+        { prisma },
+      );
+      return true;
+    });
+    if (!closed) return false;
+
+    if (step) await this.flows.announceV2(id, before);
+    await this.announceProgress(id, 'auto_closed', null, String(waitedDays));
+    return true;
   }
 
   /**
@@ -3119,17 +3730,22 @@ export class RequestsService {
     };
 
     assertReceiverFormComplete(receiverSchema, receiverFormData);
+    await this.assertCheckerFound(before, authorization);
 
     const updatedRequest = await this.transactions.execute(async (prisma) => {
-      const updated = await prisma.request.update({
-        where: { id },
-        data: {
-          status: 'completed',
-          completedAt: new Date(),
-          receiverFormData: receiverFormData as Prisma.InputJsonValue,
-          updatedBy: actor.userId,
-        },
-      });
+      const updated = await prisma.request
+        .update({
+          where: { id, ...heldAsRead(before) },
+          data: {
+            status: 'completed',
+            completedAt: new Date(),
+            receiverFormData: receiverFormData as Prisma.InputJsonValue,
+            updatedBy: actor.userId,
+          },
+        })
+        .catch((error: unknown) => {
+          throw movedMeanwhile(error, 'status');
+        });
 
       await this.recordEvent(prisma, {
         requestId: id,
@@ -3151,7 +3767,12 @@ export class RequestsService {
 
       // Paused, not stopped: a send-back after the check resumes it, and
       // acceptance stops it with met/breached judged from the time used.
-      await this.sla.pause(prisma, id);
+      // A fixed deadline is judged here: the check is not the worker's time.
+      if (followsSlaRules(before)) {
+        await this.sla.landedOn(prisma, id, 'completed');
+      } else {
+        await this.sla.pause(prisma, id);
+      }
 
       await this.audit.record(
         {
@@ -3188,6 +3809,41 @@ export class RequestsService {
       updatedRequest,
       AFTER_WORK,
     );
+  }
+
+  /**
+   * Finished work that has to be checked needs somebody to check it, asked
+   * before anything is written (28 ธ.ค. 2569). Found afterwards, the request
+   * was left `completed` with no case: it could not be closed, sent back,
+   * handed on, cancelled or finished again.
+   */
+  private async assertCheckerFound(
+    before: RequestWithType,
+    authorization: string,
+  ): Promise<void> {
+    try {
+      await this.approvals.assertRoutable({
+        subjectType: AFTER_WORK.subjectOf(before.typeCode),
+        requesterId: before.requesterId,
+        chartOwnerId: AFTER_WORK.chartOwnerOf(before),
+        companyId: before.companyId,
+        authorization,
+        // What `routeForApproval` opens the case with: a level's condition decides who is asked.
+        answers: answersOf(answersWithNeededBy(before), before.stepFormData),
+      });
+    } catch (error) {
+      if (
+        !(error instanceof AppError) ||
+        error.code !== 'ORG_SUPERVISOR_MISSING'
+      ) {
+        throw error;
+      }
+      throw new AppError(
+        error.code,
+        'แจ้งงานเสร็จไม่ได้ เพราะไม่พบผู้ตรวจผลงาน — ผังทีมของผู้รับผิดชอบยังไม่มีหัวหน้า กรุณาติดต่อผู้ดูแลระบบ',
+        error.details,
+      );
+    }
   }
 
   /**
@@ -3237,7 +3893,7 @@ export class RequestsService {
         */
         chart_owner_user_id: stage.chartOwnerOf(before),
         // Step answers too, so a level condition can read what a step recorded.
-        payload: answersOf(before.formData, before.stepFormData),
+        payload: answersOf(answersWithNeededBy(before), before.stepFormData),
       },
       actor,
       authorization,
@@ -3260,11 +3916,21 @@ export class RequestsService {
       );
     }
 
-    return this.transactions.execute(async (prisma) => {
+    const routed = await this.transactions.execute(async (prisma) => {
       await prisma.approvalCase.update({
         where: { id: approvalCase.id },
         data: { requestId: id },
       });
+
+      // Leaving a step: handed on or parked while the case was opening, that
+      // stands, and the case just opened is void.
+      if (
+        stage.name === 'step' &&
+        !(await this.stillAsRead(prisma, before, actor))
+      ) {
+        await this.approvals.closeOpenCases(prisma, id, 'voided', actor);
+        return null;
+      }
 
       const updated = await prisma.request.update({
         where: { id },
@@ -3289,6 +3955,8 @@ export class RequestsService {
 
       return updated;
     });
+    if (!routed) throw changedMeanwhile('status');
+    return routed;
   }
 
   /**
@@ -3357,8 +4025,8 @@ export class RequestsService {
 
   /**
    * The gate every requester write shares (form and files): the request exists, is
-   * visible to this caller, is theirs, and is a draft, returned, or live but not yet
-   * judged (`REQUESTER_LIVE_EDIT`).
+   * visible to this caller, is theirs, and is a draft, returned, live
+   * (`REQUESTER_LIVE_EDIT`) or waiting for an approver to judge what they asked for.
    */
   async requireEditableOwn(id: string, actor: Principal, action: string) {
     return this.assertEditableOwn(await this.require(id, actor), actor, action);
@@ -3369,16 +4037,21 @@ export class RequestsService {
     actor: Principal,
     action: string,
   ): Promise<RequestWithType> {
-    const flowV2 = await this.flowV2Of(found);
-    if (flowV2)
-      return this.requireRequesterStepHolder(found, flowV2, actor, action);
+    const judged = (await this.pendingRoundOf(found))?.judged;
+    if (judged?.side !== 'requester') {
+      const flowV2 = await this.flowV2Of(found);
+      if (flowV2)
+        return this.requireRequesterStepHolder(found, flowV2, actor, action);
 
-    if (!['draft', 'returned', ...REQUESTER_LIVE_EDIT].includes(found.status)) {
-      throw new AppError(
-        'REQ_STATE_INVALID',
-        `${action}ไม่ได้ระหว่างรออนุมัติหรือหลังงานเสร็จ`,
-        [{ field: 'status', reason: found.status }],
-      );
+      if (
+        !['draft', 'returned', ...REQUESTER_LIVE_EDIT].includes(found.status)
+      ) {
+        throw new AppError(
+          'REQ_STATE_INVALID',
+          `${action}ไม่ได้ระหว่างตรวจผลงานหรือหลังงานเสร็จ`,
+          [{ field: 'status', reason: found.status }],
+        );
+      }
     }
 
     if (found.requesterId !== actor.userId) {
@@ -3411,17 +4084,38 @@ export class RequestsService {
     return found;
   }
 
+  /** The request's own form, reference and documents hold everything its type requires. */
+  private async assertFormSubmittable(request: RequestWithType): Promise<void> {
+    assertSubmittable({
+      formSchema: request.requestType.formSchema,
+      requiredDocs: request.requestType.requiredDocs,
+      formData: request.formData as Record<string, unknown>,
+      refRequired: request.requestType.refRequired,
+      refId: request.refId,
+      neededByDate: neededByOf(request),
+      attachmentCodes: request.attachments
+        .filter((attachment) => !attachment.deletedAt)
+        .map((attachment) => attachment.docCode ?? ''),
+    });
+    await this.optionSources?.assertValid(
+      request.companyId,
+      request.requestType.formSchema,
+      request.formData,
+    );
+  }
+
   /** Document codes a file may be filed under: the type's, plus a v2 step's own. */
   async attachableDocs(found: RequestWithType): Promise<unknown[]> {
     const typeDocs = Array.isArray(found.requestType.requiredDocs)
       ? found.requestType.requiredDocs
       : [];
     const flowV2 = await this.flowV2Of(found);
-    if (!flowV2 || !found.currentStepCode) return typeDocs;
-    return [
-      ...typeDocs,
-      ...(stepOf(flowV2, found.currentStepCode).requiredDocs ?? []),
-    ];
+    // While an approval waits, the documents are those of the step it judges.
+    const code =
+      (await this.pendingRoundOf(found))?.judged.stepCode ??
+      found.currentStepCode;
+    if (!flowV2 || !code) return typeDocs;
+    return [...typeDocs, ...(stepOf(flowV2, code).requiredDocs ?? [])];
   }
 
   /**
@@ -3498,21 +4192,9 @@ export class RequestsService {
 
     // REQ-03 first: nothing is reserved until the request is actually valid,
     // so a rejected submit leaves no gap in the number sequence.
-    assertSubmittable({
-      formSchema: before.requestType.formSchema,
-      requiredDocs: before.requestType.requiredDocs,
-      formData: before.formData as Record<string, unknown>,
-      refRequired: before.requestType.refRequired,
-      refId: before.refId,
-      attachmentCodes: before.attachments
-        .filter((attachment) => !attachment.deletedAt)
-        .map((attachment) => attachment.docCode ?? ''),
-    });
-    await this.optionSources?.assertValid(
-      before.companyId,
-      before.requestType.formSchema,
-      before.formData,
-    );
+    await this.assertFormSubmittable(before);
+
+    await this.assertNeededBy(before, before.requestType.formSchema);
 
     // CD-67 — a case type must carry a severity before its clocks start.
     if (!before.severity) {
@@ -3562,9 +4244,11 @@ export class RequestsService {
           requestNo,
           status: 'submitted',
           submittedAt: now,
+          ...neededByColumn(before),
           ...(flow ? { flowVersionId: flow.id } : {}),
           // §7: running work keeps the rules it started under.
           typeSnapshot,
+          ...(before.requestNo ? {} : { slaRules: SLA_RULES }),
           updatedBy: actor.userId,
         },
         include: { requestType: true, attachments: true },
@@ -3580,9 +4264,12 @@ export class RequestsService {
       });
 
       // SUP-01: the clock is created paused and runs once somebody accepts it;
-      // a resubmit leaves it paused until the work is received again.
+      // a resubmit leaves it paused until the work is received again — unless it
+      // counts from submit or to a date (`resubmitted`, 28 ธ.ค. 2569).
       if (!before.requestNo) {
         await this.sla.start(prisma, updated, now);
+      } else if (followsSlaRules(before)) {
+        await this.sla.resubmitted(prisma, updated, now);
       }
 
       await this.audit.record(
@@ -3637,6 +4324,38 @@ export class RequestsService {
     );
 
     return this.requests.findDetail(id) as Promise<RequestDetail>;
+  }
+
+  /**
+   * วันที่ต้องการ at a submit (user decision 28 ธ.ค. 2569): there when the form
+   * insists on it, and not already over. A resubmit is asked the second only when
+   * the date changed since — a request returned past its own day may go back with
+   * it, and still counts as late.
+   */
+  private async assertNeededBy(
+    before: RequestWithType,
+    formSchema: unknown,
+  ): Promise<void> {
+    const date = neededByOf(before);
+    if (!date) {
+      if (!requiresNeededBy(formSchema)) return;
+      throw new AppError('REQ_FIELD_MISSING', 'กรอกข้อมูลบังคับไม่ครบ', [
+        { field: NEEDED_BY_FIELD, reason: NEEDED_BY_TITLE },
+      ]);
+    }
+
+    const { slaCoverage } = before.requestType;
+    const now = new Date();
+    // Not over even at the day's first minute: nothing to look up.
+    if (!isPastDay(date, now, slaCoverage, 0)) return;
+    const workdayEnd = await this.requests.workdayEndMinuteOf(before.companyId);
+    if (!isPastDay(date, now, slaCoverage, workdayEnd)) return;
+
+    const edits = before.requestNo
+      ? await this.requests.editsSinceSubmit(before.id)
+      : null;
+    if (edits && !neededByChangedIn(edits, date)) return;
+    throw pastNeededBy();
   }
 
   /** REQ-02: issued once, at the first submit; a resubmit keeps its number. */
@@ -3728,14 +4447,26 @@ export class RequestsService {
     );
     assertTransition(before.status, 'returned');
 
-    return this.transactions.execute(async (prisma) => {
-      const updated = await prisma.request.update({
-        where: { id },
-        data: {
-          status: 'returned',
-          updatedBy: actor.userId,
-        },
-      });
+    // Handed on and never accepted: it is still the last real holder's, and comes back to them.
+    const unaccepted = awaitsAcceptance(before)
+      ? await this.undoneHandOver(before)
+      : null;
+
+    const returned = await this.transactions.execute(async (prisma) => {
+      const updated = await prisma.request
+        .update({
+          where: { id, ...heldAsRead(before) },
+          data: {
+            status: 'returned',
+            ...unaccepted?.holder,
+            ...NO_HANDOVER,
+            holdUntil: null,
+            updatedBy: actor.userId,
+          },
+        })
+        .catch((error: unknown) => {
+          throw movedMeanwhile(error, 'status');
+        });
 
       const event = await this.recordEvent(prisma, {
         requestId: id,
@@ -3778,14 +4509,28 @@ export class RequestsService {
           ...auditActor(actor),
           resourceType: 'request',
           resourceId: id,
-          before: { status: before.status },
-          after: { status: 'returned', reasonCode },
+          before: {
+            status: before.status,
+            ...(unaccepted ? { assigneeUserId: before.assigneeUserId } : {}),
+          },
+          after: { status: 'returned', reasonCode, ...unaccepted?.holder },
         },
         { prisma },
       );
+      if (unaccepted) {
+        await this.moveSubRequests(
+          prisma,
+          before,
+          unaccepted.subs,
+          dto.note,
+          actor,
+        );
+      }
 
       return updated;
     });
+    if (unaccepted) await this.announceMovedSubRequests(unaccepted.subs, actor);
+    return returned;
   }
 
   /**
@@ -3923,6 +4668,8 @@ export class RequestsService {
         status: 'cancelled',
         cancelledAt: new Date(),
         cancelReason: reason,
+        ...NO_HANDOVER,
+        holdUntil: null,
         updatedBy: actor.userId,
       },
     });
@@ -4048,8 +4795,9 @@ export class RequestsService {
     const current = stepOf(flow, before.currentStepCode);
 
     if (backwardOptions(flow, current.code).includes(dto.to_step)) {
-      await this.transactions.execute((prisma) =>
-        this.flows.move(
+      await this.transactions.execute(async (prisma) => {
+        await this.assertStepAsRead(prisma, before, actor);
+        await this.flows.move(
           prisma,
           before,
           flow,
@@ -4057,15 +4805,15 @@ export class RequestsService {
           dto.to_step,
           'backward',
           actor,
-        ),
-      );
+        );
+      });
       return this.findOne(id, actor);
     }
 
     const next = nextForward(
       flow,
       current.code,
-      answersOf(before.formData, before.stepFormData),
+      answersOf(answersWithNeededBy(before), before.stepFormData),
     );
     if (!next || next !== dto.to_step) {
       throw new AppError(
@@ -4096,8 +4844,9 @@ export class RequestsService {
       return this.findOne(id, actor);
     }
 
-    await this.transactions.execute((prisma) =>
-      this.flows.move(
+    await this.transactions.execute(async (prisma) => {
+      await this.assertStepAsRead(prisma, before, actor);
+      await this.flows.move(
         prisma,
         before,
         flow,
@@ -4105,16 +4854,59 @@ export class RequestsService {
         next,
         'forward',
         actor,
-      ),
-    );
+      );
+    });
 
     return this.findOne(id, actor);
+  }
+
+  /**
+   * Leaving a worker's step: still on it, and still held by whom it was read
+   * with. Entering the next step may name another person, which would overwrite
+   * a hand-over made at the same moment. Holds the row until the move commits.
+   */
+  private async assertStepAsRead(
+    prisma: Prisma.TransactionClient,
+    before: RequestWithType,
+    actor: Principal,
+  ): Promise<void> {
+    if (!(await this.stillAsRead(prisma, before, actor))) {
+      throw changedMeanwhile('status');
+    }
+  }
+
+  private async stillAsRead(
+    prisma: Prisma.TransactionClient,
+    before: RequestWithType,
+    actor: Principal,
+  ): Promise<boolean> {
+    const { count } = await prisma.request.updateMany({
+      where: {
+        id: before.id,
+        companyId: before.companyId,
+        ...heldAsRead(before),
+        currentStepCode: before.currentStepCode,
+      },
+      data: { updatedBy: actor.userId },
+    });
+    return count === 1;
   }
 
   /** Saves draft answers to the current step's form; nothing is checked until the step is left. */
   async saveStepForm(id: string, dto: StepFormDto, actor: Principal) {
     const before = await this.require(id, actor);
     this.assertMayAct(before, actor, 'advance', 'บันทึกฟอร์มขั้นนี้');
+
+    const pending = await this.pendingRoundOf(before);
+    if (
+      pending?.judged.side === 'worker' &&
+      pending.judged.stepCode &&
+      before.flowVersionId
+    ) {
+      const flow = await this.flows.load(before.flowVersionId);
+      const step = stepOf(flow, pending.judged.stepCode);
+      return this.saveJudgedStepForm(before, pending, flow, step, dto, actor);
+    }
 
     const flowV2 = await this.flowV2Of(before);
     if (flowV2) return this.saveStepFormV2(before, flowV2, dto, actor);
@@ -4157,6 +4949,65 @@ export class RequestsService {
     });
 
     return this.findOne(id, actor);
+  }
+
+  /**
+   * The step an approver is checking, corrected by whoever did it: it must still
+   * pass its exit rules, and the check starts over.
+   */
+  private async saveJudgedStepForm(
+    before: RequestWithType,
+    pending: PendingRound,
+    flow: Flow,
+    step: FlowStep,
+    dto: StepFormDto,
+    actor: Principal,
+  ) {
+    const stepFormData = asRecord(before.stepFormData);
+    const old = asRecord(stepFormData[step.code]);
+    const merged = { ...old, ...dto.data };
+    const answers =
+      flow.schemaVersion === 2
+        ? applyComputedFields(step.formSchema, merged)
+        : merged;
+    const changes = formChanges(step.formSchema, old, answers);
+    if (!changes.length) return this.findOne(before.id, actor);
+    assertStepExitable(step, answers);
+
+    const edited = {
+      ...before,
+      stepFormData: {
+        ...stepFormData,
+        [step.code]: answers,
+      } as Prisma.JsonObject,
+    };
+    const round = await this.planRound(pending, edited);
+    const { opened } = await this.withRound(round, actor, async (prisma) => {
+      await prisma.request
+        .update({
+          where: { id: before.id, status: before.status },
+          data: {
+            stepFormData: edited.stepFormData,
+            updatedBy: actor.userId,
+          },
+        })
+        .catch((error: unknown) => {
+          throw movedMeanwhile(error, 'status');
+        });
+      await this.recordEdit(prisma, before, actor, 'receiver', {
+        fields: changes,
+        ...restartOf(round),
+      });
+    });
+    if (round) {
+      await this.announceRound(
+        round,
+        opened,
+        actor,
+        changes.map((change) => change.title).join(', '),
+      );
+    }
+    return this.findOne(before.id, actor);
   }
 
   /** The current step's exit rules, against its answers. */
@@ -4225,7 +5076,7 @@ export class RequestsService {
       : nextForward(
           flow,
           current.code,
-          answersOf(before.formData, before.stepFormData),
+          answersOf(answersWithNeededBy(before), before.stepFormData),
         );
 
     // A `submitted` step goes forward only by `receive`; `advance` may only send it back.
@@ -4256,6 +5107,9 @@ export class RequestsService {
       );
       await this.assertReceivable(before);
     }
+    if (submitting) {
+      await this.assertNeededBy(before, firstStep(flow).formSchema);
+    }
     // CD-67 — a case type must carry a severity before its clocks start.
     if (submitting && !before.severity) {
       assertSeverityGiven(
@@ -4272,6 +5126,10 @@ export class RequestsService {
     const opened = await this.transactions.execute(async (prisma) => {
       let request: V2Request = before;
 
+      // `approved` too: the system closes an unanswered last step (`closeUnanswered`).
+      if (MOVED_BY_OTHERS.includes(before.status) || !target) {
+        await this.assertStepAsRead(prisma, before, actor);
+      }
       if (requestNo) {
         request = await this.recordSubmitV2(
           prisma,
@@ -4322,6 +5180,8 @@ export class RequestsService {
       // D7: a v2 clock runs through every step once work has reached a worker.
       if (scopeOf(target) === 'in_progress') {
         await this.sla.resume(prisma, before.id);
+      } else if (followsSlaRules(before)) {
+        await this.sla.landedOn(prisma, before.id, scopeOf(target));
       }
       return approval;
     });
@@ -4329,6 +5189,7 @@ export class RequestsService {
     if (requestNo) await this.emitSubmitted(before, requestNo);
     await this.flows.announceV2(before.id, before);
     if (opened) await this.approvals.openStepCaseV2(before.id, actor);
+    if (!target) await this.announceProgress(before.id, 'closed', actor);
 
     return this.findOne(before.id, actor);
   }
@@ -4355,6 +5216,7 @@ export class RequestsService {
       formData: isFirst
         ? (request.formData as Record<string, unknown>)
         : asRecord(asRecord(request.stepFormData)[step.code]),
+      ...(isFirst ? { neededByDate: neededByOf(request) } : {}),
       refRequired: isFirst && request.requestType.refRequired,
       refId: request.refId,
       attachmentCodes: request.attachments
@@ -4383,7 +5245,9 @@ export class RequestsService {
       data: {
         requestNo,
         submittedAt: now,
+        ...neededByColumn(before),
         ...(typeSnapshot ? { typeSnapshot } : {}),
+        ...(before.requestNo ? {} : { slaRules: SLA_RULES }),
         updatedBy: actor.userId,
       },
       include: { requestType: true },
@@ -4398,6 +5262,9 @@ export class RequestsService {
     });
     // SUP-01: created paused; the first worker step starts it.
     if (!before.requestNo) await this.sla.start(prisma, updated, now);
+    else if (followsSlaRules(before)) {
+      await this.sla.resubmitted(prisma, updated, now);
+    }
 
     await this.audit.record(
       {
@@ -4444,13 +5311,15 @@ export class RequestsService {
     const next = nextForward(
       flow,
       current.code,
-      answersOf(before.formData, before.stepFormData),
+      answersOf(answersWithNeededBy(before), before.stepFormData),
     );
     if (!next) {
       throw new AppError('REQ_STEP_INVALID', 'ขั้นนี้ไม่มีขั้นถัดไป');
     }
 
     const opened = await this.transactions.execute(async (prisma) => {
+      // A head moving it to somebody else at this moment wins, as without a flow.
+      await this.assertStepAsRead(prisma, before, actor);
       // Whoever accepts is responsible until they hand it on.
       const request = { ...before, assigneeUserId: actor.userId };
       await this.recordEvent(prisma, {
@@ -4510,10 +5379,14 @@ export class RequestsService {
     const from = requesterStep
       ? before.stepHolderUserId
       : holderUserIdOf(before);
+    const handOver = requesterStep
+      ? {}
+      : handOverTo(before, dto.assignee_user_id, actor);
     const holder = requesterStep
       ? { stepHolderUserId: dto.assignee_user_id }
       : {
           ...holderColumnsFor(before.status, dto.assignee_user_id),
+          ...handOver,
           ...team?.data,
         };
     const held = requesterStep
@@ -4523,7 +5396,7 @@ export class RequestsService {
     const handedOn = await this.transactions.execute(async (prisma) => {
       const updated = await prisma.request
         .update({
-          where: { id: before.id, status: before.status, ...held },
+          where: { id: before.id, ...held, ...heldAsRead(before) },
           data: { ...holder, updatedBy: actor.userId },
         })
         .catch((error: unknown) => {
@@ -4533,8 +5406,14 @@ export class RequestsService {
         await this.sla.resume(prisma, before.id);
       }
       // CD-67 — handing on the receiving side's step counts as responding.
-      if (before.status === 'submitted' || before.status === 'in_progress') {
+      if (
+        (before.status === 'submitted' || before.status === 'in_progress') &&
+        respondsByHandOver(before)
+      ) {
         await this.sla.markResponded(before.id, new Date(), prisma);
+      }
+      if (!requesterStep && followsSlaRules(before)) {
+        await this.sla.handedOver(prisma, before.id);
       }
       await this.recordEvent(prisma, {
         requestId: before.id,
@@ -4560,7 +5439,14 @@ export class RequestsService {
         },
         { prisma },
       );
-      await this.moveSubRequests(prisma, before, subs, dto.note, actor);
+      await this.moveSubRequests(
+        prisma,
+        before,
+        subs,
+        dto.note,
+        actor,
+        handOver.handoverAt,
+      );
       return updated;
     });
     await this.announceMovedSubRequests(subs, actor);
@@ -4588,24 +5474,28 @@ export class RequestsService {
     const code = before.currentStepCode;
     const schema = stepOf(flow, code).formSchema;
     const stepFormData = asRecord(before.stepFormData);
-    // CD-80 — computed fields are the system's, never the caller's.
-    const data: Prisma.RequestUpdateInput =
+    const own =
       firstStep(flow).code === code
-        ? {
-            formData: applyComputedFields(schema, {
-              ...asRecord(before.formData),
+        ? neededByEdit(before, undefined, dto.data)
+        : null;
+    // CD-80 — computed fields are the system's, never the caller's.
+    const data: Prisma.RequestUpdateInput = own
+      ? {
+          formData: applyComputedFields(
+            schema,
+            own.form ?? {},
+          ) as Prisma.InputJsonValue,
+          ...(own.change ? { neededByDate: own.change.neededByDate } : {}),
+        }
+      : {
+          stepFormData: {
+            ...stepFormData,
+            [code]: applyComputedFields(schema, {
+              ...asRecord(stepFormData[code]),
               ...dto.data,
-            }) as Prisma.InputJsonValue,
-          }
-        : {
-            stepFormData: {
-              ...stepFormData,
-              [code]: applyComputedFields(schema, {
-                ...asRecord(stepFormData[code]),
-                ...dto.data,
-              }),
-            } as Prisma.InputJsonValue,
-          };
+            }),
+          } as Prisma.InputJsonValue,
+        };
 
     await this.transactions.execute(async (prisma) => {
       await prisma.request.update({
@@ -4623,6 +5513,11 @@ export class RequestsService {
         },
         { prisma },
       );
+      if (own?.change) {
+        await this.recordNeededByEdit(prisma, before, actor, [
+          own.change.field,
+        ]);
+      }
     });
 
     return this.findOne(before.id, actor);
@@ -4641,12 +5536,17 @@ export class RequestsService {
     this.assertMayAct(before, actor, 'hold', 'พักงาน');
 
     assertTransition(before.status, 'on_hold');
+    const holdUntil = followUpDate(dto.follow_up_date);
 
-    return this.transactions.execute(async (prisma) => {
-      const updated = await prisma.request.update({
-        where: { id },
-        data: { status: 'on_hold', updatedBy: actor.userId },
-      });
+    const held = await this.transactions.execute(async (prisma) => {
+      const updated = await prisma.request
+        .update({
+          where: { id, ...heldAsRead(before) },
+          data: { status: 'on_hold', holdUntil, updatedBy: actor.userId },
+        })
+        .catch((error: unknown) => {
+          throw movedMeanwhile(error, 'status');
+        });
 
       await this.recordEvent(prisma, {
         requestId: id,
@@ -4654,7 +5554,7 @@ export class RequestsService {
         actor,
         fromStatus: before.status,
         toStatus: 'on_hold',
-        data: { reason: dto.reason },
+        data: { reason: dto.reason, follow_up_date: dto.follow_up_date },
       });
 
       // SUP-01: the wait is on an external factor, not the receiving team —
@@ -4669,13 +5569,19 @@ export class RequestsService {
           resourceType: 'request',
           resourceId: id,
           before: { status: before.status },
-          after: { status: 'on_hold', reason: dto.reason },
+          after: {
+            status: 'on_hold',
+            reason: dto.reason,
+            followUpDate: dto.follow_up_date,
+          },
         },
         { prisma },
       );
 
       return updated;
     });
+    await this.announceProgress(id, 'held', actor, dto.reason);
+    return held;
   }
 
   /** Resumes held work; the clock owes the same remaining hours as before. */
@@ -4696,11 +5602,19 @@ export class RequestsService {
     }
     assertTransition(before.status, 'in_progress');
 
-    return this.transactions.execute(async (prisma) => {
-      const updated = await prisma.request.update({
-        where: { id },
-        data: { status: 'in_progress', updatedBy: actor.userId },
-      });
+    const resumed = await this.transactions.execute(async (prisma) => {
+      const updated = await prisma.request
+        .update({
+          where: { id, ...heldAsRead(before) },
+          data: {
+            status: 'in_progress',
+            holdUntil: null,
+            updatedBy: actor.userId,
+          },
+        })
+        .catch((error: unknown) => {
+          throw movedMeanwhile(error, 'status');
+        });
 
       await this.recordEvent(prisma, {
         requestId: id,
@@ -4728,6 +5642,8 @@ export class RequestsService {
 
       return updated;
     });
+    await this.announceProgress(id, 'resumed', actor, dto.note);
+    return resumed;
   }
 
   // --- REQ-08: reads ------------------------------------------------------
@@ -4762,8 +5678,9 @@ export class RequestsService {
 
   /**
    * Adds the figures a stopped clock's badge reads: `overrunMs` for a late
-   * finish, `paused` (budget, remaining, started) for a clock on hold, so
-   * neither counts against today. Only `breached` and `paused` rows cost a lookup.
+   * finish, `paused` (budget, remaining, started) for a clock on hold — not one
+   * with a fixed deadline — so neither counts against today. Only `breached` and
+   * `paused` rows cost a lookup.
    */
   private async withSlaFigures<
     T extends ClockSubject & {
@@ -4772,6 +5689,8 @@ export class RequestsService {
         accumulatedMs: number;
         startedAt: Date;
         pausedAt: Date | null;
+        dueAt: Date;
+        dueFixed: boolean | null;
       } | null;
     },
   >(row: T): Promise<T> {
@@ -4827,18 +5746,35 @@ export class RequestsService {
         throw error;
       },
     );
-    let receiverCanEdit = true;
-    try {
-      this.assertWorkEditable(found, actor, 'บันทึกผลงาน');
-    } catch (error) {
-      if (!(error instanceof AppError)) throw error;
-      receiverCanEdit = false;
-    }
+    const receiverCanEdit = await this.assertWorkEditable(
+      found,
+      actor,
+      'บันทึกผลงาน',
+    ).then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof AppError) return false;
+        throw error;
+      },
+    );
+    const pending = await this.pendingRoundOf(found);
     return {
       requester_can_edit: canEdit,
       receiver_can_edit: receiverCanEdit,
+      /** The step whose form the waiting approver is checking, while it is the worker's. */
+      judged_step_code:
+        pending?.judged.side === 'worker' ? pending.judged.stepCode : null,
+      /** Somebody already approved: an edit now sends it back to the first level. */
+      edit_restarts_approval:
+        pending !== null &&
+        (canEdit || receiverCanEdit) &&
+        (await this.approvals.editRestarts(
+          found,
+          pending.open,
+          answersOf(answersWithNeededBy(found), found.stepFormData),
+        )),
       locked_fields:
-        canEdit && REQUESTER_LIVE_EDIT.includes(found.status)
+        canEdit && (pending || REQUESTER_LIVE_EDIT.includes(found.status))
           ? await this.lockedFieldsFor(found)
           : {},
     };
@@ -4898,7 +5834,7 @@ export class RequestsService {
       forward: nextForward(
         flow,
         request.currentStepCode,
-        answersOf(request.formData, request.stepFormData),
+        answersOf(answersWithNeededBy(request), request.stepFormData),
       ),
       backward: backwardOptions(flow, request.currentStepCode),
       is_last: isLastStep(flow, request.currentStepCode),
@@ -4988,6 +5924,7 @@ export class RequestsService {
     if ((found as { requesterId: string }).requesterId !== actor.userId) {
       await this.sla.markResponded(id);
     }
+    await this.announceProgress(id, 'commented', actor, dto.body);
     return comment;
   }
 
@@ -5300,6 +6237,30 @@ export class RequestsService {
     return result;
   }
 
+  /** Tells the other side what just happened. A failed notice is logged: the action has committed. */
+  private async announceProgress(
+    id: string,
+    progress: RequestProgress,
+    actor: Principal | null,
+    text?: string | null,
+  ): Promise<void> {
+    try {
+      await this.notifications.requestProgress(
+        id,
+        progress,
+        actor && {
+          userId: actor.userId,
+          displayName: actor.displayName || actor.username,
+        },
+        text,
+      );
+    } catch (cause) {
+      this.logger.warn(
+        `request.${progress}_notice for ${id} not sent: ${cause instanceof Error ? cause.message : String(cause)}`,
+      );
+    }
+  }
+
   private async require(
     id: string,
     actor: Principal,
@@ -5411,6 +6372,10 @@ function snapshotOf(request: RequestWithType): Record<string, unknown> {
  * request that finished late is `late`, counted by the SLA report, not in a
  * queue of work still owed (Phase 3, 14 Dec 2026). `SlaClock` is indexed on
  * `[state, dueAt]`, so both branches are range scans.
+ *
+ * A fixed deadline (วันที่ต้องการ, 28 ธ.ค. 2569) is late by its date alone: also
+ * while paused, and not for a breach before the requester moved the date out.
+ * `dueFixed: null` is spelled out because `NOT` skips nulls in SQL.
  */
 /** A person whose name, email, username or HR staff number contains `term`. */
 export function personMatchWhere(term: string): Prisma.UserWhereInput {
@@ -5428,8 +6393,13 @@ export function personMatchWhere(term: string): Prisma.UserWhereInput {
 export function overdueClockWhere(): Prisma.SlaClockWhereInput {
   return {
     OR: [
-      { state: { in: ['running', 'paused'] }, breachedAt: { not: null } },
+      {
+        state: { in: ['running', 'paused'] },
+        breachedAt: { not: null },
+        OR: [{ dueFixed: null }, { dueFixed: false }],
+      },
       { state: 'running', dueAt: { lt: new Date() } },
+      { state: 'paused', dueFixed: true, dueAt: { lt: new Date() } },
     ],
   };
 }
@@ -5493,6 +6463,9 @@ function stuckReasonV2(status: RequestStatus): string {
   return 'คำขอนี้ไม่ได้อยู่ในขั้นตอนที่เดินต่อได้';
 }
 
+/** v2 steps another person or the system may move at the same moment. */
+const MOVED_BY_OTHERS: readonly RequestStatus[] = ['in_progress', 'approved'];
+
 /** Statuses whose v2 steps the requester, or their stand-in, holds. */
 const REQUESTER_STEP_STATUSES: readonly RequestStatus[] = [
   'draft',
@@ -5512,6 +6485,16 @@ function holderColumnsFor(status: RequestStatus, userId: string) {
     : { assigneeUserId: userId };
 }
 
+/**
+ * CD-67 — whether handing the work on answers for the receiving side. Before
+ * anyone has accepted it, not since 28 ธ.ค. 2569 (ข้อ 13): only รับเรื่อง does.
+ */
+function respondsByHandOver(
+  request: Pick<RequestWithType, 'status' | 'slaRules'>,
+): boolean {
+  return request.status !== 'submitted' || !followsSlaRules(request);
+}
+
 function holderColumnsOf(
   request: Pick<RequestWithType, 'receiverUserId' | 'assigneeUserId'>,
 ) {
@@ -5521,30 +6504,80 @@ function holderColumnsOf(
   };
 }
 
-/** The `where` of a move: only if it still stands, and is held, as it was read. */
+/**
+ * What handing work to `userId` writes about its acceptance (user decision 28
+ * ธ.ค. 2569). Under way, they press รับเรื่อง first; `handoverFromUserId` stays
+ * the last person who really held it when it is moved again before that.
+ *
+ * Nothing before the first รับเรื่อง, which is the acceptance, and nobody is
+ * asked to accept what they took for themselves.
+ */
+function handOverTo(
+  before: RequestWithType,
+  userId: string,
+  actor: Principal,
+): Partial<ReturnType<typeof handOverColumnsOf>> {
+  if (!HANDOVER_STATUSES.includes(before.status)) return {};
+  if (userId === actor.userId) return NO_HANDOVER;
+  return {
+    handoverAt: new Date(),
+    handoverFromUserId: awaitsAcceptance(before)
+      ? before.handoverFromUserId
+      : holderUserIdOf(before),
+    handoverByUserId: actor.userId,
+  };
+}
+
+function handOverColumnsOf(
+  request: Pick<
+    RequestWithType,
+    'handoverAt' | 'handoverFromUserId' | 'handoverByUserId'
+  >,
+) {
+  return {
+    handoverAt: request.handoverAt,
+    handoverFromUserId: request.handoverFromUserId,
+    handoverByUserId: request.handoverByUserId,
+  };
+}
+
+/**
+ * The `where` of a move: only if it still stands, and is held, as it was read.
+ * `handoverAt` tells one hand-over to a person from the next one to them.
+ */
 function heldAsRead(
   request: Pick<
     RequestWithType,
-    'status' | 'receiverUserId' | 'assigneeUserId'
+    'status' | 'receiverUserId' | 'assigneeUserId' | 'handoverAt'
   >,
 ) {
-  return { status: request.status, ...holderColumnsOf(request) };
+  return {
+    status: request.status,
+    ...holderColumnsOf(request),
+    handoverAt: request.handoverAt,
+  };
 }
 
 /** A conditional move that matched no row: somebody else moved it first. */
 function movedMeanwhile(
   error: unknown,
-  field: 'assignee_user_id' | 'status' | 'sub_request_ids' = 'assignee_user_id',
+  field: ChangedField = 'assignee_user_id',
 ): unknown {
   if (
     error instanceof Prisma.PrismaClientKnownRequestError &&
     error.code === 'P2025'
   ) {
-    return new AppError('CONFLICT', 'คำขอนี้เปลี่ยนไปแล้ว — โหลดหน้าใหม่', [
-      { field, reason: 'changed' },
-    ]);
+    return changedMeanwhile(field);
   }
   return error;
+}
+
+type ChangedField = 'assignee_user_id' | 'status' | 'sub_request_ids';
+
+function changedMeanwhile(field: ChangedField): AppError {
+  return new AppError('CONFLICT', 'คำขอนี้เปลี่ยนไปแล้ว — โหลดหน้าใหม่', [
+    { field, reason: 'changed' },
+  ]);
 }
 
 /** The fixed verbs a v2 flow replaces with its own steps. */
@@ -5582,6 +6615,7 @@ function assertAnswersOnly(dto: UpdateRequestDto): void {
       'ref_id',
       'receiver_user_id',
       'receiver_org_unit_id',
+      'needed_by_date',
     ] as const
   ).filter((key) => dto[key] !== undefined);
   if (!others.length) return;
@@ -5590,6 +6624,15 @@ function assertAnswersOnly(dto: UpdateRequestDto): void {
     'หลังส่งแล้วแก้ได้เฉพาะคำตอบในฟอร์ม',
     others.map((field) => ({ field, reason: 'locked_after_submit' })),
   );
+}
+
+/**
+ * What a submit writes for a request whose date is still only in its form — a
+ * draft or a return from before the column. The form itself is left as it is.
+ */
+function neededByColumn(request: RequestWithType): { neededByDate?: Date } {
+  const date = request.neededByDate ? null : neededByOf(request);
+  return date ? { neededByDate: date } : {};
 }
 
 /** The columns besides `formData` that a draft or returned edit may change. */
@@ -5618,6 +6661,25 @@ function settingChanges(
       before: before[column],
       after: after[column],
     }));
+}
+
+/** The approval a request waits on, and whose data it judges. */
+interface PendingRound {
+  readonly open: OpenRound;
+  readonly judged: JudgedData;
+}
+
+/** What an edit does to that approval; `plan` null = told about, not asked again. */
+export interface RoundEdit {
+  readonly open: OpenRound;
+  readonly plan: NewRound | null;
+}
+
+/** On the timeline: somebody had already approved and is asked again. */
+export function restartOf(round: RoundEdit | null): {
+  approval_restarted?: true;
+} {
+  return round?.plan?.restarted ? { approval_restarted: true } : {};
 }
 
 /** An update guarded by `updatedAt` that matched no row lost the race. */

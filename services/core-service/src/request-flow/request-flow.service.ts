@@ -9,6 +9,7 @@ import {
   type Flow,
   type FlowStep,
 } from '../requests/request-flow';
+import { answersWithNeededBy } from '../requests/needed-by-date';
 import { nextRequestEventSeq } from '../requests/request-event-seq';
 import {
   holderOf,
@@ -52,6 +53,7 @@ const V2_REQUEST_SELECT = {
   flowVersionId: true,
   currentStepCode: true,
   formData: true,
+  neededByDate: true,
   stepFormData: true,
 } as const;
 
@@ -178,6 +180,7 @@ export class RequestFlowService {
         flowVersionId: true,
         currentStepCode: true,
         formData: true,
+        neededByDate: true,
         stepFormData: true,
       },
     });
@@ -189,7 +192,7 @@ export class RequestFlowService {
     const next = nextForward(
       flow,
       request.currentStepCode,
-      answersOf(request.formData, request.stepFormData),
+      answersOf(answersWithNeededBy(request), request.stepFormData),
     );
     if (!next) {
       throw new AppError('REQ_STEP_INVALID', 'ขั้นนี้ไม่มีขั้นถัดไป');
@@ -368,7 +371,7 @@ export class RequestFlowService {
         ? nextForward(
             flow,
             current.code,
-            answersOf(request.formData, request.stepFormData),
+            answersOf(answersWithNeededBy(request), request.stepFormData),
           )
         : (current.returnToStepCode ?? null);
     if (!target) {

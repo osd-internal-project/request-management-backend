@@ -4,6 +4,7 @@ import { AuditWriter } from '@request-management/share';
 import { DomainEventsService } from '../events/domain-events.service';
 import { DOMAIN_EVENTS, type ApprovalEventPayload } from '../events/event-catalog';
 import { toFormFields } from '../requests/form-schema';
+import { answersWithNeededBy } from '../requests/needed-by-date';
 import { LineApprovalRepository } from './line-approval.repository';
 import { WorkflowStartRepository } from './workflow-trigger.repository';
 import {
@@ -110,7 +111,7 @@ export class LineApprovalDispatchService implements OnModuleInit {
       stepNo: String(step.stepNo),
       stepCount: String(approvalCase.stepCount),
       requesterName: people.get(request.requesterId)?.displayName,
-      summaryText: lineSummaryText(fields, asRecord(request.formData)),
+      summaryText: lineSummaryText(fields, answersWithNeededBy(request)),
       amountText: approvalCase.amount
         ? `${Number(approvalCase.amount).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${approvalCase.currency ?? 'THB'}`
         : null,

@@ -24,6 +24,26 @@ describe('CD-50 slaStatusOf — the one definition of คำขอค้าง�
     },
   );
 
+  it.each([
+    // วันที่ต้องการ (28 ธ.ค. 2569): the date decides, whatever the clock is doing
+    ['running', PAST, null, 'overdue'],
+    ['paused', PAST, null, 'overdue'],
+    ['running', FUTURE, null, 'on_track'],
+    ['paused', FUTURE, null, 'on_track'],
+    // breached once, then the requester moved the date out
+    ['running', FUTURE, PAST, 'on_track'],
+    ['met', PAST, null, 'on_time'],
+    ['breached', PAST, PAST, 'late'],
+    ['cancelled', PAST, null, 'cancelled'],
+  ] as const)(
+    'fixed deadline: %s due %s breached %s → %s',
+    (state, dueAt, breachedAt, expected) => {
+      expect(
+        slaStatusOf({ state, dueAt, breachedAt, dueFixed: true }, NOW),
+      ).toBe(expected);
+    },
+  );
+
   it('CD-50: Metabase reporting.sla_clocks computes sla_status with exactly this SQL', () => {
     const file = readFileSync(
       join(__dirname, '../../../../infra/metabase/reporting.sql'),

@@ -12,6 +12,8 @@ import { DOMAIN_EVENTS } from '../events/event-catalog';
 import { NotificationsService } from '../notifications/notifications.service';
 import { backgroundTick } from '../common/background-tick';
 import { nextRequestEventSeq } from '../requests/request-event-seq';
+import { followsSlaRules, SLA_RULES } from '../requests/request-rules';
+import type { WorkingCalendar } from './business-hours';
 import { SlaService } from './sla.service';
 import { AccessService } from '../access/access.service';
 
@@ -23,6 +25,16 @@ const SWEEP_BATCH = 200;
 const DEFAULT_TIERS = [100, 150];
 /** Lead time for a type that sets no `slaWarnHours`. */
 const DEFAULT_WARN_HOURS = 4;
+/** Since 28 ธ.ค. 2569 such a type warns at this share of the budget instead (ข้อ 2). */
+const DEFAULT_WARN_PERCENT = 75;
+
+/** Clocks whose deadline is coming: a fixed one comes while it is paused too. */
+const COUNTING_DOWN = [
+  { state: 'running' },
+  { state: 'paused', dueFixed: true },
+] satisfies Prisma.SlaClockWhereInput[];
+
+type NearClock = Prisma.SlaClockGetPayload<{ include: { request: true } }>;
 
 type BreachedClock = Prisma.SlaClockGetPayload<{
   include: {
@@ -43,7 +55,7 @@ type OverdueStep = Prisma.ApprovalStepGetPayload<{
         companyId: true;
         subjectType: true;
         requestId: true;
-        request: { select: { requestNo: true } };
+        request: { select: { requestNo: true; slaRules: true } };
       };
     };
   };
@@ -216,7 +228,7 @@ export class SlaMonitorService implements OnModuleInit, OnModuleDestroy {
     for (;;) {
       const clocks = await this.prisma.slaClock.findMany({
         where: {
-          state: 'running',
+          OR: COUNTING_DOWN,
           dueAt: { lt: at },
           ...(after ? { id: { gt: after } } : {}),
         },
@@ -289,6 +301,7 @@ export class SlaMonitorService implements OnModuleInit, OnModuleDestroy {
     for (let tier = clock.escalationLevel + 1; tier <= reached; tier += 1) {
       if (holder)
         heads.push(...(await this.headAbove(holder, tier, request.companyId)));
+      else heads.push(...(await this.headOfQueue(request, tier)));
     }
 
     const recipients = [
@@ -361,7 +374,7 @@ export class SlaMonitorService implements OnModuleInit, OnModuleDestroy {
               companyId: true,
               subjectType: true,
               requestId: true,
-              request: { select: { requestNo: true } },
+              request: { select: { requestNo: true, slaRules: true } },
             },
           },
         },
@@ -394,6 +407,7 @@ export class SlaMonitorService implements OnModuleInit, OnModuleDestroy {
       typeCode,
       step.slaHours / 2,
       step.dueAt,
+      followsSlaRules(step.case.request ?? {}),
     );
     return secondTier && at >= secondTier ? 2 : 1;
   }
@@ -462,6 +476,23 @@ export class SlaMonitorService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
+  /**
+   * Work waiting in a team's queue has no holder: the head `up` levels above it,
+   * the team's own first (ข้อ 2, 28 ธ.ค. 2569). Nobody for a request from before,
+   * or one sent to no team.
+   */
+  private async headOfQueue(
+    request: { slaRules: number | null; receiverOrgUnitId: string | null },
+    up: number,
+  ): Promise<string[]> {
+    if (!followsSlaRules(request) || !request.receiverOrgUnitId) return [];
+    return this.access.approverCandidatesOf(
+      { type: 'supervisor', up },
+      // Nobody is ruled out: a head who raised it still runs the queue it is in.
+      { requesterId: '', orgUnitId: request.receiverOrgUnitId },
+    );
+  }
+
   /** Approaching the deadline — a nudge to whoever holds the work, before it is a breach. */
   private async warnNearDue(at: Date): Promise<number> {
     const custom = await this.prisma.requestType.findMany({
@@ -470,12 +501,13 @@ export class SlaMonitorService implements OnModuleInit, OnModuleDestroy {
       select: { slaWarnHours: true },
     });
 
-    // One pass per distinct lead time; null is every type left on the default.
+    // One pass per distinct lead time; null is every type left on the default,
+    // which counts hours for a request from before 28 ธ.ค. 2569 only.
     let total = await this.warnWithin(at, null);
     for (const { slaWarnHours } of custom) {
       total += await this.warnWithin(at, slaWarnHours);
     }
-    return total;
+    return total + (await this.warnPastShare(at));
   }
 
   private async warnWithin(
@@ -489,48 +521,108 @@ export class SlaMonitorService implements OnModuleInit, OnModuleDestroy {
     for (;;) {
       const clocks = await this.prisma.slaClock.findMany({
         where: {
-          state: 'running',
+          OR: COUNTING_DOWN,
           dueAt: { gte: at, lt: horizon },
           warnedAt: null,
-          request: { requestType: { slaWarnHours: warnHours } },
+          request: {
+            requestType: { slaWarnHours: warnHours },
+            ...(warnHours === null ? { slaRules: null } : {}),
+          },
         },
         include: { request: true },
         take: SWEEP_BATCH,
       });
 
-      for (const clock of clocks) {
-        await this.prisma.slaClock.update({
-          where: { requestId: clock.requestId },
-          data: { warnedAt: at },
-        });
-
-        const holder =
-          clock.request.assigneeUserId ?? clock.request.receiverUserId;
-        if (holder) {
-          await this.notifications.slaWarning(
-            holder,
-            clock.request.companyId,
-            clock.request.id,
-            clock.request.requestNo,
-          );
-        }
-
-        await this.domainEvents.emit({
-          name: DOMAIN_EVENTS.slaWarning,
-          payload: {
-            company_id: clock.request.companyId,
-            request_id: clock.request.id,
-            request_no: clock.request.requestNo,
-            due_at: clock.dueAt.toISOString(),
-          },
-        });
-      }
+      for (const clock of clocks) await this.warnOne(clock, at);
 
       total += clocks.length;
       if (clocks.length < SWEEP_BATCH) break;
     }
 
     return total;
+  }
+
+  /**
+   * Types with no lead time of their own: once `DEFAULT_WARN_PERCENT` of the budget
+   * — or of the time to a fixed date — is used. Judged clock by clock, so it pages
+   * by id: the ones not due a warning stay in the query.
+   */
+  private async warnPastShare(at: Date): Promise<number> {
+    const calendars = new Map<string, WorkingCalendar>();
+    let total = 0;
+    let after: string | undefined;
+
+    for (;;) {
+      const clocks = await this.prisma.slaClock.findMany({
+        where: {
+          OR: COUNTING_DOWN,
+          dueAt: { gte: at },
+          warnedAt: null,
+          request: {
+            requestType: { slaWarnHours: null },
+            slaRules: { gte: SLA_RULES },
+          },
+          ...(after ? { id: { gt: after } } : {}),
+        },
+        include: { request: { include: { requestType: true } } },
+        orderBy: { id: 'asc' },
+        take: SWEEP_BATCH,
+      });
+
+      for (const clock of clocks) {
+        const { companyId } = clock.request;
+        const calendar =
+          calendars.get(companyId) ??
+          (await this.sla.calendarOf(this.prisma, companyId));
+        calendars.set(companyId, calendar);
+
+        const used = await this.sla.percentUsed(
+          this.prisma,
+          clock,
+          at,
+          calendar,
+        );
+        if (used === null || used < DEFAULT_WARN_PERCENT) continue;
+        await this.warnOne(clock, at);
+        total += 1;
+      }
+
+      if (clocks.length < SWEEP_BATCH) break;
+      after = clocks[clocks.length - 1].id;
+    }
+
+    return total;
+  }
+
+  /** Marks the clock warned, then tells the holder, or the head of the queue it is in. */
+  private async warnOne(clock: NearClock, at: Date): Promise<void> {
+    const { request, dueAt } = clock;
+    await this.prisma.slaClock.update({
+      where: { requestId: clock.requestId },
+      data: { warnedAt: at },
+    });
+
+    const holder = request.assigneeUserId ?? request.receiverUserId;
+    const recipients = holder ? [holder] : await this.headOfQueue(request, 1);
+    for (const userId of recipients) {
+      await this.notifications.slaWarning(
+        userId,
+        request.companyId,
+        request.id,
+        request.requestNo,
+        { dueAt, at },
+      );
+    }
+
+    await this.domainEvents.emit({
+      name: DOMAIN_EVENTS.slaWarning,
+      payload: {
+        company_id: request.companyId,
+        request_id: request.id,
+        request_no: request.requestNo,
+        due_at: dueAt.toISOString(),
+      },
+    });
   }
 
   /** The timeline must show that the system acted, not just the people. */
