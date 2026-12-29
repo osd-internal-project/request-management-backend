@@ -1,0 +1,105 @@
+import {
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { backgroundTick } from '../common/background-tick';
+import { NotificationsService } from '../notifications/notifications.service';
+import { CallLogRepository } from './coordination.repositories';
+
+const DEFAULT_INTERVAL_MS = 60_000;
+/** เตือนก่อนถึงวันติดตาม 15 นาที (ผู้ใช้อนุมัติ P9). */
+export const REMIND_BEFORE_MS = 15 * 60_000;
+const BATCH = 200;
+
+interface Due {
+  id: string;
+  companyId: string;
+  callLogNo: string;
+  subject: string;
+  followUpAt: Date;
+  ownerUserId: string;
+  customer: { nameTh: string } | null;
+  unlistedCustomerName: string | null;
+}
+
+/**
+ * เตือนผู้บันทึกก่อนถึงวันติดตาม รวมใบที่ปิดแล้วแต่ยังตั้งวันไว้. `followUpNotifiedAt`
+ * จองก่อนส่ง จึงเตือนครั้งเดียวแม้มีหลาย instance เลื่อนวันแล้วเตือนใหม่.
+ */
+@Injectable()
+export class CallLogFollowUpService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(CallLogFollowUpService.name);
+  private timer: NodeJS.Timeout | null = null;
+
+  constructor(
+    private readonly callLogs: CallLogRepository,
+    private readonly notifications: NotificationsService,
+    private readonly config: ConfigService,
+  ) {}
+
+  onModuleInit(): void {
+    const interval =
+      this.config.get<number>('coordination.followUpIntervalMs') ??
+      DEFAULT_INTERVAL_MS;
+    if (interval <= 0) return;
+    this.timer = setInterval(
+      backgroundTick(this.logger, 'Call log follow-ups', () => this.sweep()),
+      interval,
+    );
+    this.timer.unref?.();
+  }
+
+  onModuleDestroy(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+
+  async sweep(now: Date = new Date()): Promise<{ reminded: number }> {
+    const due = (await this.callLogs.findMany({
+      where: {
+        status: { not: 'cancelled' },
+        ownerUserId: { not: null },
+        followUpNotifiedAt: null,
+        followUpAt: { lte: new Date(now.getTime() + REMIND_BEFORE_MS) },
+      },
+      orderBy: { followUpAt: 'asc' },
+      take: BATCH,
+      select: {
+        id: true,
+        companyId: true,
+        callLogNo: true,
+        subject: true,
+        followUpAt: true,
+        ownerUserId: true,
+        customer: { select: { nameTh: true } },
+        unlistedCustomerName: true,
+      },
+    })) as unknown as Due[];
+
+    let reminded = 0;
+    for (const row of due) {
+      const { count } = await this.callLogs.updateMany({
+        where: {
+          id: row.id,
+          companyId: row.companyId,
+          followUpAt: row.followUpAt,
+          followUpNotifiedAt: null,
+        },
+        data: { followUpNotifiedAt: now },
+      });
+      if (count !== 1) continue;
+      await this.notifications.callLogFollowUp(row.ownerUserId, row.companyId, {
+        id: row.id,
+        callLogNo: row.callLogNo,
+        subject: row.subject,
+        customer: row.customer?.nameTh ?? row.unlistedCustomerName,
+        followUpAt: row.followUpAt,
+      });
+      reminded += 1;
+    }
+    return { reminded };
+  }
+}

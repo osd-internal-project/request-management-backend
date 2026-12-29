@@ -58,3 +58,55 @@ export class TicketSymptomRepository extends BaseRepository<
     return client.ticketSymptom;
   }
 }
+
+@Injectable()
+export class CallLogRepository extends BaseRepository<
+  PrismaService['callLog']
+> {
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
+
+  protected delegate(client: TQueryClient) {
+    return client.callLog;
+  }
+}
+
+@Injectable()
+export class CallLogEventRepository extends BaseRepository<
+  PrismaService['callLogEvent']
+> {
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
+
+  protected delegate(client: TQueryClient) {
+    return client.callLogEvent;
+  }
+}
+
+@Injectable()
+export class CallLogCommentRepository extends BaseRepository<
+  PrismaService['callLogComment']
+> {
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
+
+  protected delegate(client: TQueryClient) {
+    return client.callLogComment;
+  }
+}
+
+@Injectable()
+export class CallLogAttachmentRepository extends BaseRepository<
+  PrismaService['callLogAttachment']
+> {
+  constructor(prisma: PrismaService) {
+    super(prisma);
+  }
+
+  protected delegate(client: TQueryClient) {
+    return client.callLogAttachment;
+  }
+}

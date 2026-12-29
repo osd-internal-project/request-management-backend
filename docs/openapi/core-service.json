@@ -39104,6 +39104,770 @@
         ]
       }
     },
+    "/api/v1/call-logs": {
+      "get": {
+        "operationId": "CallLogsController_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "เลขหน้าที่ต้องการ เริ่มที่ 1",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "page_size",
+            "required": false,
+            "in": "query",
+            "description": "จำนวนรายการต่อหน้า",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "sort",
+            "required": false,
+            "in": "query",
+            "description": "`sort=field` เรียงขึ้น, `sort=-field` เรียงลง",
+            "schema": {
+              "example": "-createdAt",
+              "type": "string",
+              "pattern": "^-?[a-zA-Z_][a-zA-Z0-9_]*$"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tab",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "mine",
+                "all"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "pending",
+                  "new",
+                  "closed",
+                  "cancelled"
+                ],
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "type_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "channel_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "customer_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "รายการ Call log พร้อมจำนวนของแต่ละแท็บ",
+        "tags": [
+          "call-logs"
+        ],
+        "x-permission": [
+          "calllog.read"
+        ]
+      },
+      "post": {
+        "operationId": "CallLogsController_create",
+        "parameters": [
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordCallLogDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "บันทึก Call log แล้วปิดหรือเก็บไว้ติดตาม",
+        "tags": [
+          "call-logs"
+        ],
+        "x-permission": [
+          "calllog.manage"
+        ]
+      }
+    },
+    "/api/v1/call-logs/{id}": {
+      "get": {
+        "operationId": "CallLogsController_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "รายละเอียด ความเห็น ไฟล์ และไทม์ไลน์",
+        "tags": [
+          "call-logs"
+        ],
+        "x-permission": [
+          "calllog.read"
+        ]
+      },
+      "patch": {
+        "operationId": "CallLogsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCallLogDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "แก้ทุกช่อง หลังปิดต้องใส่เหตุผล",
+        "tags": [
+          "call-logs"
+        ],
+        "x-permission": [
+          "calllog.manage"
+        ]
+      }
+    },
+    "/api/v1/call-logs/{id}/close": {
+      "post": {
+        "operationId": "CallLogsController_close",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseCallLogDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ปิดพร้อมผลลัพธ์",
+        "tags": [
+          "call-logs"
+        ],
+        "x-permission": [
+          "calllog.manage"
+        ]
+      }
+    },
+    "/api/v1/call-logs/{id}/cancel": {
+      "post": {
+        "operationId": "CallLogsController_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelCallLogDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ยกเลิกใบที่บันทึกผิด พร้อมเหตุผล",
+        "tags": [
+          "call-logs"
+        ],
+        "x-permission": [
+          "calllog.manage"
+        ]
+      }
+    },
+    "/api/v1/call-logs/{id}/follow-up": {
+      "post": {
+        "operationId": "CallLogsController_setFollowUp",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetFollowUpDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ตั้งหรือเลื่อนวันติดตาม",
+        "tags": [
+          "call-logs"
+        ],
+        "x-permission": [
+          "calllog.manage"
+        ]
+      }
+    },
+    "/api/v1/call-logs/{id}/followed-up": {
+      "post": {
+        "operationId": "CallLogsController_followedUp",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowedUpDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ติดตามแล้วหลังปิด พร้อมผลการติดตาม",
+        "tags": [
+          "call-logs"
+        ],
+        "x-permission": [
+          "calllog.manage"
+        ]
+      }
+    },
+    "/api/v1/call-logs/{id}/comments": {
+      "post": {
+        "operationId": "CallLogsController_comment",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CallLogCommentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ใส่ความเห็น ทุกคนที่เห็นใบใส่ได้",
+        "tags": [
+          "call-logs"
+        ],
+        "x-permission": [
+          "calllog.read"
+        ]
+      }
+    },
+    "/api/v1/call-logs/{id}/attachments": {
+      "post": {
+        "operationId": "CallLogsController_attach",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "files"
+                ],
+                "properties": {
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "binary"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "แนบไฟล์ ครั้งละไม่เกิน 10 ไฟล์ ไฟล์ละไม่เกิน 25 MB",
+        "tags": [
+          "call-logs"
+        ],
+        "x-permission": [
+          "calllog.manage"
+        ]
+      }
+    },
+    "/api/v1/call-logs/{id}/attachments/{fileId}": {
+      "get": {
+        "operationId": "CallLogsController_download",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ดาวน์โหลดไฟล์",
+        "tags": [
+          "call-logs"
+        ],
+        "x-permission": [
+          "calllog.read"
+        ]
+      },
+      "delete": {
+        "operationId": "CallLogsController_removeFile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ลบไฟล์ของตัวเองก่อนปิด",
+        "tags": [
+          "call-logs"
+        ],
+        "x-permission": [
+          "calllog.manage"
+        ]
+      }
+    },
+    "/api/v1/coordination/form-options": {
+      "get": {
+        "operationId": "CoordinationLookupsController_formOptions",
+        "parameters": [
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ประเภท ช่องทาง และสินค้า/บริการที่เปิดใช้",
+        "tags": [
+          "coordination"
+        ]
+      }
+    },
+    "/api/v1/coordination/customers/{id}": {
+      "get": {
+        "operationId": "CoordinationLookupsController_customer",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ลูกค้าที่เลือก: ผู้ติดต่อ ที่อยู่ สัญญา อุปกรณ์ และ Call log ล่าสุด",
+        "tags": [
+          "coordination"
+        ],
+        "x-permission": [
+          "crm.customer.read"
+        ],
+        "x-sensitive-resource": "customer"
+      }
+    },
     "/api/v1/admin/coordination/options": {
       "get": {
         "operationId": "CoordinationSettingsController_listOptions",
@@ -58643,6 +59407,213 @@
             "type": "boolean"
           }
         }
+      },
+      "RecordCallLogDto": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "enum": [
+              "close",
+              "follow"
+            ],
+            "type": "string"
+          },
+          "result": {
+            "maxLength": 5000,
+            "type": "string"
+          },
+          "follow_up_at": {},
+          "type_id": {},
+          "channel_id": {},
+          "contacted_at": {},
+          "subject": {
+            "maxLength": 255,
+            "type": "string",
+            "minLength": 1
+          },
+          "detail": {
+            "maxLength": 5000,
+            "type": "string"
+          },
+          "customer_id": {},
+          "unlisted_customer_name": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "location_id": {},
+          "location_text": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "contact_id": {},
+          "contact_name": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "contact_phone": {
+            "maxLength": 50,
+            "type": "string"
+          },
+          "contact_email": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "caller_name": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "caller_phone": {
+            "maxLength": 50,
+            "type": "string"
+          },
+          "caller_email": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "work_type_id": {},
+          "asset_id": {},
+          "contract_id": {},
+          "distance": {
+            "maximum": 99999,
+            "minimum": 0,
+            "type": "number"
+          },
+          "appointment_at": {}
+        },
+        "required": [
+          "contacted_at",
+          "outcome",
+          "subject",
+          "type_id"
+        ]
+      },
+      "UpdateCallLogDto": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "maxLength": 5000,
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "type_id": {},
+          "channel_id": {},
+          "contacted_at": {},
+          "subject": {
+            "maxLength": 255,
+            "type": "string",
+            "minLength": 1
+          },
+          "detail": {
+            "maxLength": 5000,
+            "type": "string"
+          },
+          "customer_id": {},
+          "unlisted_customer_name": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "location_id": {},
+          "location_text": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "contact_id": {},
+          "contact_name": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "contact_phone": {
+            "maxLength": 50,
+            "type": "string"
+          },
+          "contact_email": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "caller_name": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "caller_phone": {
+            "maxLength": 50,
+            "type": "string"
+          },
+          "caller_email": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "work_type_id": {},
+          "asset_id": {},
+          "contract_id": {},
+          "distance": {
+            "maximum": 99999,
+            "minimum": 0,
+            "type": "number"
+          },
+          "appointment_at": {}
+        },
+        "required": [
+          "contacted_at",
+          "subject",
+          "type_id"
+        ]
+      },
+      "CloseCallLogDto": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "maxLength": 5000,
+            "type": "string"
+          }
+        }
+      },
+      "CancelCallLogDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "SetFollowUpDto": {
+        "type": "object",
+        "properties": {
+          "follow_up_at": {}
+        },
+        "required": [
+          "follow_up_at"
+        ]
+      },
+      "FollowedUpDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "maxLength": 5000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ]
+      },
+      "CallLogCommentDto": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "maxLength": 2000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "body"
+        ]
       },
       "CreateOptionDto": {
         "type": "object",

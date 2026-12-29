@@ -2135,6 +2135,39 @@ export class NotificationsService {
     });
   }
 
+  /** Call log ที่ผู้บันทึกตั้งวันติดตามไว้ ใกล้ถึงเวลา. */
+  async callLogFollowUp(
+    userId: string,
+    companyId: string,
+    callLog: {
+      id: string;
+      callLogNo: string;
+      subject: string;
+      customer: string | null;
+      followUpAt: Date;
+    },
+  ): Promise<void> {
+    await this.emit({
+      userId,
+      companyId,
+      eventType: 'coordination.call_log.follow_up',
+      values: {
+        call_log_no: callLog.callLogNo,
+        subject: callLog.subject,
+        customer_name: callLog.customer ?? 'ไม่ระบุลูกค้า',
+        follow_up_at: callLog.followUpAt.toLocaleString('th-TH', {
+          timeZone: 'Asia/Bangkok',
+          day: 'numeric',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+      },
+      resourceType: 'call_log',
+      resourceId: callLog.id,
+    });
+  }
+
   /** CD-53 — an open SAP invoice has passed one of the rule's overdue steps. */
   async invoiceOverdue(
     userId: string,
