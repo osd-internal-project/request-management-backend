@@ -20,21 +20,37 @@ const sourceOf = (property: unknown) =>
     ? property['x-options-source']
     : null;
 
+/** An answer picked from a master list, and where it stands: `cost_center`, `lines[0].cost_center`. */
+interface PickedValue {
+  readonly field: string;
+  readonly value: string;
+}
+
 /** Every answer given to a field (or table column) that picks from `source`. */
-export function valuesFrom(schema: unknown, formData: unknown, source: string): string[] {
+export function pickedFrom(schema: unknown, formData: unknown, source: string): PickedValue[] {
   const data = isObject(formData) ? formData : {};
-  const values: unknown[] = [];
+  const picked: { field: string; value: unknown }[] = [];
   for (const [key, property] of Object.entries(propertiesOf(schema))) {
-    if (sourceOf(property) === source) values.push(data[key]);
+    if (sourceOf(property) === source) picked.push({ field: key, value: data[key] });
     if (!isObject(property) || property.type !== 'array' || !Array.isArray(data[key])) continue;
     const columns = Object.entries(propertiesOf(property.items))
       .filter(([, cell]) => sourceOf(cell) === source)
       .map(([column]) => column);
-    for (const row of data[key] as unknown[]) {
-      if (isObject(row)) columns.forEach((column) => values.push(row[column]));
-    }
+    (data[key] as unknown[]).forEach((row, index) => {
+      if (!isObject(row)) return;
+      for (const column of columns) {
+        picked.push({ field: `${key}[${index}].${column}`, value: row[column] });
+      }
+    });
   }
-  return [...new Set(values.filter((v): v is string => typeof v === 'string' && v !== ''))];
+  return picked.filter(
+    (pick): pick is PickedValue => typeof pick.value === 'string' && pick.value !== '',
+  );
+}
+
+/** The distinct answers picked from `source`. */
+export function valuesFrom(schema: unknown, formData: unknown, source: string): string[] {
+  return [...new Set(pickedFrom(schema, formData, source).map((pick) => pick.value))];
 }
 
 /** Checks, at submit, that answers picked from a master list are still in it. */
@@ -55,7 +71,9 @@ export class FormOptionSources {
       throw new AppError(
         'VALIDATION_FAILED',
         `ไม่พบใน${source.label} หรือถูกปิดใช้งานแล้ว: ${unknown.join(', ')}`,
-        unknown.map((value) => ({ field: source.name, reason: value })),
+        pickedFrom(schema, formData, source.name)
+          .filter((pick) => unknown.includes(pick.value))
+          .map((pick) => ({ field: pick.field, reason: `ไม่พบใน${source.label}: ${pick.value}` })),
       );
     }
   }

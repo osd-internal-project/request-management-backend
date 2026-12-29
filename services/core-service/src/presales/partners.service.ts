@@ -31,6 +31,8 @@ import {
   type PartnerFileCategory,
   type PartnerProfileInput,
 } from './partner-rules';
+import { DocumentNumbersService } from '../run-number/document-numbers.service';
+import { FileRegistry } from '../files/file-registry.service';
 
 export const MAX_PARTNER_FILE_BYTES = 25 * 1024 * 1024;
 export const MAX_PARTNER_FILES = 50;
@@ -47,6 +49,7 @@ interface UploadedFile {
 
 interface PartnerRow {
   id: string;
+  runNo: string | null;
   companyId: string;
   vendorCode: string;
   vendorNameSeen: string;
@@ -60,6 +63,7 @@ interface PartnerRow {
 
 const PARTNER_SELECT = {
   id: true,
+  runNo: true,
   companyId: true,
   vendorCode: true,
   vendorNameSeen: true,
@@ -106,6 +110,8 @@ export class PartnersService {
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
+    private readonly numbers: DocumentNumbersService,
+    private readonly registry: FileRegistry,
   ) {}
 
   // --- reading ------------------------------------------------------------------
@@ -134,6 +140,7 @@ export class PartnersService {
     const items = rows
       .map(({ vendor, profile }) => ({
         code: vendor?.code ?? profile?.vendorCode ?? '',
+        run_no: profile?.runNo ?? null,
         name: vendor?.name ?? profile?.vendorNameSeen ?? '',
         taxId: vendor?.taxId ?? null,
         active: vendor?.active ?? null,
@@ -191,8 +198,9 @@ export class PartnersService {
             sizeBytes: true,
             uploadedBy: true,
             uploadedAt: true,
+            storageKey: true,
           },
-        })) as unknown[])
+        })) as { storageKey: string }[])
       : [];
     const now = today();
     return {
@@ -204,6 +212,7 @@ export class PartnersService {
       can_manage: this.canManage(actor),
       profile: {
         exists: !!profile,
+        run_no: profile?.runNo ?? null,
         summary: profile?.summary ?? '',
         brands: readBrands(profile?.brands).map((row) => ({
           ...row,
@@ -216,7 +225,7 @@ export class PartnersService {
         updatedAt: profile?.updatedAt ?? null,
         updatedBy: profile?.updatedBy ?? null,
       },
-      files,
+      files: await this.registry.numbered(companyId, files),
     };
   }
 
@@ -243,6 +252,9 @@ export class PartnersService {
       contacts: cleaned.contacts as unknown as Prisma.InputJsonValue,
       vendorNameSeen: vendor?.name ?? existing?.vendorNameSeen ?? '',
     };
+    const runNo = existing
+      ? null
+      : await this.numbers.next('PARTNER', companyId);
 
     await this.transactions.execute(async (prisma) => {
       const saved = existing
@@ -258,6 +270,7 @@ export class PartnersService {
               data: {
                 ...data,
                 companyId,
+                runNo,
                 vendorCode: code,
                 createdBy: actor.userId,
               },
@@ -333,12 +346,19 @@ export class PartnersService {
 
     const fileName = safeFileName(file.originalname);
     const storageKey = `partners/${profile.id}/${randomUUID()}/${fileName}`;
-    await this.storage.put(storageKey, file.buffer, {
-      contentType: file.mimetype || 'application/octet-stream',
-      size: file.size,
+    const stored = await this.registry.store(this.storage, {
+      companyId: companyId,
+      group: 'PARTNER',
+      sourceId: profile.id,
+      storageKey,
+      fileName,
+      mimeType: file.mimetype || 'application/octet-stream',
+      content: file.buffer,
+      uploadedBy: actor.userId,
     });
     try {
       await this.transactions.execute(async (prisma) => {
+        await this.registry.register(stored, { prisma });
         const created = (await this.files.create(
           {
             data: {
@@ -365,6 +385,7 @@ export class PartnersService {
               fileId: created.id,
               category: kind,
               fileName,
+              fileNo: stored.fileNo,
               sizeBytes: file.size,
             },
           },
@@ -405,6 +426,11 @@ export class PartnersService {
         { where: { id: file.id }, data: { deletedAt: new Date() } },
         { prisma },
       );
+      const fileNo = await this.registry.markDeleted(
+        actor.activeCompanyId,
+        file.storageKey,
+        { prisma },
+      );
       await this.audit.record(
         {
           eventType: 'presales.partner.file_removed',
@@ -412,7 +438,7 @@ export class PartnersService {
           ...auditActor(actor),
           resourceType: 'presales_partner',
           resourceId: file.partnerId,
-          before: { fileId: file.id, fileName: file.fileName },
+          before: { fileId: file.id, fileName: file.fileName, fileNo },
         },
         { prisma },
       );

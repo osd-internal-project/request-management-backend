@@ -13,9 +13,44 @@ export const RUN_NUMBER_DOC_TYPES = [
   'ADVANCE',
   'PETTY_CASH',
   'PETTY_REPLENISH',
+  'KB_ARTICLE',
+  'SERVICE_PROBLEM',
+  'SERVICE_REPORT',
+  'CONTRACT',
+  'PARTNER',
+  'CAMPAIGN',
+  'SOLUTION',
+  'BRAND_ASSET',
+  'CONTENT',
+  'COMPANY_DOCUMENT',
+  'CARE_CONVERSATION',
+  'ACCEPTANCE_CERTIFICATE',
+  'INSTALLMENT_INVOICE',
+  'SERVICE_BILLING',
+  'SERVICE_CLAIM',
+  'SALES_HANDOVER',
+  'SERVICE_HANDOVER',
+  'LEAVE',
+  'TIMESHEET',
+  'FILE',
 ] as const;
 
 export type RunNumberDocType = (typeof RUN_NUMBER_DOC_TYPES)[number];
+
+/**
+ * ไฟล์แนบ — `scopeKey` คือรหัสกลุ่มเจ้าของไฟล์ (`run-number-groups.ts`).
+ * ชนิดเดียวที่ไม่มีรูปแบบสำรองในโค้ด: ผู้ใช้ตั้งเอง ยังไม่ตั้ง = ยังไม่มีเลข.
+ */
+export const FILE_DOC_TYPE = 'FILE';
+
+/** `audit_logs.eventType` ของเลข default ที่ออกตอนระบบเลขรันล่ม. */
+export const RUN_NUMBER_DEFAULT_USED = 'run_number.default_used';
+
+/** ชนิดที่มีรูปแบบสำรองใน `RUN_NUMBER_FALLBACK`. */
+export type RunNumberFallbackDocType = Exclude<
+  RunNumberDocType,
+  typeof FILE_DOC_TYPE
+>;
 
 export function isRunNumberDocType(value: string): value is RunNumberDocType {
   return (RUN_NUMBER_DOC_TYPES as readonly string[]).includes(value);

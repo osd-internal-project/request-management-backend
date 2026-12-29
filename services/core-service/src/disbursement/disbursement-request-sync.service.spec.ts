@@ -304,6 +304,31 @@ describe('disbursement v3 — created when accounting has received the approved 
     expect(data.sourceSnapshot).toMatchObject({ flowVersionId: 'flow-v3', formData: V3_REQUEST.formData });
   });
 
+  it('takes the day it is needed from the request, whose form no longer has it (28 ธ.ค. 2569)', async () => {
+    const { handlers, tx } = harness(null, { ...V3_REQUEST, neededByDate: new Date('2027-01-10T00:00:00.000Z') });
+    await handlers['request.step.entered'](enterWork);
+    const data = createData(tx);
+    expect(data.neededBy).toEqual(new Date('2027-01-10T00:00:00.000Z'));
+    expect(data.sourceSnapshot).toMatchObject({ neededByDate: '2027-01-10' });
+  });
+
+  it('falls back to the form of a request from before the column, and prefers the column when both are there', async () => {
+    const old = { ...REQUEST, status: 'submitted', flowVersionId: null };
+    const fromForm = harness(null, { ...old, neededByDate: null });
+    await fromForm.handlers['request.submitted']({ payload: { request_id: 'req-1' } });
+    expect(createData(fromForm.tx).neededBy).toEqual(new Date('2026-09-05T00:00:00.000Z'));
+
+    const moved = harness(null, { ...old, neededByDate: new Date('2026-09-20T00:00:00.000Z') });
+    await moved.handlers['request.submitted']({ payload: { request_id: 'req-1' } });
+    expect(createData(moved.tx).neededBy).toEqual(new Date('2026-09-20T00:00:00.000Z'));
+  });
+
+  it('leaves it empty for a petty cash request with no date', async () => {
+    const { handlers, tx } = harness(null, { ...V3_REQUEST, typeCode: 'FI06', neededByDate: null });
+    await handlers['request.step.entered'](enterWork);
+    expect(createData(tx).neededBy).toBeNull();
+  });
+
   it('creates nothing at the earlier steps (head, executive, receive)', async () => {
     const { handlers, tx } = harness(null, { ...V3_REQUEST, status: 'submitted', currentStepCode: 'RECEIVE' });
     await handlers['request.step.entered']({ payload: { request_id: 'req-1', step_code: 'RECEIVE', status: 'submitted' } });

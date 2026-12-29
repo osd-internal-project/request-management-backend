@@ -11,6 +11,10 @@ import {
 import { AuthModule } from '../auth/auth.module';
 import { NoFileStorage } from '../common/no-file-storage';
 import { ExternalContractsController } from './contracts.controller';
+import {
+  FilesModule,
+  RunNumberClientModule,
+} from '@request-management/core-service';
 
 /**
  * `api/v1/legal/*` — the contract repository, read from outside.
@@ -21,7 +25,7 @@ import { ExternalContractsController } from './contracts.controller';
  * the CRM domain module.
  */
 @Module({
-  imports: [CrmModule, AuthModule],
+  imports: [FilesModule, RunNumberClientModule, CrmModule, AuthModule],
   controllers: [ExternalContractsController],
   providers: [
     LegalContractsService,

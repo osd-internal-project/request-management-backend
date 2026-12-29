@@ -6,12 +6,14 @@ import {
   AuditWriter,
   auditActor,
   OBJECT_STORAGE,
+  PrismaTransactionService,
 } from '@request-management/share';
 import type { ObjectStorage, Principal } from '@request-management/share';
 import { EVIDENCE_TYPES, MAX_EVIDENCE_BYTES } from '../pm/milestones.service';
 import { safeFileName } from '../requests/attachments.service';
 import { CampaignSpendRepository } from '../crm/sales.repositories';
 import { CampaignPlanService } from './campaign-plan.service';
+import { FileRegistry } from '../files/file-registry.service';
 
 /**
  * CD-268 — the receipt behind a campaign spend (PDF or image, one per spend;
@@ -25,6 +27,8 @@ export class CampaignReceiptsService {
     private readonly spends: CampaignSpendRepository,
     private readonly audit: AuditWriter,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
+    private readonly registry: FileRegistry,
+    private readonly transactions: PrismaTransactionService,
   ) {}
 
   async attach(
@@ -57,18 +61,33 @@ export class CampaignReceiptsService {
     }
     const name = safeFileName(file.originalname);
     const key = `campaigns/${spend.campaignId}/spends/${spendId}/${randomUUID()}/${name}`;
-    await this.storage.put(key, file.buffer, {
-      contentType: file.mimetype,
-      size: file.size,
+    const stored = await this.registry.store(this.storage, {
+      companyId: spend.companyId,
+      group: 'CAMPAIGN',
+      sourceId: spend.campaignId,
+      storageKey: key,
+      fileName: name,
+      mimeType: file.mimetype,
+      content: file.buffer,
+      uploadedBy: actor.userId,
     });
     try {
-      await this.spends.update({
-        where: { id: spendId },
-        data: {
-          receiptKey: key,
-          receiptName: name,
-          receiptType: file.mimetype,
-        },
+      await this.transactions.execute(async (prisma) => {
+        await this.registry.register(stored, { prisma });
+        await this.registry.markDeleted(spend.companyId, spend.receiptKey, {
+          prisma,
+        });
+        await this.spends.update(
+          {
+            where: { id: spendId },
+            data: {
+              receiptKey: key,
+              receiptName: name,
+              receiptType: file.mimetype,
+            },
+          },
+          { prisma },
+        );
       });
     } catch (error) {
       await this.storage.remove(key).catch(() => undefined);
@@ -83,7 +102,7 @@ export class CampaignReceiptsService {
       ...auditActor(actor),
       resourceType: 'campaign',
       resourceId: spend.campaignId,
-      after: { spendId, fileName: name },
+      after: { spendId, fileName: name, fileNo: stored.fileNo },
     });
     return this.plans.plan(actor, spend.campaignId);
   }

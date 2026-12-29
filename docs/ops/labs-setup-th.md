@@ -72,7 +72,7 @@ sudo -u github-runner bash scripts/check-labs-env.sh /etc/request-management/.fr
 
 ## 3. push
 
-push ทั้งสองรีโปขึ้น branch `deploys/labs`
+push ทั้งสองรีโปขึ้น branch `deploy/labs`
 
 ---
 

@@ -29,15 +29,12 @@ export const ErrorCatalog = {
   /** Someone saved the request after the caller loaded it; reload, then edit. */
   REQ_STALE: HttpStatus.CONFLICT,
   /**
-   * A parent request still has children running. 409 rather than 422: the
-   * request is valid, the moment is wrong, and it becomes right on its own
-   * once the children close.
+   * Cancelling a request with sub-requests still open under it, without saying
+   * whether they go too. `details` names them; send `sub_requests`.
    */
-  REQ_CHILDREN_OPEN: HttpStatus.CONFLICT,
+  REQ_SUB_CHOICE_REQUIRED: HttpStatus.CONFLICT,
   /** The step named is not where the request is, or not reachable from it. */
   REQ_STEP_INVALID: HttpStatus.CONFLICT,
-  /** A required sub request from the type's checklist was never raised. */
-  REQ_SUB_REQUEST_MISSING: HttpStatus.CONFLICT,
   REQ_TYPE_INACTIVE: HttpStatus.UNPROCESSABLE_ENTITY,
   ORG_SUPERVISOR_MISSING: HttpStatus.UNPROCESSABLE_ENTITY,
   APV_NOT_YOUR_TURN: HttpStatus.CONFLICT,
@@ -137,6 +134,11 @@ export const ErrorCatalog = {
    */
   RUN_NUMBER_SETTING_IN_USE: HttpStatus.CONFLICT,
   /**
+   * ยังไม่มีใครตั้งรูปแบบเลขของไฟล์กลุ่มนี้ — ไม่ใช่ระบบเลขรันล่ม.
+   * เกิดกับ `FILE` เท่านั้น ชนิดอื่นมีรูปแบบสำรองในโค้ด.
+   */
+  RUN_NUMBER_NOT_CONFIGURED: HttpStatus.CONFLICT,
+  /**
    * CD-76: the action does not fit the quotation's status — editing a version
    * that was already submitted or sent, sending one not yet approved, etc.
    * A sent quotation is never edited; the answer is a new version.
@@ -197,12 +199,14 @@ export class AppError extends Error {
     readonly code: ErrorCode,
     message: string,
     readonly details: readonly ErrorDetail[] = [],
+    /** For the one case where the contract answers a code with another status. */
+    private readonly status?: HttpStatus,
   ) {
     super(message);
     this.name = 'AppError';
   }
 
   get httpStatus(): HttpStatus {
-    return ErrorCatalog[this.code];
+    return this.status ?? ErrorCatalog[this.code];
   }
 }

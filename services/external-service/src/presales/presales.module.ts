@@ -11,6 +11,10 @@ import { AuthModule } from '../auth/auth.module';
 import { NoFileStorage } from '../common/no-file-storage';
 import { ExternalPresalesWorkflowController } from './presales-workflow.controller';
 import { ExternalSolutionsController } from './solutions.controller';
+import {
+  FilesModule,
+  RunNumberClientModule,
+} from '@request-management/core-service';
 
 /**
  * `api/v1/presales/*` — following a deal's Solutions from outside.
@@ -24,7 +28,14 @@ import { ExternalSolutionsController } from './solutions.controller';
  * quotation-from-Solution reads (CD-198).
  */
 @Module({
-  imports: [CorePresalesModule, HrModule, PricingModule, AuthModule],
+  imports: [
+    FilesModule,
+    RunNumberClientModule,
+    CorePresalesModule,
+    HrModule,
+    PricingModule,
+    AuthModule,
+  ],
   controllers: [
     ExternalSolutionsController,
     ExternalPresalesWorkflowController,

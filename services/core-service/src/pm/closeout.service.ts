@@ -44,6 +44,7 @@ import {
   ProjectTaskRepository,
 } from './project.repositories';
 import { ProjectsService } from './projects.service';
+import { FileRegistry } from '../files/file-registry.service';
 
 interface CloseoutRow {
   id: string;
@@ -111,6 +112,7 @@ export class CloseoutService implements OnModuleInit {
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
+    private readonly registry: FileRegistry,
   ) {}
 
   onModuleInit(): void {
@@ -152,6 +154,7 @@ export class CloseoutService implements OnModuleInit {
           fileName: true,
           mimeType: true,
           sizeBytes: true,
+          storageKey: true,
           uploadedBy: true,
           uploadedAt: true,
         },
@@ -163,6 +166,7 @@ export class CloseoutService implements OnModuleInit {
           fileName: string;
           mimeType: string;
           sizeBytes: number;
+          storageKey: string;
           uploadedBy: string;
           uploadedAt: Date;
         }[]
@@ -204,6 +208,7 @@ export class CloseoutService implements OnModuleInit {
           select: { requestNo: true },
         })) as { requestNo: string | null } | null)
       : null;
+    const numbered = await this.registry.numbered(project.companyId, documents);
     const editable = closeoutEditable(closeout?.status ?? null);
     return {
       canEdit: access.canEdit && editable,
@@ -232,7 +237,7 @@ export class CloseoutService implements OnModuleInit {
           .filter((row) => row.title.trim() === title.trim())
           .map((row) => row.id),
       })),
-      documents: documents.map((row) => ({
+      documents: numbered.map((row) => ({
         ...row,
         uploadedByName: names.get(row.uploadedBy) ?? null,
       })),
@@ -313,12 +318,19 @@ export class CloseoutService implements OnModuleInit {
     const id = randomUUID();
     const name = safeFileName(file.originalname);
     const key = `projects/${projectId}/closeout/${id}/${name}`;
-    await this.storage.put(key, file.buffer, {
-      contentType: file.mimetype,
-      size: file.size,
+    const stored = await this.registry.store(this.storage, {
+      companyId: access.project.companyId,
+      group: 'PROJECT',
+      sourceId: projectId,
+      storageKey: key,
+      fileName: name,
+      mimeType: file.mimetype,
+      content: file.buffer,
+      uploadedBy: actor.userId,
     });
     try {
       await this.transactions.execute(async (prisma) => {
+        await this.registry.register(stored, { prisma });
         await this.documents.create(
           {
             data: {
@@ -344,7 +356,12 @@ export class CloseoutService implements OnModuleInit {
             ...auditActor(actor),
             resourceType: 'project',
             resourceId: projectId,
-            after: { documentId: id, title, fileName: name },
+            after: {
+              documentId: id,
+              title,
+              fileName: name,
+              fileNo: stored.fileNo,
+            },
           },
           { prisma },
         );
@@ -361,8 +378,8 @@ export class CloseoutService implements OnModuleInit {
     const access = await this.editable(projectId, actor);
     const found = (await this.documents.findFirst({
       where: { id: documentId, projectId, deletedAt: null },
-      select: { id: true, title: true },
-    })) as { id: string; title: string } | null;
+      select: { id: true, title: true, storageKey: true },
+    })) as { id: string; title: string; storageKey: string } | null;
     if (!found) throw new AppError('NOT_FOUND', 'ไม่พบเอกสาร');
     await this.transactions.execute(async (prisma) => {
       await this.documents.update(
@@ -372,6 +389,11 @@ export class CloseoutService implements OnModuleInit {
         },
         { prisma },
       );
+      const fileNo = await this.registry.markDeleted(
+        access.project.companyId,
+        found.storageKey,
+        { prisma },
+      );
       await this.audit.record(
         {
           eventType: 'pm.closeout.document_removed',
@@ -379,7 +401,7 @@ export class CloseoutService implements OnModuleInit {
           ...auditActor(actor),
           resourceType: 'project',
           resourceId: projectId,
-          before: { documentId, title: found.title },
+          before: { documentId, title: found.title, fileNo },
         },
         { prisma },
       );
@@ -554,7 +576,7 @@ export class CloseoutService implements OnModuleInit {
           form_data: {
             subject: `ขอปิดโครงการ ${project.projectNo} ${project.name}`,
             project_no: project.projectNo,
-            contract_no: project.contract.contractNo,
+            contract_no: project.contract?.contractNo ?? '',
             ...(contractValue !== null
               ? { contract_value: contractValue }
               : {}),
@@ -707,7 +729,7 @@ export class CloseoutService implements OnModuleInit {
       payments,
     ] = await Promise.all([
       this.obligations.count({
-        where: { contractId: project.contractId, status: 'open' },
+        where: { contractId: project.contractId ?? '', status: 'open' },
       }),
       this.issues.count({ where: { projectId, status: 'open' } }),
       this.customerLogs.owed(projectId),

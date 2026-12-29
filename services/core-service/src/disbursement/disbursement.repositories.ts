@@ -4,6 +4,7 @@ import {
   PrismaService,
   type TQueryClient,
 } from '@request-management/share';
+import { withFileNumbers } from '../files/stored-files';
 
 /** การเบิก — Which request type raises which kind, per company. */
 @Injectable()
@@ -99,5 +100,25 @@ export class DisbursementFileRepository extends BaseRepository<
 
   protected delegate(client: TQueryClient) {
     return client.disbursementFile;
+  }
+
+  /** หลักฐานที่ยังไม่ถูกลบ พร้อมเลขไฟล์ — `storageKey` ไม่ออกไปถึงหน้าจอ. */
+  async listNumbered(companyId: string, disbursementId: string) {
+    const rows = await this.prisma.disbursementFile.findMany({
+      where: { disbursementId, deletedAt: null },
+      select: {
+        id: true,
+        kind: true,
+        fileName: true,
+        mimeType: true,
+        sizeBytes: true,
+        uploadedBy: true,
+        uploadedAt: true,
+        storageKey: true,
+      },
+      orderBy: { uploadedAt: 'asc' },
+    });
+    const numbered = await withFileNumbers(this.prisma, companyId, rows);
+    return numbered.map(({ storageKey: _key, ...file }) => file);
   }
 }

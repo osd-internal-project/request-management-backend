@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 import type { Principal } from '@request-management/share';
 import { SendLeadEmailDto } from '../mail/dto/sales-mail.dto';
 import { LeadFilesService, MAX_LEAD_FILE_BYTES } from './lead-files.service';
+import { fileRegistryStub } from '../files/file-registry.stub';
 
 const person = {
   userId: 'u-sales',
@@ -64,6 +65,7 @@ function harness(lead: object | null = { id: 'lead-1', companyId: 'co-1' }) {
     audit as never,
     transactions as never,
     storage,
+    fileRegistryStub(),
   );
   return { service, leads, files, audit, storage, rows, stored };
 }

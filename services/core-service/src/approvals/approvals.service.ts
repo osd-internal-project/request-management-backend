@@ -18,10 +18,20 @@ import { ResolvedApprover, assertStepOneResolvable } from './approval-chain';
 import { snapshotHash } from './snapshot';
 import { assertTransition } from '../requests/request-state-machine';
 import { evaluateCondition } from '../requests/request-flow';
+import { answersWithNeededBy } from '../requests/needed-by-date';
 import { nextRequestEventSeq } from '../requests/request-event-seq';
-import { RequestFlowService } from '../request-flow/request-flow.service';
+import {
+  RequestFlowService,
+  type V2Request,
+} from '../request-flow/request-flow.service';
 import { SlaService } from '../sla/sla.service';
-import { answersOf, stepOf } from '../requests/request-flow';
+import { followsSlaRules } from '../requests/request-rules';
+import {
+  answersOf,
+  nextForward,
+  stepOf,
+  type Flow,
+} from '../requests/request-flow';
 import {
   roleOf,
   scopeOf,
@@ -34,6 +44,7 @@ import type { Delegation } from '@prisma/client';
 import {
   ApprovalCaseRepository,
   CaseWithSteps,
+  type OpenRound,
 } from './approval-case.repository';
 
 /**
@@ -190,6 +201,7 @@ export class ApprovalsService {
       levels: readonly MatrixLevel[];
       payload: Record<string, unknown>;
       requestId?: string;
+      snapshotVersion?: number;
     },
     actor: Principal,
   ): Promise<CaseWithSteps> {
@@ -230,6 +242,7 @@ export class ApprovalsService {
         matrixVersion: null,
         currency: null,
         requestId: input.requestId,
+        snapshotVersion: input.snapshotVersion,
       },
     );
   }
@@ -254,8 +267,10 @@ export class ApprovalsService {
             flowVersionId: true,
             currentStepCode: true,
             formData: true,
+            neededByDate: true,
             stepFormData: true,
             completedAt: true,
+            slaRules: true,
           },
         }),
       );
@@ -273,16 +288,41 @@ export class ApprovalsService {
           workerId: request.assigneeUserId ?? request.receiverUserId,
           // Checked by `assertValidLevels` when the flow was published.
           levels: step.approvalLevels as MatrixLevel[],
-          payload: answersOf(request.formData, request.stepFormData),
+          payload: answersOf(
+            answersWithNeededBy(request),
+            request.stepFormData,
+          ),
           requestId,
+          // A later level of an edited request is a new version too: a card sent
+          // before the edit must not pass for one sent after it.
+          snapshotVersion:
+            1 +
+            (await this.cases.countWhere({
+              requestId,
+              status: 'voided',
+              companyId: actor.activeCompanyId,
+            })),
         },
         actor,
       );
       if (opened.status === 'pending') return;
 
-      const next = await this.transactions.execute((prisma) =>
-        this.flows.afterDecisionV2(prisma, requestId, 'approve', actor),
-      );
+      const next = await this.transactions.execute(async (prisma) => {
+        const entered = await this.flows.afterDecisionV2(
+          prisma,
+          requestId,
+          'approve',
+          actor,
+        );
+        if (followsSlaRules(request)) {
+          const { status } = await prisma.request.findUniqueOrThrow({
+            where: { id: requestId },
+            select: { status: true },
+          });
+          await this.sla.landedOn(prisma, requestId, status);
+        }
+        return entered;
+      });
       await this.flows.announceV2(requestId, {
         status: 'pending_approval',
         completedAt: request.completedAt,
@@ -293,6 +333,23 @@ export class ApprovalsService {
 
   /** Writes the case and its steps in one transaction, then announces the first step. */
   private async persistCase(
+    dto: Parameters<ApprovalsService['writeCase']>[1],
+    actor: Principal,
+    chain: readonly ResolvedApprover[],
+    meta: Parameters<ApprovalsService['writeCase']>[4],
+  ): Promise<CaseWithSteps> {
+    const opened = await this.transactions.execute((prisma) =>
+      this.writeCase(prisma, dto, actor, chain, meta),
+    );
+    if (opened.status !== 'pending') return opened;
+
+    await this.notifications.awaitingApproval(opened, meta.companyId);
+    await this.emitStepPending(opened);
+    return opened;
+  }
+
+  private async writeCase(
+    prisma: Prisma.TransactionClient,
     dto: Pick<
       OpenCaseDto,
       'subject_type' | 'subject_id' | 'payload' | 'amount' | 'callback_event'
@@ -307,6 +364,8 @@ export class ApprovalsService {
       currency: string | null;
       /** Set up front for a flow step's case, so its first notice links the request. */
       requestId?: string;
+      /** Above 1 for a round opened again because what it judges was edited. */
+      snapshotVersion?: number;
     },
   ): Promise<CaseWithSteps> {
     const { requesterId, companyId } = meta;
@@ -315,92 +374,91 @@ export class ApprovalsService {
     // Every level skipped: the case opens already decided, so nothing waits on anyone.
     const nothingToAsk = firstAsked < 0;
 
-    const opened = await this.transactions.execute(async (prisma) => {
-      const created = await prisma.approvalCase.create({
-        data: {
-          companyId,
+    const created = await prisma.approvalCase.create({
+      data: {
+        companyId,
+        subjectType: dto.subject_type,
+        subjectId: dto.subject_id,
+        amount: dto.amount ?? null,
+        currency: meta.currency,
+        snapshotHash: snapshotHash(dto.payload ?? {}),
+        snapshotVersion: meta.snapshotVersion ?? 1,
+        matrixId: meta.matrixId,
+        matrixVersion: meta.matrixVersion,
+        requestId: meta.requestId ?? null,
+        callbackEvent: dto.callback_event ?? null,
+        payload: (dto.payload ?? {}) as Prisma.InputJsonValue,
+        createdBy: requesterId,
+        currentStep: nothingToAsk ? chain.length : firstAsked + 1,
+        ...(nothingToAsk
+          ? { status: 'approved' as const, decidedAt: new Date() }
+          : {}),
+        steps: {
+          create: chain.map((step, index) => ({
+            stepNo: index + 1,
+            approverRole: step.position,
+            approverUserId: step.userId,
+            candidateUserIds: [...step.candidateUserIds],
+            mode: step.mode ?? 'any',
+            noteRequired: step.noteRequired ?? 'always',
+            slaHours: step.slaHours ?? null,
+            skipReason: step.skipReason ?? null,
+            lineWorkflowTriggerId: step.lineWorkflowTriggerId ?? null,
+            // Only the first asked step is actionable; the rest wait their
+            // turn, which is what stops the ladder being skipped.
+            status: step.skipReason
+              ? 'skipped'
+              : index === firstAsked
+                ? 'pending'
+                : 'waiting',
+          })),
+        },
+      },
+      include: { steps: { orderBy: { stepNo: 'asc' } } },
+    });
+
+    await this.audit.record(
+      {
+        eventType: 'approval.case.opened',
+        companyId,
+        ...auditActor(actor),
+        resourceType: 'approval_case',
+        resourceId: created.id,
+        after: {
           subjectType: dto.subject_type,
           subjectId: dto.subject_id,
           amount: dto.amount ?? null,
-          currency: meta.currency,
-          snapshotHash: snapshotHash(dto.payload ?? {}),
-          matrixId: meta.matrixId,
           matrixVersion: meta.matrixVersion,
-          requestId: meta.requestId ?? null,
-          callbackEvent: dto.callback_event ?? null,
-          payload: (dto.payload ?? {}) as Prisma.InputJsonValue,
-          createdBy: requesterId,
-          currentStep: nothingToAsk ? chain.length : firstAsked + 1,
-          ...(nothingToAsk
-            ? { status: 'approved' as const, decidedAt: new Date() }
-            : {}),
-          steps: {
-            create: chain.map((step, index) => ({
-              stepNo: index + 1,
-              approverRole: step.position,
-              approverUserId: step.userId,
-              candidateUserIds: [...step.candidateUserIds],
-              mode: step.mode ?? 'any',
-              noteRequired: step.noteRequired ?? 'always',
-              slaHours: step.slaHours ?? null,
-              skipReason: step.skipReason ?? null,
-              lineWorkflowTriggerId: step.lineWorkflowTriggerId ?? null,
-              // Only the first asked step is actionable; the rest wait their
-              // turn, which is what stops the ladder being skipped.
-              status: step.skipReason
-                ? 'skipped'
-                : index === firstAsked
-                  ? 'pending'
-                  : 'waiting',
-            })),
-          },
+          chain: chain.map((step) => step.position),
         },
-        include: { steps: { orderBy: { stepNo: 'asc' } } },
+      },
+      { prisma },
+    );
+
+    const asked = created.steps.find(
+      (step) => step.stepNo === created.currentStep,
+    );
+    if (created.status === 'pending' && asked?.slaHours) {
+      const dueAt = await this.stepDueAt(prisma, created, asked.slaHours);
+      asked.dueAt = dueAt;
+      await prisma.approvalStep.update({
+        where: { id: asked.id },
+        data: { dueAt },
       });
+    }
 
-      await this.audit.record(
-        {
-          eventType: 'approval.case.opened',
-          companyId,
-          ...auditActor(actor),
-          resourceType: 'approval_case',
-          resourceId: created.id,
-          after: {
-            subjectType: dto.subject_type,
-            subjectId: dto.subject_id,
-            amount: dto.amount ?? null,
-            matrixVersion: meta.matrixVersion,
-            chain: chain.map((step) => step.position),
-          },
-        },
-        { prisma },
-      );
+    return created;
+  }
 
-      const asked = created.steps.find(
-        (step) => step.stepNo === created.currentStep,
-      );
-      if (created.status === 'pending' && asked?.slaHours) {
-        const dueAt = await this.stepDueAt(prisma, created, asked.slaHours);
-        asked.dueAt = dueAt;
-        await prisma.approvalStep.update({
-          where: { id: asked.id },
-          data: { dueAt },
-        });
-      }
-
-      return created;
-    });
-
-    if (opened.status !== 'pending') return opened;
-
-    await this.notifications.awaitingApproval(opened, companyId);
-
-    // §11.8 — "you have work waiting" is triggered by this, not by the
-    // notification call above: other consumers need the same signal.
-    await this.domainEvents.emit({
+  /**
+   * §11.8 — "you have work waiting": the LINE card and any subscriber hang off
+   * this, not off the in-app notice beside it.
+   */
+  private emitStepPending(opened: CaseWithSteps): Promise<void> {
+    return this.domainEvents.emit({
       name: DOMAIN_EVENTS.approvalStepPending,
       payload: {
-        company_id: companyId,
+        company_id: opened.companyId,
         case_id: opened.id,
         request_id: opened.requestId,
         step: opened.currentStep,
@@ -409,8 +467,6 @@ export class ApprovalsService {
             ?.approverUserId ?? null,
       },
     });
-
-    return opened;
   }
 
   /**
@@ -796,13 +852,18 @@ export class ApprovalsService {
     return this.matrix.hasEffective(companyId, subjectType, new Date());
   }
 
-  /** Resolves the chain without writing, so submit can refuse before it issues a number. */
+  /**
+   * Resolves the chain without writing, so submit can refuse before it issues a
+   * number, and finishing before it reports the work done.
+   */
   async assertRoutable(input: {
     subjectType: string;
     requesterId: string;
     chartOwnerId: string | null;
     companyId: string;
     authorization: string;
+    /** The request's answers, for level conditions; absent treats every level as applying. */
+    answers?: Readonly<Record<string, unknown>>;
   }): Promise<void> {
     if (
       !(await this.matrix.hasEffective(
@@ -912,6 +973,7 @@ export class ApprovalsService {
               typeCode: true,
               requestNo: true,
               status: true,
+              slaRules: true,
             },
           },
         },
@@ -923,6 +985,8 @@ export class ApprovalsService {
         throw new AppError('NOT_FOUND', 'ไม่พบรายการอนุมัติที่ระบุ');
       }
 
+      // Decided from a page opened before the edit: what it showed is not what is asked now.
+      if (found.status === 'voided') throw editedMeanwhile('case_id');
       if (found.status !== 'pending') {
         throw new AppError(
           'CONFLICT',
@@ -947,6 +1011,16 @@ export class ApprovalsService {
 
       // A LINE card names its step: pressed after that step was decided, it must not decide the next.
       if (dto.expected_step_id && dto.expected_step_id !== step.id) {
+        const card = await prisma.approvalStep.findFirst({
+          where: {
+            id: dto.expected_step_id,
+            case: { companyId: found.companyId },
+          },
+          select: { case: { select: { status: true } } },
+        });
+        if (card?.case.status === 'voided') {
+          throw editedMeanwhile('approval_step_id');
+        }
         throw new AppError(
           'CONFLICT',
           'ขั้นอนุมัตินี้ตัดสินไปแล้ว — เปิดคำขอที่หน้าเว็บเพื่อดูสถานะล่าสุด',
@@ -1121,6 +1195,14 @@ export class ApprovalsService {
               select: { status: true },
             })
           ).status;
+          // The clock where the decision put it (G3, ข้อ 9, 28 ธ.ค. 2569); an older
+          // request's is started by `receive` alone.
+          if (
+            nextStatus !== 'rejected' &&
+            followsSlaRules(found.request ?? {})
+          ) {
+            await this.sla.landedOn(prisma, found.requestId, toStatus);
+          }
         } else {
           toStatus =
             nextStatus === 'approved'
@@ -1137,9 +1219,21 @@ export class ApprovalsService {
 
           assertTransition('pending_approval', toStatus);
 
+          // Handed on while it waited for permission: the person made
+          // responsible is the one who accepts it (23 ธ.ค. 2569).
+          const holder =
+            toStatus === 'submitted' &&
+            found.request?.assigneeUserId !== found.request?.requesterId
+              ? found.request?.assigneeUserId
+              : null;
+
           await prisma.request.update({
             where: { id: found.requestId },
-            data: { status: toStatus, updatedBy: actor.userId },
+            data: {
+              status: toStatus,
+              ...(holder ? { receiverUserId: holder } : {}),
+              updatedBy: actor.userId,
+            },
           });
 
           if (stepExit && nextStatus === 'approved') {
@@ -1155,6 +1249,7 @@ export class ApprovalsService {
             found.requestId,
             preWork,
             nextStatus,
+            found.request?.slaRules ?? null,
           );
         }
 
@@ -1276,20 +1371,7 @@ export class ApprovalsService {
 
     // 18 ธ.ค. 2569 — the next level is waiting: the same signal the case's first
     // level sends at open, so a consumer (the LINE card) reaches level 2 onwards.
-    if (decided.status === 'pending') {
-      await this.domainEvents.emit({
-        name: DOMAIN_EVENTS.approvalStepPending,
-        payload: {
-          company_id: decided.companyId,
-          case_id: decided.id,
-          request_id: decided.requestId,
-          step: decided.currentStep,
-          approver_id:
-            decided.steps.find((step) => step.stepNo === decided.currentStep)
-              ?.approverUserId ?? null,
-        },
-      });
-    }
+    if (decided.status === 'pending') await this.emitStepPending(decided);
 
     if (outcome.event) await this.domainEvents.emit(outcome.event);
     if (outcome.v2From) {
@@ -1489,11 +1571,15 @@ export class ApprovalsService {
     requestId: string,
     preWork: boolean,
     outcome: 'approved' | 'rejected' | 'returned' | 'pending',
+    slaRules: number | null,
   ): Promise<void> {
-    // Before the work the clock has not started (it runs from the first assignment).
+    // Before the work a `RECEIVE` clock has not started; one counting from submit
+    // stops while the requester corrects it (G4, 28 ธ.ค. 2569).
     if (preWork) {
       if (outcome === 'rejected')
         await this.sla.stop(prisma, requestId, 'cancelled');
+      if (outcome === 'returned' && followsSlaRules({ slaRules }))
+        await this.sla.landedOn(prisma, requestId, 'returned');
       return;
     }
 
@@ -1654,50 +1740,263 @@ export class ApprovalsService {
 
   // --- APV-05: snapshot binding -------------------------------------------
 
-  /**
-   * Voids a case whose subject has materially changed.
-   *
-   * Called when the underlying data is edited. Approvals already given no
-   * longer apply, because they were given against different numbers — a fresh
-   * route is the only honest outcome.
-   */
-  async voidIfChanged(
-    caseId: string,
-    payload: unknown,
-    actor: Principal,
+  /** The round this request waits on; null when it waits on none. */
+  openRoundOf(requestId: string, companyId: string): Promise<OpenRound | null> {
+    return this.cases.findOpenRound(requestId, companyId);
+  }
+
+  /** Whether an edit now would ask somebody who already approved to do it again. */
+  async editRestarts(
+    request: RoundRequest,
+    round: OpenRound,
+    answers: Record<string, unknown>,
   ): Promise<boolean> {
-    const found = await this.cases.findWithSteps(caseId);
-    if (!found || found.status !== 'pending') return false;
+    if (hasAnswers(round)) return true;
+    const flow = await this.flowV2Of(request);
+    if (!flow) return false;
+    const { code, returnToStepCode } = stepOf(flow, request.currentStepCode);
+    return Boolean(
+      returnToStepCode && nextForward(flow, returnToStepCode, answers) !== code,
+    );
+  }
 
-    const hash = snapshotHash(payload);
-    if (hash === found.snapshotHash) return false;
+  private async flowV2Of(request: RoundRequest): Promise<Flow | null> {
+    return request.flowVersionId && request.flowVersion?.schemaVersion === 2
+      ? this.flows.load(request.flowVersionId)
+      : null;
+  }
 
-    await this.transactions.execute(async (prisma) => {
-      await prisma.approvalCase.update({
-        where: { id: caseId },
-        data: {
-          status: 'voided',
-          snapshotHash: hash,
-          snapshotVersion: found.snapshotVersion + 1,
-          decidedAt: new Date(),
-        },
-      });
+  /**
+   * APV-05 — what an edit does to the approval waiting on it (user decision
+   * 29 ธ.ค. 2569): the round in progress is void and a new one asks about the
+   * data as it now stands, from the first level. The request never leaves
+   * `pending_approval`, so nobody has to submit it again.
+   *
+   * Resolved in full before anything is written, like a submit: an edit that
+   * would leave the request with nobody to ask is refused, not saved.
+   *
+   * `onlyIfApproved` — for a change the approver is told about but that no card
+   * shows (a file): a round nobody has answered yet is left as it is. Null then.
+   */
+  async planNewRound(
+    request: RoundRequest,
+    round: OpenRound,
+    answers: Record<string, unknown>,
+    options: { readonly onlyIfApproved?: boolean } = {},
+  ): Promise<NewRound | null> {
+    const answered = hasAnswers(round);
+    const flow = await this.flowV2Of(request);
 
-      await this.audit.record(
+    if (!flow) {
+      if (options.onlyIfApproved && !answered) return null;
+      // The ladder the round was opened under, not today's (non-negotiable 7).
+      const matrix = round.matrixId
+        ? await this.matrix.versionById(round.matrixId, round.companyId)
+        : null;
+      const chain = await this.resolveLevels(
+        (matrix?.levels ?? []) as unknown as MatrixLevel[],
         {
-          eventType: 'approval.case.voided',
-          companyId: found.companyId,
-          ...auditActor(actor),
-          resourceType: 'approval_case',
-          resourceId: caseId,
-          before: { snapshotHash: found.snapshotHash },
-          after: { snapshotHash: hash, reason: 'material_edit' },
+          requesterId: request.requesterId,
+          orgUnitId: await this.access.orgUnitIdOf(
+            round.subjectType.endsWith(':pre')
+              ? request.requesterId
+              : (request.assigneeUserId ??
+                  request.receiverUserId ??
+                  request.requesterId),
+            round.companyId,
+          ),
         },
-        { prisma },
+        { answers },
       );
-    });
+      assertStillAsked(chain);
+      return {
+        round,
+        request,
+        answers,
+        chain,
+        restarted: answered,
+        subjectType: round.subjectType,
+        moveTo: null,
+      };
+    }
 
-    return true;
+    const current = stepOf(flow, request.currentStepCode);
+    const back = current.returnToStepCode;
+    let code = back ? nextForward(flow, back, answers) : null;
+    if (options.onlyIfApproved && !answered && code === current.code) {
+      return null;
+    }
+
+    const requesterUnit = await this.access.orgUnitIdOf(
+      request.requesterId,
+      round.companyId,
+    );
+    const workerId = request.assigneeUserId ?? request.receiverUserId;
+    const workerUnit = workerId
+      ? await this.access.orgUnitIdOf(workerId, round.companyId)
+      : requesterUnit;
+
+    // Steps whose every level the answers skip are passed over, as a submit does.
+    for (let hop = 0; code && hop < MAX_AUTO_HOPS; hop += 1) {
+      const step = stepOf(flow, code);
+      if (scopeOf(step) !== 'pending_approval') break;
+      const chain = await this.resolveLevels(
+        // Checked by `assertValidLevels` when the flow was published.
+        step.approvalLevels as MatrixLevel[],
+        {
+          requesterId: request.requesterId,
+          orgUnitId: requesterUnit,
+          orgUnitFor: (level) =>
+            level.chartOf === 'worker' ? workerUnit : requesterUnit,
+        },
+        { answers },
+      );
+      if (chain.length && chain.every((level) => level.skipReason)) {
+        code = nextForward(flow, code, answers);
+        continue;
+      }
+      assertStepOneResolvable(chain);
+      const moved = step.code !== current.code;
+      if (options.onlyIfApproved && !answered && !moved) return null;
+      return {
+        round,
+        request,
+        answers,
+        chain,
+        restarted: answered || moved,
+        subjectType: `request:${request.typeCode}:step:${step.code}`,
+        moveTo: moved ? step.code : null,
+      };
+    }
+    throw nobodyToAsk();
+  }
+
+  /**
+   * First in the edit's transaction: claims the round, so an approver deciding
+   * at this moment and the person editing cannot both succeed. Without a plan
+   * the round is held as it is — the edit opens no new one.
+   */
+  async claimRound(
+    prisma: Prisma.TransactionClient,
+    round: OpenRound,
+    plan: NewRound | null,
+    actor: Principal,
+  ): Promise<void> {
+    const claimed = await prisma.approvalCase.updateMany({
+      where: {
+        id: round.id,
+        companyId: round.companyId,
+        status: 'pending',
+        currentStep: round.currentStep,
+      },
+      data: plan
+        ? { status: 'voided', decidedAt: new Date() }
+        : { currentStep: round.currentStep },
+    });
+    if (claimed.count === 0) {
+      throw new AppError(
+        'CONFLICT',
+        'ผู้อนุมัติตัดสินไปแล้ว การแก้ไขนี้ยังไม่ถูกบันทึก — โหลดข้อมูลล่าสุด',
+        [{ field: 'status', reason: 'approval_decided' }],
+      );
+    }
+    if (!plan) return;
+    await this.audit.record(
+      {
+        eventType: 'approval.case.voided',
+        companyId: round.companyId,
+        ...auditActor(actor),
+        resourceType: 'approval_case',
+        resourceId: round.id,
+        before: { status: 'pending', snapshotHash: round.snapshotHash },
+        after: { status: 'voided', reason: 'request_edited' },
+      },
+      { prisma },
+    );
+  }
+
+  /** Last in the edit's transaction: the new round, on the first step to ask. */
+  async openRound(
+    prisma: Prisma.TransactionClient,
+    plan: NewRound,
+    actor: Principal,
+  ): Promise<CaseWithSteps> {
+    const { round, request } = plan;
+    if (plan.moveTo && request.flowVersionId && request.currentStepCode) {
+      await this.flows.moveV2(
+        prisma,
+        request,
+        await this.flows.load(request.flowVersionId, prisma),
+        request.currentStepCode,
+        plan.moveTo,
+        'backward',
+        actor,
+      );
+    }
+    return this.writeCase(
+      prisma,
+      {
+        subject_type: plan.subjectType,
+        subject_id: round.subjectId,
+        payload: plan.answers,
+      },
+      actor,
+      plan.chain,
+      {
+        requesterId: request.requesterId,
+        companyId: round.companyId,
+        matrixId: round.matrixId,
+        matrixVersion: round.matrixVersion,
+        currency: round.currency,
+        requestId: request.id,
+        snapshotVersion: round.snapshotVersion + 1,
+      },
+    );
+  }
+
+  /**
+   * After the commit: one notice that something changed — not a second "waiting
+   * for you" beside it — and the signal the LINE workflow is started by.
+   */
+  async announceRound(
+    plan: NewRound,
+    opened: CaseWithSteps,
+    actor: Principal,
+    summary: string,
+  ): Promise<void> {
+    await this.notifications.approvalEdited(
+      opened,
+      {
+        userId: actor.userId,
+        displayName: actor.displayName || actor.username,
+      },
+      summary,
+      { restartedFrom: plan.restarted ? plan.round : null },
+    );
+    await this.emitStepPending(opened);
+    if (plan.moveTo) {
+      await this.flows.announceV2(plan.request.id, {
+        status: 'pending_approval',
+        completedAt: plan.request.completedAt,
+      });
+    }
+  }
+
+  /** The approver hears about a change that opened no new round. */
+  async announceEdit(
+    round: OpenRound,
+    actor: Principal,
+    summary: string,
+  ): Promise<void> {
+    await this.notifications.approvalEdited(
+      round,
+      {
+        userId: actor.userId,
+        displayName: actor.displayName || actor.username,
+      },
+      summary,
+      { restartedFrom: null },
+    );
   }
 
   // --- reads --------------------------------------------------------------
@@ -1809,4 +2108,57 @@ export class ApprovalsService {
 
     return paginated(rows, query, total);
   }
+}
+
+/** The request facts a new round is planned from. */
+export type RoundRequest = V2Request & {
+  readonly typeCode: string;
+  readonly flowVersionId: string | null;
+  readonly currentStepCode: string | null;
+  readonly flowVersion?: { readonly schemaVersion: number } | null;
+};
+
+/** A round about to replace the one an edit made stale. */
+export interface NewRound {
+  readonly round: OpenRound;
+  readonly request: RoundRequest;
+  readonly answers: Record<string, unknown>;
+  readonly chain: readonly ResolvedApprover[];
+  /** Somebody had already approved, and is asked again. */
+  readonly restarted: boolean;
+  readonly subjectType: string;
+  /** v2: the earlier approval step the request goes back to; null = it stays. */
+  readonly moveTo: string | null;
+}
+
+/** Somebody has approved a level of this round, or voted on one that asks everybody. */
+function hasAnswers(round: OpenRound): boolean {
+  return round.steps.some(
+    (step) => step.status === 'approved' || step.votes.length > 0,
+  );
+}
+
+/** An approver acting on what the request said before it was edited. */
+function editedMeanwhile(field: string): AppError {
+  return new AppError(
+    'APV_VERSION_STALE',
+    'คำขอถูกแก้ไขแล้ว — ดูข้อมูลล่าสุดก่อนตัดสิน',
+    [{ field, reason: 'request_edited' }],
+  );
+}
+
+/** With these answers no level would ask anybody: not something an edit may decide. */
+function nobodyToAsk(): AppError {
+  return new AppError(
+    'VALIDATION_FAILED',
+    'แก้แบบนี้แล้วคำขอจะไม่มีผู้อนุมัติ — ยกเลิกแล้วยื่นใหม่ หรือให้ผู้อนุมัติส่งกลับก่อน',
+    [{ field: 'status', reason: 'no_approver_left' }],
+  );
+}
+
+function assertStillAsked(chain: readonly ResolvedApprover[]): void {
+  if (chain.length && chain.every((step) => step.skipReason)) {
+    throw nobodyToAsk();
+  }
+  assertStepOneResolvable(chain);
 }

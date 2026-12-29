@@ -53,6 +53,7 @@ function approvalsWith(options: {
   found?: ReturnType<typeof pendingCase>;
   claimed?: number;
   delegation?: { id: string } | null;
+  cardCase?: string;
 }) {
   const requestUpdates: Record<string, unknown>[] = [];
   const caseUpdates: Record<string, unknown>[] = [];
@@ -78,7 +79,13 @@ function approvalsWith(options: {
       create: jest.fn(() => Promise.resolve({})),
       count: jest.fn(() => Promise.resolve(0)),
     },
-    approvalStep: { update: jest.fn(() => Promise.resolve({})) },
+    approvalStep: {
+      update: jest.fn(() => Promise.resolve({})),
+      // The step an old LINE card names, with its case.
+      findFirst: jest.fn(() =>
+        Promise.resolve({ case: { status: options.cardCase ?? 'pending' } }),
+      ),
+    },
     request: {
       findUniqueOrThrow: jest.fn(() =>
         Promise.resolve({ status: 'in_progress' }),
@@ -275,6 +282,8 @@ function requestsWith(request: Record<string, unknown>, routable = true) {
     {
       findWithType: jest.fn(() => Promise.resolve(request)),
       findReceiver: jest.fn(() => Promise.resolve({ id: 'user-receiver' })),
+      maySeeWorkThrough: jest.fn(() => Promise.resolve(true)),
+      findOpenDescendants: jest.fn(() => Promise.resolve([])),
     } as never,
     {} as never,
     {} as never,
@@ -377,6 +386,41 @@ describe('อนุมัติผ่าน LINE: a card decides only the step i
       { field: 'approval_step_id', reason: 'step_moved' },
     ]);
     expect(requestUpdates).toHaveLength(0);
+    expect(caseUpdates).toHaveLength(0);
+  });
+
+  it('says the request was edited when the card is from before the edit', async () => {
+    const { service, caseUpdates } = approvalsWith({ cardCase: 'voided' });
+
+    const error = await refused(
+      service.decide(
+        'case-1',
+        { decision: 'approve', note: 'ok', expected_step_id: 'step-0' },
+        principal(APPROVER),
+      ),
+    );
+
+    expect(error.code).toBe('APV_VERSION_STALE');
+    expect(error.details).toEqual([
+      { field: 'approval_step_id', reason: 'request_edited' },
+    ]);
+    expect(caseUpdates).toHaveLength(0);
+  });
+
+  it('refuses a decision from a page opened before the edit', async () => {
+    const { service, caseUpdates } = approvalsWith({
+      found: { ...pendingCase(), status: 'voided' },
+    });
+
+    const error = await refused(
+      service.decide(
+        'case-1',
+        { decision: 'approve', note: 'ok' },
+        principal(APPROVER),
+      ),
+    );
+
+    expect(error.code).toBe('APV_VERSION_STALE');
     expect(caseUpdates).toHaveLength(0);
   });
 

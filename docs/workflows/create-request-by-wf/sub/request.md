@@ -16,7 +16,7 @@ sub-flow ในไฟล์นี้ใช้ได้กับคำขอท�
 | บทสนทนาในแชท | [`docs/architecture/system-overview/04-chat-workflow.md`](../../architecture/system-overview/04-chat-workflow.md) (C-01…C-23) |
 
 > **flow v2 เปลี่ยนชุด action**
-> ประเภทคำขอที่ publish flow `schema_version: 2` (FI05, FI06 และ SOP_DOCREQ ใช้แบบนี้ทั้งหมด) ไม่มี action `complete`, `close`, `resubmit` และ `return` (`REPLACED_BY_FLOW_V2`)
+> ประเภทคำขอที่ publish flow `schema_version: 2` (FI05, FI06 และ SOP_DOCREQ ใช้แบบนี้ทั้งหมด) ไม่มี action `complete`, `close`, `reopen`, `resubmit` และ `return` (`REPLACED_BY_FLOW_V2`)
 > สามงานนี้ใช้ `advance` แทน: ทำงานเสร็จ, ส่งกลับ (ถอยไปขั้นที่ประกาศ `backward: true`) และปิดงาน (`to_step: "END"`)
 > สถานะของคำขอคือ `scope_status` ของขั้นที่คำขออยู่ ตารางในแต่ละ sub-flow แยกคอลัมน์ "ไม่มี flow / v1" กับ "flow v2" เมื่อสองแบบทำงานต่างกัน
 
@@ -29,18 +29,18 @@ sub-flow ในไฟล์นี้ใช้ได้กับคำขอท�
 | [REQ-SUBMIT](#req-submit) | ยื่นคำขอ ออกเลขที่ เข้าขั้นแรก | ผู้ขอ | `submit` · `POST request/requests` |
 | [REQ-APPROVE](#req-approve) | อนุมัติ ไม่อนุมัติ หรือส่งกลับ ที่ขั้นอนุมัติ | ผู้อนุมัติ | `approve` · `reject` · `send_back` |
 | [REQ-RECEIVE](#req-receive) | ผู้รับรับเรื่อง แล้ว SLA เริ่มนับ | ผู้รับที่ระบุชื่อ | `receive` |
-| [REQ-ASSIGN](#req-assign) | ส่งต่องานให้อีกคน | ผู้ถือขั้น | `assign` |
+| [REQ-ASSIGN](#req-assign) | ส่งต่องานให้อีกคน | ผู้ถือขั้น | `assign` · `receive` / `decline` |
 | [REQ-STEP-FORM](#req-step-form) | บันทึกฟอร์มของขั้น | ผู้ถือขั้น | `PATCH requests/:id/step-form` (core) |
 | [REQ-ADVANCE](#req-advance) | เลื่อนไปขั้นถัดไป เลือกทางแยก หรือปิดงาน | ผู้ถือขั้น | `advance {to_step}` |
 | [REQ-RETURN](#req-return) | ส่งกลับให้ผู้ขอแก้ แล้วยื่นใหม่ | ผู้รับ / หัวหน้า → ผู้ขอ | v1 `return` + `resubmit` · v2 `advance` ถอยกลับ |
 | [REQ-HOLD](#req-hold) | พักงาน แล้วทำต่อ | ผู้ถืองาน | `hold` · `resume` |
-| [REQ-CANCEL](#req-cancel) | ยกเลิกคำขอ | ผู้ขอ / หัวหน้า | `cancel {reason}` |
+| [REQ-CANCEL](#req-cancel) | ยกเลิกคำขอ | ผู้ขอ / หัวหน้า | `cancel {reason, sub_requests}` |
 | [REQ-CLOSE](#req-close) | ผู้ขอรับผลและปิดคำขอ | ผู้ขอ | v1 `close` · v2 `advance END` |
 | [REQ-VIEW](#req-view) | เปิดดูคำขอและ action ที่ทำได้ | ทุกคนที่มองเห็นคำขอ | `GET requests/:ref` · `GET requests/:ref/actions` |
 | [REQ-SEARCH](#req-search) | ดูคิวงาน ค้นหา และนับจำนวน | ทุกคน | `GET requests` · `GET requests/summary` |
 | [REQ-COMMENT](#req-comment) | เขียนคอมเมนต์ | ทุกคนที่มองเห็นคำขอ | `comment {body}` |
 | [REQ-ATTACH](#req-attach) | แนบไฟล์ | ผู้ขอ / ผู้ถือขั้น | `POST requests/:id/attachments` (core) |
-| [REQ-CHILD](#req-child) | เปิดคำขอลูก และดูสายคำขอ | ทุกคนที่มองเห็นคำขอ | `create_child` · `GET requests/:ref/tree` |
+| [REQ-CHILD](#req-child) | เปิดคำขอลูก และดูสายคำขอ | เปิด: ผู้ขอ / ผู้รับผิดชอบ / หัวหน้าทีมผู้รับ · ดู: ทุกคนที่มองเห็นคำขอ | `create_child` · `GET requests/:ref/tree` |
 | [REQ-NOTIFY](#req-notify) | แจ้งคนถัดไป เมื่อสถานะหรือขั้นเปลี่ยน | ระบบ → workflow | event → webhook · LINE `PROPOSED` |
 
 ---
@@ -165,7 +165,11 @@ flowchart LR
 
 | ขั้น | ใครทำ | API / MCP | เข้า | ออก | guard | สถานะหลังทำ |
 |---|---|---|---|---|---|---|
-| มอบหมาย | ผู้ถือขั้น หรือ scope grant ที่มี `request.complete` | `actions/assign` · core `POST requests/:id/assign` | `assignee_user_id` | คำขอ (`assigneeUserId`) | flow v2 ไม่มี `assign` ที่ขั้นอนุมัติ (ใช้ delegation แทน) | ไม่เปลี่ยน |
+| มอบหมาย | ผู้ถือขั้น หรือ scope grant ที่มี `request.work` | `actions/assign` · core `POST requests/:id/assign` | `assignee_user_id` | คำขอ (`assigneeUserId`) | flow v2 ไม่มี `assign` ที่ขั้นอนุมัติ (ใช้ delegation แทน) | ไม่เปลี่ยน · งานที่ `in_progress` / `on_hold` รอคนใหม่กดรับ (`handoverAt` มีค่า) |
+| รับงานที่โอนมา | คนใหม่ | `actions/receive` | — | คำขอ | คนอื่นได้ 403 | ไม่เปลี่ยน ทั้งสถานะ ขั้น และนาฬิกา |
+| ไม่รับ | คนใหม่ | `actions/decline` · core `POST requests/:id/decline` | `reason` | คำขอ | เหมือนกัน | ไม่เปลี่ยน · งานกลับไปหาคนเดิม |
+
+- ระหว่างรอกดรับ (28 ธ.ค. 2569) ไม่มีใครทำงานใบนี้ได้: `complete` `hold` `resume` `advance` `return` `assign` ได้ 403 · ผู้ขอยกเลิกได้ หัวหน้ามอบหมายใหม่หรือส่งกลับได้
 
 ## REQ-STEP-FORM
 
@@ -193,7 +197,7 @@ flowchart LR
 
 | ขั้น | ใครทำ | API / MCP | เข้า | ออก | guard | สถานะหลังทำ |
 |---|---|---|---|---|---|---|
-| เลื่อน | ผู้ถือขั้น หรือ scope grant `request.complete` | `actions/advance` · core `POST requests/:id/advance` | `to_step` | คำขอ | `REQ_STEP_INVALID` (ไม่มี transition นี้) · ข้าม scope ต้องผ่าน `canTransition` · guard ที่โมดูลติดไว้ (`addGuard`) ได้ 409 | scope ของ `to_step` |
+| เลื่อน | ผู้ถือขั้น หรือ scope grant `request.work` | `actions/advance` · core `POST requests/:id/advance` | `to_step` | คำขอ | `REQ_STEP_INVALID` (ไม่มี transition นี้) · ข้าม scope ต้องผ่าน `canTransition` · guard ที่โมดูลติดไว้ (`addGuard`) ได้ 409 | scope ของ `to_step` |
 
 - ผู้ถือขั้นของ scope `draft`, `returned` และ `approved` คือผู้ขอ (หรือคนที่ผู้ขอส่งต่อให้) ส่วน scope อื่นคือผู้รับหรือผู้ได้รับมอบหมาย (`hasAuthority` กรณี `step_holder`)
 - event: `request.step.entered` ทุกครั้งที่เข้าขั้นใหม่
@@ -216,7 +220,7 @@ flowchart LR
 
 | action | API | เข้า | guard | สถานะหลังทำ |
 |---|---|---|---|---|
-| `hold` | `actions/hold` · core `POST requests/:id/hold` | `reason` | scope grant ต้องมี `request.hold` | `on_hold` (SLA หยุด) |
+| `hold` | `actions/hold` · core `POST requests/:id/hold` | `reason` · `follow_up_date` (วันที่จะติดตาม) | scope grant ต้องมี `request.hold` · วันที่ต้องเป็นวันนี้หรือหลังจากนี้ | `on_hold` (SLA หยุด) |
 | `resume` | `actions/resume` · core `POST requests/:id/resume` | `note?` | เหมือนกัน | `in_progress` |
 
 ## REQ-CANCEL
@@ -304,10 +308,13 @@ flowchart LR
 
 | ขั้น | ใครทำ | API / MCP | เข้า | ออก |
 |---|---|---|---|---|
-| เปิดคำขอลูก | ทุกคนที่มองเห็นคำขอ | `actions/create_child` | `type_code`, `form_data`, `receiver_user_id` | คำขอใหม่ที่มี parent |
+| เปิดคำขอลูก | ผู้ขอ / ผู้รับผิดชอบ / หัวหน้าทีมผู้รับ (คนอื่น `403`) | `actions/create_child` | `type_code`, `form_data`, `receiver_user_id` | คำขอใหม่ที่มี parent |
 | ดูสายคำขอ | ทุกคน | `GET request/requests/:ref/tree` · `request_get_requests_ref_tree` | `ref` | ต้นไม้ของคำขอแม่และลูก |
 
-- คำขอแม่จะปิดไม่ได้ ถ้าคำขอลูกยังอยู่ในสถานะที่ยังไม่จบ (`OPEN_STATUSES`) แชท C-21
+- คำขอลูกไม่กันคำขอแม่ (24 ธ.ค. 2569) แม่เสร็จหรือปิดได้ทั้งที่ลูกยังไม่จบ แชท C-21
+- เปิดใต้แม่ที่ปิดแล้วได้ ใต้แม่ที่ยกเลิกหรือไม่อนุมัติได้ `409 REQ_STATE_INVALID`
+- ยกเลิกแม่ที่มีลูกค้าง ต้องส่ง `sub_requests`: `cancel` (ทุกชั้น) หรือ `keep` ไม่ส่งได้ `409 REQ_SUB_CHOICE_REQUIRED`
+- `assign` / `transfer` แม่ ส่ง `sub_request_ids` เพื่อให้คนใหม่เป็นผู้ขอของลูกที่ผู้รับผิดชอบเดิมสร้าง
 
 ## REQ-NOTIFY
 

@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { PageQueryDto } from '@request-management/share';
 import {
   ReceiveMode,
@@ -10,6 +10,7 @@ import { Transform, Type } from 'class-transformer';
 import { MatrixLevelDto } from '../../approvals/dto/approval.dto';
 import { SCOPE_STATUSES, type ScopeStatus } from '../request-flow-v2';
 import {
+  ArrayUnique,
   IsArray,
   IsBoolean,
   IsDateString,
@@ -28,6 +29,10 @@ import {
   ValidateNested,
 } from 'class-validator';
 
+/** Shape only; a day that does not exist (`2026-02-31`) is refused in the service. */
+const NEEDED_BY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const NEEDED_BY_MESSAGE = 'needed_by_date ต้องเป็นวันที่รูปแบบ YYYY-MM-DD';
+
 export class CreateRequestDto {
   @ApiProperty({ example: 'DSC' })
   @IsString()
@@ -39,6 +44,22 @@ export class CreateRequestDto {
   @IsOptional()
   @IsObject()
   form_data?: Record<string, unknown>;
+
+  /**
+   * วันที่ต้องการ. `form_data.needed_by_date` / `form_data.needed_by` are still read
+   * when this is left out, and never stored there; null clears it.
+   */
+  @ApiPropertyOptional({
+    type: String,
+    format: 'date',
+    nullable: true,
+    example: '2027-01-15',
+    description:
+      'วันที่ต้องการ `YYYY-MM-DD` · null = ไม่ระบุ · หากกรอก จะนับ SLA ตามวันที่ต้องการ (ยกเว้น FI05, FI06 และเคส) · FI05 ต้องมีก่อนยื่น · ยื่นด้วยวันที่ผ่านไปแล้วไม่ได้',
+  })
+  @IsOptional()
+  @Matches(NEEDED_BY_PATTERN, { message: NEEDED_BY_MESSAGE })
+  needed_by_date?: string | null;
 
   /** CD-67 — ระดับความรุนแรง; บังคับตอนยื่นเมื่อประเภทนี้ตั้งเป้าเวลาตามระดับไว้ (ประเภทเคส). */
   @ApiPropertyOptional({ enum: RequestSeverity })
@@ -89,24 +110,94 @@ export class AssignRequestDto {
   @IsNotEmpty()
   assignee_user_id!: string;
 
+  /**
+   * The team the person was picked from (23 ธ.ค. 2569). The request's receiving
+   * team follows it, so work handed to another team is that team's to lead.
+   */
+  @ApiPropertyOptional({
+    description:
+      'ทีมที่เลือกคนนี้มา · ทีมผู้รับของคำขอเปลี่ยนตาม · ไม่ส่ง = ทีมเดิมถ้าคนนี้อยู่ในทีม ไม่งั้นใช้หน่วยที่คนนี้สังกัด',
+  })
+  @IsOptional()
+  @IsString()
+  receiver_org_unit_id?: string;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
   note?: string;
+
+  /**
+   * The sub-requests that go along (24 ธ.ค. 2569): raised directly under this
+   * request by whoever held it until now. The new person becomes their requester.
+   */
+  @ApiPropertyOptional({
+    type: [String],
+    description:
+      'id ของคำขอย่อยชั้นแรกที่ผู้รับผิดชอบเดิมสร้างและยังไม่จบ ที่จะโอนไปด้วย · คนใหม่เป็นผู้ขอแทน · ไม่ส่ง = ไม่โอน',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsString({ each: true })
+  sub_request_ids?: string[];
 }
 
 /**
- * A head hands a team's request to one of the team (17 ธ.ค. 2569). Same body as
- * `assign` so a caller of both sends one shape; a class of its own so the API
- * reference names it.
+ * A head hands a team's request to one of the team (17 ธ.ค. 2569). `assign`'s
+ * body without the team: a transfer stays inside the receiving team.
  */
-export class TransferRequestDto extends AssignRequestDto {}
+export class TransferRequestDto extends OmitType(AssignRequestDto, [
+  'receiver_org_unit_id',
+] as const) {}
+
+/**
+ * The requester sends their request to somebody else (23 ธ.ค. 2569): a person, a
+ * team, or both — the same choice as when it was raised. At least one.
+ */
+export class ChangeReceiverDto {
+  @ApiPropertyOptional({
+    description: 'ผู้รับเรื่องคนใหม่ · ไม่ส่ง = เข้าคิวของทีม',
+  })
+  @IsOptional()
+  @IsString()
+  receiver_user_id?: string;
+
+  @ApiPropertyOptional({
+    description: 'ทีมผู้รับใหม่ · ไม่ส่ง = หน่วยที่ผู้รับคนใหม่สังกัด',
+  })
+  @IsOptional()
+  @IsString()
+  receiver_org_unit_id?: string;
+
+  @ApiPropertyOptional({ maxLength: 2000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  note?: string;
+}
 
 export class UpdateRequestDto {
   @ApiPropertyOptional({ type: Object })
   @IsOptional()
   @IsObject()
   form_data?: Record<string, unknown>;
+
+  /**
+   * วันที่ต้องการ. `form_data.needed_by_date` / `form_data.needed_by` are still read
+   * when this is left out, and never stored there; null clears it.
+   */
+  @ApiPropertyOptional({
+    type: String,
+    format: 'date',
+    nullable: true,
+    example: '2027-01-15',
+    description:
+      'วันที่ต้องการ `YYYY-MM-DD` · null = ไม่ระบุ · หากกรอก จะนับ SLA ตามวันที่ต้องการ (ยกเว้น FI05, FI06 และเคส) · แก้ได้ตอนเป็นร่างหรือถูกส่งกลับเท่านั้น',
+  })
+  @IsOptional()
+  @Matches(NEEDED_BY_PATTERN, { message: NEEDED_BY_MESSAGE })
+  needed_by_date?: string | null;
 
   /** CD-67 — ระดับความรุนแรง; บังคับตอนยื่นเมื่อประเภทนี้ตั้งเป้าเวลาตามระดับไว้ (ประเภทเคส). */
   @ApiPropertyOptional({ enum: RequestSeverity })
@@ -212,6 +303,14 @@ export class CloseRequestDto {
   note?: string;
 }
 
+export class ReopenRequestDto {
+  @ApiProperty({ maxLength: 2000, example: 'ยังไม่ได้ส่งไฟล์ฉบับสุดท้าย' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(2000)
+  reason!: string;
+}
+
 export class ReturnRequestDto {
   /**
    * REQ-04: from the type's `returnReasonCodes`.
@@ -239,17 +338,53 @@ export class ReturnRequestDto {
   note?: string;
 }
 
+export const SUB_REQUEST_CHOICES = ['cancel', 'keep'] as const;
+export type SubRequestChoice = (typeof SUB_REQUEST_CHOICES)[number];
+
 export class CancelRequestDto {
   @ApiProperty({ maxLength: 2000 })
   @IsString()
   @IsNotEmpty()
   @MaxLength(2000)
   reason!: string;
+
+  /** What becomes of everything still open under it (24 ธ.ค. 2569). */
+  @ApiPropertyOptional({
+    enum: SUB_REQUEST_CHOICES,
+    description:
+      'คำขอย่อยที่ยังไม่จบ ทุกชั้น: `cancel` = ยกเลิกด้วย · `keep` = ให้ทำต่อ · ' +
+      'บังคับเมื่อมีคำขอย่อยที่ยกเลิกได้ ไม่ส่งจะได้ `409 REQ_SUB_CHOICE_REQUIRED`',
+  })
+  @IsOptional()
+  @IsIn([...SUB_REQUEST_CHOICES])
+  sub_requests?: SubRequestChoice;
 }
 
 /** §7.1 amendment: what external factor the work is waiting on. */
 export class HoldRequestDto {
   @ApiProperty({ maxLength: 2000, example: 'รอใบเสนอราคาจาก vendor' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(2000)
+  reason!: string;
+
+  /** When somebody looks at it again (28 ธ.ค. 2569) — parked work without a date was forgotten. */
+  @ApiProperty({
+    format: 'date',
+    example: '2027-01-15',
+    description:
+      'วันที่จะติดตาม (`YYYY-MM-DD`) วันนี้หรือหลังจากนี้ตามเวลาไทย · บังคับ',
+  })
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'follow_up_date ต้องเป็นวันที่รูปแบบ YYYY-MM-DD',
+  })
+  follow_up_date!: string;
+}
+
+/** Why the person handed work mid-way does not take it (28 ธ.ค. 2569). */
+export class DeclineRequestDto {
+  @ApiProperty({ maxLength: 2000, example: 'ลาถึงสิ้นเดือน' })
   @IsString()
   @IsNotEmpty()
   @MaxLength(2000)
@@ -543,13 +678,13 @@ export class CreateRequestTypeDto {
   @Min(1)
   sla_hours?: number;
 
-  /** `H24X7` (elapsed) · `H8X7` (office hours daily) · `H8X5` (working days). */
+  /** `H24X7` (elapsed) · `H8X7` (office hours daily) · `H8X5` (working days, default since 28 ธ.ค. 2569). */
   @ApiPropertyOptional({ enum: SlaCoverage, example: SlaCoverage.H8X5 })
   @IsOptional()
   @IsEnum(SlaCoverage)
   sla_coverage?: SlaCoverage;
 
-  /** `SUBMIT` counts from ยื่น · `RECEIVE` from the first รับ/มอบหมาย (default). */
+  /** `SUBMIT` counts from ยื่น (default since 28 ธ.ค. 2569) · `RECEIVE` from the first รับ/มอบหมาย. */
   @ApiPropertyOptional({ enum: SlaStart, example: SlaStart.SUBMIT })
   @IsOptional()
   @IsEnum(SlaStart)
@@ -697,7 +832,7 @@ export class UpdateRequestTypeDto {
   @IsEnum(SlaCoverage)
   sla_coverage?: SlaCoverage;
 
-  /** `SUBMIT` counts from ยื่น · `RECEIVE` from the first รับ/มอบหมาย (default). */
+  /** `SUBMIT` counts from ยื่น · `RECEIVE` from the first รับ/มอบหมาย. */
   @ApiPropertyOptional({ enum: SlaStart, example: SlaStart.SUBMIT })
   @IsOptional()
   @IsEnum(SlaStart)
@@ -784,6 +919,22 @@ export class CreateIntegrationRequestDto {
   @IsOptional()
   @IsObject()
   form_data?: Record<string, unknown>;
+
+  /**
+   * วันที่ต้องการ. `form_data.needed_by_date` / `form_data.needed_by` are still read
+   * when this is left out, and never stored there; null clears it.
+   */
+  @ApiPropertyOptional({
+    type: String,
+    format: 'date',
+    nullable: true,
+    example: '2027-01-15',
+    description:
+      'วันที่ต้องการ `YYYY-MM-DD` · null = ไม่ระบุ · หากกรอก จะนับ SLA ตามวันที่ต้องการ (ยกเว้น FI05, FI06 และเคส) · FI05 ต้องมีก่อนยื่น · ยื่นด้วยวันที่ผ่านไปแล้วไม่ได้',
+  })
+  @IsOptional()
+  @Matches(NEEDED_BY_PATTERN, { message: NEEDED_BY_MESSAGE })
+  needed_by_date?: string | null;
 
   /** CD-67 — ระดับความรุนแรง เมื่อประเภทนี้เป็นเคส (เช่นข้อร้องเรียนจากเว็บฟอร์ม). */
   @ApiPropertyOptional({ enum: RequestSeverity })

@@ -3,15 +3,14 @@ import { SCOPE_PERMISSIONS } from '@request-management/share';
 import {
   ACTIONS,
   availableActions,
+  HANDOVER_STATUSES,
   hasAuthority,
   toRequestAction,
+  worksOn,
   type ActionableRequest,
   type ScopeActor,
 } from './available-actions';
-import {
-  REQUEST_TRANSITIONS,
-  TERMINAL_STATUSES,
-} from './request-state-machine';
+import { REQUEST_TRANSITIONS } from './request-state-machine';
 
 const REQUESTER = 'user-requester';
 const RECEIVER = 'user-receiver';
@@ -23,7 +22,7 @@ const DEPT = 'unit-dept';
 /** The permissions the actions under test declare, named once. */
 const RETURN = 'request.return';
 const CANCEL = 'request.cancel.any';
-const COMPLETE = 'request.complete';
+const COMPLETE = 'request.work';
 
 function request(
   overrides: Partial<ActionableRequest> = {},
@@ -33,6 +32,7 @@ function request(
     requesterId: REQUESTER,
     receiverUserId: RECEIVER,
     assigneeUserId: ASSIGNEE,
+    handoverAt: null,
     requesterOrgUnitId: DEPT,
     receiverOrgUnitId: null,
     ...overrides,
@@ -84,12 +84,13 @@ describe('the action table cannot drift from the state machine', () => {
     },
   );
 
-  it('offers nothing at all once a request is finished', () => {
-    for (const status of TERMINAL_STATUSES) {
-      expect(availableActions(request({ status }), actor(REQUESTER))).toEqual(
-        [],
-      );
-    }
+  it('offers nothing once a request is finished, but a sub-request under a closed one', () => {
+    const offered = (status: RequestStatus) =>
+      names(availableActions(request({ status }), actor(REQUESTER)));
+
+    expect(offered('closed')).toEqual(['create_child']);
+    expect(offered('cancelled')).toEqual([]);
+    expect(offered('rejected')).toEqual([]);
   });
 
   it('names every action exactly once', () => {
@@ -122,14 +123,47 @@ describe('authority matches the handler, role by role', () => {
     expect(names(availableActions(submitted, head))).not.toContain('receive');
   });
 
-  it('lets whoever carries the work finish it, requester or not', () => {
-    for (const person of [RECEIVER, ASSIGNEE]) {
-      expect(names(availableActions(request(), actor(person)))).toContain(
-        'complete',
-      );
-    }
+  it('lets the one person holding the work finish it, not the requester', () => {
+    expect(names(availableActions(request(), actor(ASSIGNEE)))).toContain(
+      'complete',
+    );
+    // Nobody made responsible yet: the receiver holds it.
+    expect(
+      names(
+        availableActions(request({ assigneeUserId: null }), actor(RECEIVER)),
+      ),
+    ).toContain('complete');
 
     expect(names(availableActions(request(), actor(REQUESTER)))).not.toContain(
+      'complete',
+    );
+  });
+
+  it('leaves the receiver who handed the work on nothing to move (23 ธ.ค. 2569)', () => {
+    for (const status of [
+      'in_progress',
+      'on_hold',
+      'completed',
+    ] as RequestStatus[]) {
+      const offered = names(
+        availableActions(request({ status }), actor(RECEIVER)),
+      );
+      expect(offered).toEqual(['comment']);
+    }
+  });
+
+  it('a grant over a person follows the work they hold, not work they handed on', () => {
+    const over = (userId: string) =>
+      actor(STRANGER, {
+        scopedByPermission: {
+          [COMPLETE]: { unitIds: [], userIds: [userId] },
+        },
+      });
+
+    expect(names(availableActions(request(), over(ASSIGNEE)))).toContain(
+      'complete',
+    );
+    expect(names(availableActions(request(), over(RECEIVER)))).not.toContain(
       'complete',
     );
   });
@@ -153,6 +187,51 @@ describe('authority matches the handler, role by role', () => {
     expect(names(availableActions(approved, actor(RECEIVER)))).not.toContain(
       'close',
     );
+  });
+
+  describe('reopen — the requester sends finished work back (23 ธ.ค. 2569)', () => {
+    const offered = (
+      overrides: Parameters<typeof request>[0],
+      who: string = REQUESTER,
+    ) => names(availableActions(request(overrides), actor(who)));
+
+    it("is the requester's alone", () => {
+      expect(offered({ status: 'completed' })).toContain('reopen');
+      expect(offered({ status: 'completed' }, ASSIGNEE)).not.toContain(
+        'reopen',
+      );
+      expect(offered({ status: 'completed' }, RECEIVER)).not.toContain(
+        'reopen',
+      );
+    });
+
+    it('starts from completed only', () => {
+      for (const status of Object.values(RequestStatus)) {
+        expect(offered({ status }).includes('reopen')).toBe(
+          status === 'completed',
+        );
+      }
+    });
+
+    it('needs somebody to go back to', () => {
+      expect(
+        offered({
+          status: 'completed',
+          assigneeUserId: null,
+          receiverUserId: null,
+        }),
+      ).not.toContain('reopen');
+    });
+
+    it('is not offered on a v2 flow, which has its own way back', () => {
+      expect(
+        offered({
+          status: 'completed',
+          flowVersionId: 'fv-2',
+          flowVersion: { schemaVersion: 2 },
+        }),
+      ).not.toContain('reopen');
+    });
   });
 
   it('lets the requester close a completed result that needed no approval', () => {
@@ -256,7 +335,7 @@ describe('authority matches the handler, role by role', () => {
   it('lets a grant carry the carrier actions, and never gives them to a head', () => {
     const worker = actor(STRANGER, {
       scopedByPermission: {
-        'request.complete': { unitIds: [DEPT], userIds: [] },
+        'request.work': { unitIds: [DEPT], userIds: [] },
       },
     });
 
@@ -337,7 +416,6 @@ describe('authority matches the handler, role by role', () => {
   it('leaves a stranger with only what needs no authority', () => {
     expect(names(availableActions(request(), actor(STRANGER)))).toEqual([
       'comment',
-      'create_child',
     ]);
   });
 });
@@ -370,7 +448,6 @@ describe('approval actions follow the configuration, not a hard-coded list', () 
       'reject',
       'send_back',
       'comment',
-      'create_child',
     ]);
   });
 
@@ -379,8 +456,129 @@ describe('approval actions follow the configuration, not a hard-coded list', () 
 
     expect(names(availableActions(checking, actor(STRANGER), false))).toEqual([
       'comment',
-      'create_child',
     ]);
+  });
+});
+
+describe('who may raise a sub-request, and when (24 ธ.ค. 2569)', () => {
+  const TEAM = 'unit-receiving';
+  const offered = (
+    who: Actor,
+    overrides: Partial<ActionableRequest> = {},
+  ): boolean =>
+    names(
+      availableActions(request({ receiverOrgUnitId: TEAM, ...overrides }), who),
+    ).includes('create_child');
+
+  it('is open at every status but cancelled and rejected', () => {
+    for (const status of Object.values(RequestStatus)) {
+      for (const who of [REQUESTER, ASSIGNEE]) {
+        expect(offered(actor(who), { status })).toBe(
+          !['cancelled', 'rejected'].includes(status),
+        );
+      }
+    }
+  });
+
+  it('belongs to the requester, whoever is responsible now, and the receiving head', () => {
+    expect(offered(actor(REQUESTER))).toBe(true);
+    expect(offered(actor(ASSIGNEE))).toBe(true);
+    expect(offered(actor('user-lead', { ledUnitIds: [TEAM] }))).toBe(true);
+  });
+
+  it('is not for somebody who handed it on, the asking head, a stranger or a grant', () => {
+    expect(offered(actor(RECEIVER))).toBe(false);
+    expect(offered(head)).toBe(false);
+    expect(offered(actor(STRANGER))).toBe(false);
+    expect(
+      offered(
+        actor(STRANGER, {
+          scopedByPermission: { [COMPLETE]: { unitIds: [TEAM], userIds: [] } },
+        }),
+      ),
+    ).toBe(false);
+  });
+});
+
+describe('work handed on mid-way waits to be accepted (28 ธ.ค. 2569)', () => {
+  const TEAM = 'unit-receiving';
+  const pending = (overrides: Partial<ActionableRequest> = {}) =>
+    request({
+      handoverAt: new Date('2026-12-28T04:00:00Z'),
+      receiverOrgUnitId: TEAM,
+      ...overrides,
+    });
+  const teamHead = actor('user-team-head', { ledUnitIds: [TEAM] });
+  const flows: [string, Partial<ActionableRequest>][] = [
+    ['no flow', {}],
+    ['v1', { flowVersionId: 'fv-1', flowVersion: { schemaVersion: 1 } }],
+    ['v2', { flowVersionId: 'fv-2', flowVersion: { schemaVersion: 2 } }],
+  ];
+  const cases = flows.flatMap(([flow, facts]) =>
+    HANDOVER_STATUSES.map((status) => [flow, status, facts] as const),
+  );
+
+  it.each(cases)(
+    '%s, %s: the new person answers it and does nothing else',
+    (_flow, status, facts) => {
+      expect(
+        names(availableActions(pending({ status, ...facts }), actor(ASSIGNEE))),
+      ).toEqual(['receive', 'decline', 'comment']);
+    },
+  );
+
+  it.each(cases)(
+    '%s, %s: once accepted the work is theirs again',
+    (_flow, status, facts) => {
+      const offered = names(
+        availableActions(
+          pending({ status, ...facts, handoverAt: null }),
+          actor(ASSIGNEE),
+        ),
+      );
+      expect(offered).toEqual(expect.arrayContaining(['assign', 'comment']));
+      expect(offered).toContain(status === 'on_hold' ? 'resume' : 'hold');
+      expect(offered).not.toContain('receive');
+      expect(offered).not.toContain('decline');
+    },
+  );
+
+  it.each(cases)(
+    '%s, %s: the head may move it again, the requester may call it off',
+    (_flow, status, facts) => {
+      const offered = names(
+        availableActions(pending({ status, ...facts }), teamHead),
+      );
+      expect(offered).toEqual(expect.arrayContaining(['transfer', 'cancel']));
+      expect(offered).not.toContain('receive');
+      expect(offered.includes('return')).toBe(
+        status === 'in_progress' && facts.flowVersion?.schemaVersion !== 2,
+      );
+      expect(
+        names(
+          availableActions(pending({ status, ...facts }), actor(REQUESTER)),
+        ),
+      ).toEqual(['cancel', 'comment', 'create_child']);
+    },
+  );
+
+  it('a scope grant does not get round it', () => {
+    const worker = actor(STRANGER, {
+      scopedByPermission: Object.fromEntries(
+        ['request.work', 'request.hold', 'request.return'].map((code) => [
+          code,
+          { unitIds: [DEPT], userIds: [ASSIGNEE] },
+        ]),
+      ),
+    });
+    expect(names(availableActions(pending(), worker))).toEqual(['comment']);
+  });
+
+  it('`worksOn` is the assignee, once they accepted', () => {
+    expect(worksOn(pending(), ASSIGNEE)).toBe(false);
+    expect(worksOn(request(), ASSIGNEE)).toBe(true);
+    expect(worksOn(request(), RECEIVER)).toBe(false);
+    expect(worksOn(null, ASSIGNEE)).toBe(false);
   });
 });
 
@@ -440,7 +638,7 @@ describe('a team queue and its head (17 ธ.ค. 2569)', () => {
   it('is never reached by a scope grant — leading the team is the authority', () => {
     const granted = actor(STRANGER, {
       scopedByPermission: {
-        'request.complete': { unitIds: [TEAM], userIds: [] },
+        'request.work': { unitIds: [TEAM], userIds: [] },
       },
     });
 

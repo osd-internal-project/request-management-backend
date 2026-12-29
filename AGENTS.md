@@ -62,13 +62,14 @@ afterwards.
 
 **Imported data is mapped by the source's own field dictionary, and walked on screen before its SQL goes to prod: close a request, read its SLA badge, open the receiver form and grant a role.** On 14 Dec 2026 the OSD request import put the receiver's columns (W, X, AA, AC) in the requester's form and left 186 completion dates and 211 receivers empty, so the 22b repair had to fix prod afterwards.
 
-**"Deploy prod" covers both repos.** Compare `origin/main` with `deploy-osd-internal-prod` in backend *and* frontend, and push every one that lags without asking per repo. On 14 Dec 2026 the frontend Lead screens were left behind until the user asked.
+**"Deploy prod" covers both repos.** Compare `origin/main` with `deploy/prod` in backend *and* frontend, and push every one that lags without asking per repo. On 14 Dec 2026 the frontend Lead screens were left behind until the user asked.
 
-**"Deploy to 3 branches" is main → deploys/labs → deploy-osd-internal-prod in one run; a picked "prod later" means after labs in the same run, not a new order to wait for.** On 14 Dec 2026 prod was left out and reported as waiting, and the user had to point back to the first instruction.
+**"Deploy to 3 branches" is main → deploy/labs → deploy/prod in one run; a picked "prod later" means after labs in the same run, not a new order to wait for.** On 14 Dec 2026 prod was left out and reported as waiting, and the user had to point back to the first instruction.
 
 **Code finished in a session where the user has said to deploy is committed and pushed through all three branches in that same session — never left in the working tree with "ask about commit" under next steps.** On 14 Dec 2026 the employee-id and SLA work sat uncommitted while another session deployed "everything", and the user found it missing on screen.
 
 **"Push" is done when the user's own folders show nothing left: every finished change in them, from any session, is on all three branches, and the folders are synced to `origin/main` (back up with `git stash -u` first).** On 15 Dec 2026 a push covered only this session's work and the user still saw 45 changed files.
+Exception: a stray file that belongs to work kept on its own branch (IAM lives on `feat/iam-login` and ships to `deploy/uat` only) is moved there, not pushed with main — check `git branch -a` for a matching branch first. On 25 Dec 2026 `iam-provision.ts` went to main, prod and labs this way.
 
 **Prod's env values come from the user, never from the chart files in this repo.** On 15 Dec 2026 `values-prd.yaml` still said `MINIO_*` while prod already ran on `S3_*`; reading the chart as prod, the storage work was reverted to `MINIO_*` and the user had to correct it.
 
@@ -104,6 +105,20 @@ dynamic form (read `formData` through `x-bind`, never fixed keys). Then show a "
 
 **Never run `prisma format` on `schema.prisma`.** It realigns every model in the
 file (a 160-line addition became 773 changed lines). Format only the block you add.
+
+## Branch names
+
+`<type>/<topic>` in lowercase English words joined by `-`; a ticket number goes last (`-cd298`). Use the same name in both repos for the same work.
+
+| Type | For | Lifetime |
+|---|---|---|
+| `main` | the main line | permanent |
+| `deploy/<env>` | what a server runs: `deploy/labs`, `deploy/uat`, `deploy/prod`, `deploy/cloudpond` | permanent, never deleted |
+| `feat/` `fix/` `refactor/` `chore/` `docs/` `ci/` | one piece of work | deleted on GitHub once merged into `main` |
+| `ai-team/` | created by the AI Team tooling, never by hand | that tooling's |
+| `archive/` | kept to look at, never worked on | kept |
+
+No other prefix (`ready/`, `backup/`, `uat/`, `task/`, `resolve/`, `version/`). A merge staged before a push happens on the target branch itself, not on a side branch left behind. On 28 Dec 2026 the env branches had three spellings (`deploy-osd-uat`, `deploys/labs`, `uat/iam-login`) and 55 merged branches sat on GitHub.
 
 ## Non-negotiables
 
@@ -223,6 +238,21 @@ the boundary — the reasoning is here, not in a comment there.
 
 `libs/share` is consumed as TypeScript **source** — no build step, no ordering.
 See "Build traps" below for the four config pieces that make that work.
+
+## เลขรัน (run number) — อ่านก่อนแตะกลุ่มที่มีเลขหรือไฟล์
+
+กลุ่มทั้งหมดอยู่ใน `RUN_NUMBER_GROUPS` (`libs/share/src/run-number/run-number-groups.ts`)
+รายละเอียดและวิธีเพิ่มกลุ่ม: `docs/architecture/run-number.md`
+
+เขียนโค้ดที่แตะกลุ่มเหล่านี้ ต้องทำครบ:
+1. **สร้างเอกสารใหม่ ทุกจุด** → ขอเลขผ่าน `DocumentNumbersService.next` หรือ `RunNumberClient.issueUnused` ห้ามนับแถว + 1 หรือต่อ string เอง เลขที่คนพิมพ์หรือรหัสจาก SAP ไม่ใช่เหตุผลให้ข้าม
+2. **เก็บไฟล์** → ผ่าน `FileRegistry` ใน `core-service/src/files/` (`store` แล้ว `register` ใน transaction เดียวกับแถวไฟล์) ห้ามเรียก `storage.put` เอง
+3. **ลบหรือแทนไฟล์** → เรียก `FileRegistry.markDeleted` ถ้าตารางนั้นมีหลายแถวใช้ไฟล์เดียวกันได้ ต้องใส่ `sharedIn`
+4. **คัดลอกแถวที่ใช้ไฟล์เดิม** → ใช้ `storageKey` เดิม ไม่ขอเลขใหม่
+5. **ส่งข้อมูลไฟล์ออก API** → ส่งเลขไฟล์ไปด้วย
+6. **เพิ่มกลุ่มหรือที่แนบไฟล์ใหม่** → เพิ่มใน `RUN_NUMBER_GROUPS` ในงานเดียวกัน หน้า setting จะแสดงเอง
+
+ไฟล์ที่ตั้งใจไม่ให้เลขต้องอยู่ในรายการยกเว้นของ `run-number-coverage.spec.ts` พร้อมเหตุผล
 
 ## Identity and Keycloak
 
@@ -404,7 +434,7 @@ Quickest check that the database is genuinely wired up:
 health endpoint is static and will say `ok` either way. That distinction is how
 the Prisma failure went unnoticed.
 
-**A new env var is done only when every deploy path delivers it.** Adding `process.env.X` means, in the same piece of work: the chart's `configmap:`/`secrets:` and the `set_secrets` list in `deploy-<service>.yml` on `deploy-osd-internal-prod` / `deploy-osd-uat` (a GitHub secret nobody lists never reaches the pod), and `.env.labs.example` for labs. `SMTP_*` shipped in code only and prd reported "email not configured" with all four secrets set (2026-12-16).
+**A new env var is done only when every deploy path delivers it.** Adding `process.env.X` means, in the same piece of work: the chart's `configmap:`/`secrets:` and the `set_secrets` list in `deploy-<service>.yml` on `deploy/prod` / `deploy/uat` (a GitHub secret nobody lists never reaches the pod), and `.env.labs.example` for labs. `SMTP_*` shipped in code only and prd reported "email not configured" with all four secrets set (2026-12-16).
 
 ## Adding an endpoint
 

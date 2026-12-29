@@ -1,7 +1,7 @@
 # labs VM — one-time setup
 
 Everything the labs machine needs before `.github/workflows/deploy-labs.yml` can deploy to it.
-Do this once; after that a push to `deploys/labs` in either repo ships on its own.
+Do this once; after that a push to `deploy/labs` in either repo ships on its own.
 
 For the per-deploy checklist — Keycloak redirect URIs, the pre-push checks, and what to do
 when a deploy goes red — see [`labs-setup-th.md`](./labs-setup-th.md) (Thai).
@@ -302,7 +302,7 @@ Two more prerequisites will **not** turn the deploy red — they fail later, in 
 
 ## Deploying, after all of the above
 
-Push to `deploys/labs` in either repo. The workflow builds on GitHub's runners, pushes to SWR,
+Push to `deploy/labs` in either repo. The workflow builds on GitHub's runners, pushes to SWR,
 then the `deploy` job on this VM creates the shared network if needed, pulls, and restarts that
 stack with `--wait`, so the job only goes green once the healthchecks pass.
 

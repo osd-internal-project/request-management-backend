@@ -11,7 +11,7 @@ function principal(userId = WORKER, company = OSD): Principal {
     userId,
     activeCompanyId: company,
     username: userId,
-    permissions: ['request.complete', 'request.create'],
+    permissions: ['request.work', 'request.create'],
     // Only the fields these paths read.
   } as unknown as Principal;
 }
@@ -116,6 +116,7 @@ function serviceWith(options: {
         statusWrites.push(data.status);
         return Promise.resolve({ id: 'req-1', ...data });
       }),
+      updateMany: jest.fn(() => Promise.resolve({ count: 1 })),
     },
     approvalCase: { update: jest.fn(() => Promise.resolve({})) },
     $queryRaw: jest.fn(() => Promise.resolve([])),
@@ -137,7 +138,6 @@ function serviceWith(options: {
   const service = new RequestsService(
     {
       findWithType: jest.fn(() => Promise.resolve(options.request)),
-      findOpenChildren: jest.fn(() => Promise.resolve([])),
       findChildTypes: jest.fn(() => Promise.resolve([])),
     } as never,
     {} as never,
@@ -149,6 +149,7 @@ function serviceWith(options: {
       hasPublishedMatrix: jest.fn(() =>
         Promise.resolve(options.hasLadder ?? true),
       ),
+      assertRoutable: jest.fn(() => Promise.resolve()),
       openCase,
     } as never,
     {

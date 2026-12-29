@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import { safeFileName } from '../requests/attachments.service';
 import { LeadFileRepository, LeadRepository } from './sales.repositories';
+import { FileRegistry } from '../files/file-registry.service';
 
 /** A proposal deck with images fits; a video does not. */
 export const MAX_LEAD_FILE_BYTES = 20 * 1024 * 1024;
@@ -88,6 +89,7 @@ export class LeadFilesService {
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
+    private readonly registry: FileRegistry,
   ) {}
 
   async list(leadId: string, actor: Principal) {
@@ -97,7 +99,7 @@ export class LeadFilesService {
       orderBy: { uploadedAt: 'desc' },
       select: FILE_SELECT,
     })) as LeadFileRow[];
-    return rows.map((row) => this.view(row));
+    return this.views(rows);
   }
 
   async upload(
@@ -137,13 +139,20 @@ export class LeadFilesService {
     const fileName = safeFileName(file.originalname);
     const storageKey = `leads/${lead.id}/files/${id}/${fileName}`;
     const source = actor.isServiceAccount ? 'agent' : 'user';
-    await this.storage.put(storageKey, file.buffer, {
-      contentType: file.mimetype,
-      size: file.size,
+    const stored = await this.registry.store(this.storage, {
+      companyId: lead.companyId,
+      group: 'LEAD',
+      sourceId: lead.id,
+      storageKey,
+      fileName,
+      mimeType: file.mimetype,
+      content: file.buffer,
+      uploadedBy: auditActor(actor).actorId,
     });
 
     try {
       const created = await this.transactions.execute(async (prisma) => {
+        await this.registry.register(stored, { prisma });
         const row = (await this.files.create(
           {
             data: {
@@ -173,6 +182,7 @@ export class LeadFilesService {
               fileId: id,
               kind: fileKind,
               fileName,
+              fileNo: stored.fileNo,
               sizeBytes: file.size,
             },
           },
@@ -180,7 +190,7 @@ export class LeadFilesService {
         );
         return row;
       });
-      return this.view(created);
+      return this.view(created, stored.fileNo);
     } catch (error) {
       await this.discard(storageKey);
       throw error;
@@ -198,7 +208,7 @@ export class LeadFilesService {
     await this.requireLead(leadId, actor);
     const row = await this.requireFile(leadId, fileId);
     return {
-      file: this.view(row),
+      file: (await this.views([row]))[0],
       stream: await this.storage.get(row.storageKey),
     };
   }
@@ -217,6 +227,13 @@ export class LeadFilesService {
         },
         { prisma },
       );
+      const fileNo = await this.registry.markDeleted(
+        row.companyId,
+        row.storageKey,
+        {
+          prisma,
+        },
+      );
       await this.audit.record(
         {
           eventType: 'crm.lead.file_removed',
@@ -224,7 +241,12 @@ export class LeadFilesService {
           ...auditActor(actor),
           resourceType: 'lead',
           resourceId: lead.id,
-          before: { fileId: row.id, kind: row.kind, fileName: row.fileName },
+          before: {
+            fileId: row.id,
+            kind: row.kind,
+            fileName: row.fileName,
+            fileNo,
+          },
         },
         { prisma },
       );
@@ -276,12 +298,24 @@ export class LeadFilesService {
     };
   }
 
-  view(row: LeadFileRow) {
+  /** ไฟล์พร้อมเลข — ไฟล์ของ Lead เดียวกันอยู่บริษัทเดียวกันเสมอ. */
+  private async views(rows: LeadFileRow[]) {
+    const numbers = await this.registry.numbersOf(
+      rows[0]?.companyId ?? '',
+      rows.map((row) => row.storageKey),
+    );
+    return rows.map((row) =>
+      this.view(row, numbers.get(row.storageKey) ?? null),
+    );
+  }
+
+  view(row: LeadFileRow, fileNo: string | null) {
     return {
       id: row.id,
       lead_id: row.leadId,
       kind: row.kind,
       file_name: row.fileName,
+      file_no: fileNo,
       mime_type: row.mimeType,
       size_bytes: row.sizeBytes,
       source: row.source,

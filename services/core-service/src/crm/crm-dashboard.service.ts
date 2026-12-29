@@ -9,7 +9,12 @@ import {
 import type { Principal } from '@request-management/share';
 import { CustomerRepository } from './customer.repository';
 import { LeadStatusService } from './lead-status.service';
-import { CrmDashboardQueryDto, OPEN_OPPORTUNITY_STAGES } from './dto/sales.dto';
+import { CrmDashboardQueryDto } from './dto/sales.dto';
+import {
+  isOpenOpportunityStage,
+  OPEN_OPPORTUNITY_STAGE_FILTER,
+} from './opportunity-stages';
+import { OpportunityStagesService } from './opportunity-stages.service';
 import {
   LeadActivityRepository,
   LeadRepository,
@@ -22,7 +27,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** "ใกล้ถึงกำหนด" = ภายใน 7 วันข้างหน้า. */
 const DUE_SOON_DAYS = 7;
 
-type OpenStage = (typeof OPEN_OPPORTUNITY_STAGES)[number];
+type OpenStage = string;
 
 export interface CrmDashboard {
   view: 'mine' | 'team';
@@ -78,6 +83,7 @@ export class CrmDashboardService {
     private readonly opportunities: OpportunityRepository,
     private readonly leadActivities: LeadActivityRepository,
     private readonly opportunityActivities: OpportunityActivityRepository,
+    private readonly stages: OpportunityStagesService,
   ) {}
 
   async dashboard(
@@ -107,7 +113,7 @@ export class CrmDashboardService {
     const [customers, leads, opportunities, activities] = await Promise.all([
       this.customerFigures(actor, mine, thisMonth),
       this.leadFigures(actor.activeCompanyId, leadScope, thisMonth),
-      this.opportunityFigures(salesScope, thisMonth),
+      this.opportunityFigures(salesScope, thisMonth, actor.activeCompanyId),
       this.activityFigures(leadScope, salesScope, now, thisMonth),
     ]);
 
@@ -175,10 +181,11 @@ export class CrmDashboardService {
   private async opportunityFigures(
     scope: object,
     thisMonth: { gte: Date },
+    companyId: string,
   ): Promise<CrmDashboard['opportunities']> {
-    const [open, won] = await Promise.all([
+    const [open, won, stages] = await Promise.all([
       this.opportunities.findMany({
-        where: { ...scope, stage: { in: [...OPEN_OPPORTUNITY_STAGES] } },
+        where: { ...scope, stage: OPEN_OPPORTUNITY_STAGE_FILTER },
         select: {
           stage: true,
           amount: true,
@@ -198,18 +205,32 @@ export class CrmDashboardService {
         stage: 'won',
         wonAt: thisMonth,
       }),
+      this.stages.list(companyId),
     ]);
 
-    const byStage = OPEN_OPPORTUNITY_STAGES.map((stage) => ({
+    // ขั้นเปิดตามลำดับที่บริษัทตั้ง — ขั้นที่ปิดใช้งานยังแสดงถ้ามีดีลค้างอยู่
+    const empty = (stage: string) => ({
       stage,
       count: 0,
       amount: 0,
       weighted_amount: 0,
-    }));
+    });
+    const byStage = stages
+      .filter(
+        (row) =>
+          isOpenOpportunityStage(row.code) &&
+          (row.active || open.some((deal) => deal.stage === row.code)),
+      )
+      .map((row) => empty(row.code));
     let staleCount = 0;
 
     for (const row of open) {
-      const bucket = byStage.find((entry) => entry.stage === row.stage)!;
+      let bucket = byStage.find((entry) => entry.stage === row.stage);
+      if (!bucket) {
+        // รหัสที่ไม่อยู่ในรายการแล้ว — ยังต้องนับ ไม่งั้นยอดรวมไม่ตรงกับรายการ
+        bucket = empty(row.stage);
+        byStage.push(bucket);
+      }
       const amount = row.amount === null ? 0 : Number(row.amount);
       bucket.count += 1;
       bucket.amount += amount;

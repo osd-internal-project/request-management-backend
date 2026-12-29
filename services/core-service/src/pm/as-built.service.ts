@@ -32,6 +32,7 @@ import {
   ProjectRepository,
 } from './project.repositories';
 import { ProjectsService } from './projects.service';
+import { FileRegistry } from '../files/file-registry.service';
 
 interface DocumentRow {
   id: string;
@@ -40,6 +41,7 @@ interface DocumentRow {
   fileName: string;
   mimeType: string;
   sizeBytes: number;
+  storageKey: string;
   uploadedBy: string;
   uploadedAt: Date;
 }
@@ -92,6 +94,7 @@ export class AsBuiltService {
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
+    private readonly registry: FileRegistry,
   ) {}
 
   async view(projectId: string, actor: Principal) {
@@ -115,6 +118,10 @@ export class AsBuiltService {
       ...deviations.map((row) => row.createdBy),
     ]);
     const refLabel = new Map(refs.map((row) => [row.ref, row.label]));
+    const numbered = await this.registry.numbered(
+      access.project.companyId,
+      documents,
+    );
     return {
       canEdit: access.canEdit,
       canWrite: this.mayWrite(access, actor),
@@ -126,7 +133,7 @@ export class AsBuiltService {
           .filter((row) => row.title.trim() === title.trim())
           .map((row) => row.id),
       })),
-      documents: documents.map((row) => ({
+      documents: numbered.map((row) => ({
         ...row,
         uploadedByName: names.get(row.uploadedBy) ?? null,
         mayRemove: access.canEdit || row.uploadedBy === actor.userId,
@@ -218,12 +225,19 @@ export class AsBuiltService {
     const id = randomUUID();
     const name = safeFileName(file.originalname);
     const key = `projects/${projectId}/as-built/${id}/${name}`;
-    await this.storage.put(key, file.buffer, {
-      contentType: file.mimetype,
-      size: file.size,
+    const stored = await this.registry.store(this.storage, {
+      companyId: access.project.companyId,
+      group: 'PROJECT',
+      sourceId: projectId,
+      storageKey: key,
+      fileName: name,
+      mimeType: file.mimetype,
+      content: file.buffer,
+      uploadedBy: actor.userId,
     });
     try {
       await this.transactions.execute(async (prisma) => {
+        await this.registry.register(stored, { prisma });
         await this.documents.create(
           {
             data: {
@@ -249,7 +263,12 @@ export class AsBuiltService {
             ...auditActor(actor),
             resourceType: 'project',
             resourceId: projectId,
-            after: { documentId: id, title, fileName: name },
+            after: {
+              documentId: id,
+              title,
+              fileName: name,
+              fileNo: stored.fileNo,
+            },
           },
           { prisma },
         );
@@ -266,8 +285,13 @@ export class AsBuiltService {
     const access = await this.writer(projectId, actor);
     const found = (await this.documents.findFirst({
       where: { id: documentId, projectId, deletedAt: null },
-      select: { id: true, title: true, uploadedBy: true },
-    })) as { id: string; title: string; uploadedBy: string } | null;
+      select: { id: true, title: true, uploadedBy: true, storageKey: true },
+    })) as {
+      id: string;
+      title: string;
+      uploadedBy: string;
+      storageKey: string;
+    } | null;
     if (!found) throw new AppError('NOT_FOUND', 'ไม่พบเอกสาร');
     if (!access.canEdit && found.uploadedBy !== actor.userId) {
       throw new AppError(
@@ -283,6 +307,11 @@ export class AsBuiltService {
         },
         { prisma },
       );
+      const fileNo = await this.registry.markDeleted(
+        access.project.companyId,
+        found.storageKey,
+        { prisma },
+      );
       await this.audit.record(
         {
           eventType: 'pm.as_built.document_removed',
@@ -290,7 +319,7 @@ export class AsBuiltService {
           ...auditActor(actor),
           resourceType: 'project',
           resourceId: projectId,
-          before: { documentId, title: found.title },
+          before: { documentId, title: found.title, fileNo },
         },
         { prisma },
       );
@@ -573,6 +602,7 @@ export class AsBuiltService {
         fileName: true,
         mimeType: true,
         sizeBytes: true,
+        storageKey: true,
         uploadedBy: true,
         uploadedAt: true,
       },

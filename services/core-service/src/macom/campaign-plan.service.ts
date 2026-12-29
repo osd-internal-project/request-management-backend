@@ -27,6 +27,7 @@ import {
   SaveBudgetLinesDto,
   VoidCampaignSpendDto,
 } from './macom.dto';
+import { FileRegistry } from '../files/file-registry.service';
 
 interface LineRow {
   id: string;
@@ -74,6 +75,7 @@ export class CampaignPlanService {
     private readonly people: CompanyMemberRepository,
     private readonly transactions: PrismaTransactionService,
     private readonly audit: AuditWriter,
+    private readonly registry: FileRegistry,
   ) {}
 
   async plan(actor: Principal, campaignId: string) {
@@ -104,6 +106,10 @@ export class CampaignPlanService {
     const spent = spentTotal(facts);
     const names = await this.names(
       spends.flatMap((spend) => [spend.createdBy, spend.voidedBy]),
+    );
+    const numbers = await this.registry.numbersOf(
+      campaign.companyId,
+      spends.map((spend) => spend.receiptKey),
     );
     const channelOf = new Map(lines.map((line) => [line.id, line.channel]));
 
@@ -145,6 +151,7 @@ export class CampaignPlanService {
         vendor: spend.vendor,
         note: spend.note,
         receipt_name: spend.receiptName,
+        receipt_file_no: numbers.get(spend.receiptKey) ?? null,
         created_by: spend.createdBy
           ? (names.get(spend.createdBy) ?? spend.createdBy)
           : null,

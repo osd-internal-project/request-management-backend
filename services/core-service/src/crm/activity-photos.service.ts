@@ -18,6 +18,7 @@ import {
   OpportunityRepository,
 } from './sales.repositories';
 import { safeFileName } from '../requests/attachments.service';
+import { FileRegistry } from '../files/file-registry.service';
 
 /** A phone photo is a few MB; this is generous without inviting videos. */
 export const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
@@ -42,6 +43,7 @@ interface UploadedPhoto {
 export interface ActivityPhotoView {
   id: string;
   fileName: string;
+  fileNo: string | null;
   mimeType: string;
   sizeBytes: number;
   uploadedBy: string;
@@ -77,6 +79,7 @@ export class ActivityPhotosService {
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
+    private readonly registry: FileRegistry,
   ) {}
 
   async upload(
@@ -123,13 +126,20 @@ export class ActivityPhotosService {
     const id = randomUUID();
     const fileName = safeFileName(file.originalname);
     const storageKey = `opportunities/${opportunityId}/activities/${activityId}/${id}/${fileName}`;
-    await this.storage.put(storageKey, file.buffer, {
-      contentType: file.mimetype,
-      size: file.size,
+    const stored = await this.registry.store(this.storage, {
+      companyId: deal.companyId,
+      group: 'OPPORTUNITY',
+      sourceId: opportunityId,
+      storageKey,
+      fileName,
+      mimeType: file.mimetype,
+      content: file.buffer,
+      uploadedBy: actor.userId,
     });
 
     try {
       return await this.transactions.execute(async (prisma) => {
+        await this.registry.register(stored, { prisma });
         const created = (await this.photos.create(
           {
             data: {
@@ -145,7 +155,7 @@ export class ActivityPhotosService {
             select: PHOTO_SELECT,
           },
           { prisma },
-        )) as ActivityPhotoView;
+        )) as Omit<ActivityPhotoView, 'fileNo'>;
 
         await this.audit.record(
           {
@@ -154,11 +164,17 @@ export class ActivityPhotosService {
             ...auditActor(actor),
             resourceType: 'opportunity',
             resourceId: opportunityId,
-            after: { activityId, photoId: id, fileName, sizeBytes: file.size },
+            after: {
+              activityId,
+              photoId: id,
+              fileName,
+              fileNo: stored.fileNo,
+              sizeBytes: file.size,
+            },
           },
           { prisma },
         );
-        return created;
+        return { ...created, fileNo: stored.fileNo };
       });
     } catch (error) {
       await this.discard(storageKey);
@@ -171,7 +187,10 @@ export class ActivityPhotosService {
     activityId: string,
     photoId: string,
     actor: Principal,
-  ): Promise<{ photo: ActivityPhotoView; stream: Readable }> {
+  ): Promise<{
+    photo: Omit<ActivityPhotoView, 'fileNo'>;
+    stream: Readable;
+  }> {
     await this.requireDeal(opportunityId, actor);
     const photo = await this.requirePhoto(opportunityId, activityId, photoId);
     return {
@@ -197,6 +216,13 @@ export class ActivityPhotosService {
         { where: { id: photoId }, data: { deletedAt: new Date() } },
         { prisma },
       );
+      const fileNo = await this.registry.markDeleted(
+        deal.companyId,
+        photo.storageKey,
+        {
+          prisma,
+        },
+      );
       await this.audit.record(
         {
           eventType: 'crm.opportunity.activity_photo_removed',
@@ -204,7 +230,7 @@ export class ActivityPhotosService {
           ...auditActor(actor),
           resourceType: 'opportunity',
           resourceId: opportunityId,
-          before: { activityId, photoId, fileName: photo.fileName },
+          before: { activityId, photoId, fileName: photo.fileName, fileNo },
         },
         { prisma },
       );
@@ -245,7 +271,7 @@ export class ActivityPhotosService {
         activity: { opportunityId },
       },
       select: { ...PHOTO_SELECT, storageKey: true },
-    })) as (ActivityPhotoView & { storageKey: string }) | null;
+    })) as (Omit<ActivityPhotoView, 'fileNo'> & { storageKey: string }) | null;
     if (!found) throw new AppError('NOT_FOUND', 'ไม่พบรูปที่ระบุ');
     return found;
   }

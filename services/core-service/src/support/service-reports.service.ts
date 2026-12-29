@@ -38,6 +38,7 @@ import {
   ServiceSlaClockRepository,
   ServiceWorkOrderRepository,
 } from './support.repositories';
+import { DocumentNumbersService } from '../run-number/document-numbers.service';
 
 interface EntitlementRow {
   id: string;
@@ -104,6 +105,7 @@ export class ServiceReportsService {
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
+    private readonly numbers: DocumentNumbersService,
   ) {}
 
   /** The period's figures, live. */
@@ -323,8 +325,7 @@ export class ServiceReportsService {
   async issue(actor: Principal, dto: IssueServiceReportDto) {
     const companyId = actor.activeCompanyId;
     const data = await this.preview(actor, dto);
-    const count = await this.reports.count({ where: { companyId } });
-    const reportNo = `SVR-${String(count + 1).padStart(6, '0')}`;
+    const reportNo = await this.numbers.next('SERVICE_REPORT', companyId);
     const [company, letterhead] = await Promise.all([
       this.companies.findFirst({
         where: { id: companyId },

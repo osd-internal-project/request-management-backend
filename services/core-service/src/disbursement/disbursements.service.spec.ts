@@ -107,10 +107,17 @@ function harness(
   const notifications = {
     disbursementNotice: jest.fn(() => Promise.resolve()),
   };
+  const sla = {
+    paid: jest.fn(() => Promise.resolve()),
+    paymentVoided: jest.fn(() => Promise.resolve()),
+  };
   const service = new DisbursementsService(
     disbursements as never,
     movements as never,
-    { findMany: jest.fn(() => Promise.resolve(evidence)) } as never,
+    {
+      findMany: jest.fn(() => Promise.resolve(evidence)),
+      listNumbered: jest.fn(() => Promise.resolve(evidence)),
+    } as never,
     requestRows as never,
     requests as never,
     sync as never,
@@ -118,8 +125,9 @@ function harness(
     { record: jest.fn(() => Promise.resolve()) } as never,
     { execute: jest.fn((work: (p: unknown) => unknown) => work(tx)) } as never,
     { coveringFor: jest.fn(() => Promise.resolve([])) } as never,
+    sla as never,
   );
-  return { service, tx, requestRows, requests, notifications };
+  return { service, tx, requestRows, requests, notifications, sla };
 }
 
 const CLEARED = new Date('2026-10-08T03:00:00Z');
@@ -196,6 +204,26 @@ describe('disbursement — verify moves the ticket to the executive', () => {
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
+  it('not even them, until they accept the work handed to them (28 ธ.ค. 2569)', async () => {
+    const { service } = harness(row(), { assigneeUserId: 'acc-1', handoverAt: new Date() });
+    await expect(
+      service.verify(accountant, 'ADV-OSD-2026-00007', CHECKS, 't'),
+    ).rejects.toMatchObject({
+      code: 'CONFLICT',
+      message: expect.stringContaining('กดรับเรื่อง') as string,
+    });
+  });
+
+  it('not the receiver who handed it on (23 ธ.ค. 2569)', async () => {
+    const { service } = harness(row(), {
+      receiverUserId: 'acc-1',
+      assigneeUserId: 'someone-else',
+    });
+    await expect(
+      service.verify(accountant, 'ADV-OSD-2026-00007', CHECKS, 't'),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
   it('a ticket that will not move is reported, the checks stay recorded', async () => {
     const { service, requests } = harness(row());
     requests.advance.mockRejectedValueOnce(new Error('ขั้นนี้ไปต่อไม่ได้'));
@@ -205,6 +233,24 @@ describe('disbursement — verify moves the ticket to the executive', () => {
 });
 
 describe('disbursement — pay, clear, close', () => {
+  it.each([
+    ['an advance paid in full', 'ADVANCE', 15000, 1],
+    ['its first instalment', 'ADVANCE', 5000, 0],
+    ['petty cash (FI06), as before', 'PETTY_CASH', 15000, 0],
+  ])(
+    'SLA ข้อ 11 (28 ธ.ค. 2569): %s (%s %d) judges the clock %d time(s)',
+    async (_name, kind, amount, times) => {
+      const { service, tx, sla } = harness(
+        row({ status: 'APPROVED', kind }),
+        {},
+        false,
+      );
+      await service.pay(accountant, 'ADV-OSD-2026-00007', { amount, method: 'transfer' }, 't');
+      expect(sla.paid).toHaveBeenCalledTimes(times);
+      if (times) expect(sla.paid).toHaveBeenCalledWith(tx, 'req-1', expect.any(Date));
+    },
+  );
+
   it('paying an advance records the money out and moves the ticket to clearing', async () => {
     const { service, tx, requests, notifications } = harness(
       row({ status: 'APPROVED', clearBy: new Date('2026-09-15T00:00:00Z') }),
@@ -458,6 +504,18 @@ describe('disbursement v3 — instalments, voids and separation of duties', () =
     expect(tx.disbursementMovement.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ type: 'PAYOUT_VOID', reversesId: 'm-1', amount: '5000.00' }) as unknown,
     });
+  });
+
+  it.each([
+    ['PAID', 'ADVANCE', 1],
+    ['PARTIALLY_PAID', 'ADVANCE', 0],
+    ['PAID', 'PETTY_CASH', 0],
+  ])('voiding from %s of %s runs the SLA clock again %d time(s)', async (status, kind, times) => {
+    const payout = { id: 'm-1', type: 'PAYOUT', amount: d('-5000.00'), actedBy: 'acc-1' };
+    const paidAmount = d(status === 'PAID' ? '15000.00' : '5000.00');
+    const { service, sla } = harness(row({ status, kind, paidAmount }), {}, false, [payout]);
+    await service.voidPayment(accountant2, 'ADV-OSD-2026-00007', 'm-1', { reason: 'x' });
+    expect(sla.paymentVoided).toHaveBeenCalledTimes(times);
   });
 
   it('the accountant who paid an instalment cannot void it themselves', async () => {

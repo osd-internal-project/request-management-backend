@@ -81,7 +81,7 @@ function harness(
 }
 
 type Where = {
-  stage: { in: string[] };
+  stage: { notIn: string[] };
   staleAlertedAt: null;
   AND: { OR: Record<string, unknown>[] }[];
 };
@@ -111,7 +111,7 @@ describe('CD-65 ดีลเงียบเกินกำหนดถูกแ�
     await service.sweep(NOW);
 
     const where = whereOf(opportunities.findMany);
-    expect(where.stage.in).toEqual(['qualifying', 'proposing', 'negotiating']);
+    expect(where.stage.notIn).toEqual(['won', 'lost']);
     expect(where.staleAlertedAt).toBeNull();
   });
 

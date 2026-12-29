@@ -52,8 +52,8 @@ Actor **receiver เท่านั้น** — scope grant ก็แทนไ�
 `submitted → in_progress` · ระบบตั้ง `assigneeUserId` ให้อัตโนมัติ · SLA เริ่มนับเวลาทำงานจริง (`submitted` อยู่ใน `CLOCK_PAUSED_IN`)
 Endpoint `POST /requests/:id/receive` · **Chat ✅**
 
-### UC-R04 มอบหมายงานต่อ (assign)
-Actor carrier (+ scope `request.complete`) · ไม่เปลี่ยนสถานะ · ทำได้ทุกสถานะที่ยังไม่ terminal
+### UC-R04 โอนงาน (assign)
+Actor carrier (+ scope `request.work`) · ไม่เปลี่ยนสถานะ · ทำได้ทุกสถานะที่ยังไม่ terminal
 Endpoint `POST /requests/:id/assign` body `assignee_user_id` · **Chat ⚠️** — ต้องรู้ user id แต่ไม่มี endpoint หารายชื่อคน (G-03)
 
 ### UC-R05 พักงาน / ทำต่อ (hold / resume)
@@ -67,7 +67,7 @@ Actor carrier · `in_progress → completed` · ต้องกรอก `receiv
 - type มี matrix `request:<CODE>` → `pending_approval`
 - ไม่มี matrix → `approved` ตรง ๆ
 
-ห้าม complete ถ้ายังมีคำขอลูกอยู่ใน `OPEN_STATUSES` (`REQ_CHILDREN_OPEN`)
+คำขอลูกที่ยังเปิดไม่กัน complete (24 ธ.ค. 2569)
 Endpoint `POST /requests/:id/complete` · **Chat ⚠️** — ต้องดึง `receiver_form_schema` มาถามเองก่อน (G-01)
 
 ### UC-R07 ตีกลับให้ผู้ขอแก้ (return)

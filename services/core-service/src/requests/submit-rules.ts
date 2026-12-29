@@ -1,5 +1,12 @@
 import { AppError, ErrorDetail } from '@request-management/share';
 import { computedFieldProblems } from './computed-fields';
+import {
+  calendarDate,
+  NEEDED_BY_FIELD,
+  NEEDED_BY_TITLE,
+  requiresNeededBy,
+  schemaWithoutNeededBy,
+} from './needed-by-date';
 
 /** The slice of a `RequestType.formSchema` this checks. */
 export interface FormSchema {
@@ -74,10 +81,22 @@ export function assertSubmittable(input: {
   /** The type's `refRequired`, and the reference the requester gave. */
   refRequired?: boolean;
   refId?: string | null;
+  /**
+   * วันที่ต้องการ, for the request's own form only: the two old names are then
+   * not looked for in `formData`. Left out for a later step's form.
+   */
+  neededByDate?: Date | null;
 }): void {
+  const ownForm = input.neededByDate !== undefined;
+  const formSchema = ownForm
+    ? schemaWithoutNeededBy(input.formSchema)
+    : input.formSchema;
   const details: ErrorDetail[] = [
-    ...missingFields(input.formSchema, input.formData),
-    ...invalidFields(input.formSchema, input.formData),
+    ...missingFields(formSchema, input.formData),
+    ...(ownForm && !input.neededByDate && requiresNeededBy(input.formSchema)
+      ? [{ field: NEEDED_BY_FIELD, reason: NEEDED_BY_TITLE }]
+      : []),
+    ...invalidFields(formSchema, input.formData),
     /*
       `อ้างอิงดีล` is not part of `formSchema` — it is a column on the request —
       so no schema rule reaches it and the check has to be here. It lived only
@@ -330,7 +349,7 @@ function problemWith(
   if (property.type === 'string' || property.format || property.maxLength) {
     if (typeof value !== 'string') return `${named}ต้องเป็นข้อความ`;
 
-    if (property.format === 'date' && !isCalendarDate(value)) {
+    if (property.format === 'date' && !calendarDate(value)) {
       return `${named}ต้องเป็นวันที่รูปแบบ ปปปป-ดด-วว`;
     }
     if (property.format === 'date-time' && !isDateTime(value)) {
@@ -344,24 +363,6 @@ function problemWith(
   return null;
 }
 
-/**
- * `YYYY-MM-DD`, and a date that exists.
- *
- * The pattern alone accepts `2026-02-31`; round-tripping through `Date` is what
- * rejects it. `Date.parse` on its own is far too generous — it accepts
- * `"December 2026"` and every locale string a person might type.
- */
-function isCalendarDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-
-  const parsed = new Date(`${value}T00:00:00Z`);
-
-  return (
-    !Number.isNaN(parsed.getTime()) &&
-    parsed.toISOString().slice(0, 10) === value
-  );
-}
-
 /** ISO 8601 with an explicit offset, on a real calendar date — what the web picker sends. */
 function isDateTime(value: string): boolean {
   if (
@@ -372,7 +373,10 @@ function isDateTime(value: string): boolean {
     return false;
   }
 
-  return isCalendarDate(value.slice(0, 10)) && !Number.isNaN(Date.parse(value));
+  return (
+    calendarDate(value.slice(0, 10)) !== null &&
+    !Number.isNaN(Date.parse(value))
+  );
 }
 
 function missingDocs(
@@ -633,7 +637,10 @@ export function assertUsableSubRequestTypes(
   throw new AppError('VALIDATION_FAILED', 'รายการคำขอย่อยไม่ถูกต้อง', details);
 }
 
-/** Required checklist codes with no child of that type other than a cancelled one. */
+/**
+ * Checklist codes to warn about (`required`) with no child of that type — one
+ * that was cancelled or not approved does not count (24 ธ.ค. 2569).
+ */
 export function missingRequiredSubRequests(
   items: readonly SubRequestTypeRule[],
   children: readonly { typeCode: string; status: string }[],
@@ -644,7 +651,9 @@ export function missingRequiredSubRequests(
       (item) =>
         !children.some(
           (child) =>
-            child.typeCode === item.code && child.status !== 'cancelled',
+            child.typeCode === item.code &&
+            child.status !== 'cancelled' &&
+            child.status !== 'rejected',
         ),
     )
     .map((item) => item.code);

@@ -4,6 +4,7 @@ import {
   ActivityPhotosService,
   MAX_PHOTOS_PER_ACTIVITY,
 } from './activity-photos.service';
+import { fileRegistryStub } from '../files/file-registry.stub';
 
 const me = {
   userId: 'sales-1',
@@ -65,6 +66,7 @@ function harness(options: {
     audit as never,
     { execute: jest.fn((work: (p: unknown) => unknown) => work({})) } as never,
     storage,
+    fileRegistryStub(),
   );
   return { service, storage, photos, audit };
 }

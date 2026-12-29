@@ -150,7 +150,7 @@ permissions" from "waiting for an admin".
 
 | Endpoint | Permission | Requirement | Status |
 |---|---|---|---|
-| `GET /request-types` | `request.create` | REQ-01; `?parent={id}` adds the parent's sub-request checklist types regardless of eligible groups | ✅ |
+| `GET /request-types` | `request.create` | REQ-01; `?parent={id}` adds the parent's sub-request checklist types regardless of eligible groups; `403` unless requester, responsible person or receiving head, `409` when the parent is cancelled or rejected | ✅ |
 
 > **Group D approval endpoints are delivered.** `GET /approvals/inbox` (includes
 > work covered under a delegation), `GET /approvals/{caseId}` (margin masked
@@ -160,31 +160,35 @@ permissions" from "waiting for an admin".
 > `GET/POST/DELETE /approvals/delegations`, `GET /approvals/history`,
 > `GET/POST /admin/approval-matrix` (publish-only; no update path), and
 > `POST /integrations/approval-cases` (service account only).
-| `POST /requests` | `request.create` | draft; no number yet | ✅ |
-| `PATCH /requests/{id}` | `request.create` | requester only. draft/returned: every field. submitted/in_progress/on_hold: `form_data` only; a field another module reads (`x-bind` or its legacy name) or a ladder / flow exit tests → `422 VALIDATION_FAILED` naming it. Other statuses → `409 REQ_STATE_INVALID`. `expected_updated_at` that no longer matches → `409 REQ_STALE`. After submit writes `request.edited` (field, before, after; `x-sensitive` by name only) and notifies receiver + assignee | ✅ |
-| `POST /requests/{id}/edits/ack` | `request.read` | the other side has seen the edits: requester, receiver or assignee; writes `request.edit_acknowledged` `{side}` | ✅ |
+| `POST /requests` | `request.create` | draft; no number yet. `needed_by_date` (วันที่ต้องการ, `YYYY-MM-DD` or null) goes to `neededByDate`; `form_data.needed_by_date` then `form_data.needed_by` are read when it is left out and never stored in `formData`. Not a real day → `400 VALIDATION_FAILED` field `needed_by_date` | ✅ |
+| `PATCH /requests/{id}` | `request.create` | requester only. draft/returned: every field. submitted/in_progress/on_hold: `form_data` only; a field another module reads (`x-bind` or its legacy name) or a ladder / flow exit tests → `422 VALIDATION_FAILED` naming it. pending_approval (29 Dec 2026), while the approver judges the requester's data: `form_data` only, must stay submittable (`422`), locked only where a module has already read the field; the approval round is voided and reopened from its first level, `409 CONFLICT` reason `approval_decided` when the approver was first. Other statuses → `409 REQ_STATE_INVALID`. `needed_by_date` in draft / returned only: under any of its names it answers `400 VALIDATION_FAILED` reason `locked_after_submit` once sent. `expected_updated_at` that no longer matches → `409 REQ_STALE`. After submit writes `request.edited` (field, before, after; `x-sensitive` by name only) and notifies receiver + assignee | ✅ |
+| `POST /requests/{id}/edits/ack` | `request.read` | the other side has seen the edits: requester, or whoever is responsible for the work now; writes `request.edit_acknowledged` `{side}` | ✅ |
 | `POST /requests/{id}/attachments` | `request.create` | REQ-03 | ✅ |
 | `DELETE /requests/{id}/attachments/{attachmentId}` | `request.create` | the same statuses as `PATCH`; after submit only files the requester attached | ✅ |
-| `POST /requests/{id}/work-attachments` | `request.complete` | a file of the work (multipart `file`, no doc code) by whoever carries it (receiver, assignee, scope grant) in in_progress / on_hold / completed, else `409 REQ_STATE_INVALID`; after completed the requester is notified | ✅ |
-| `DELETE /requests/{id}/work-attachments/{attachmentId}` | `request.complete` | same statuses; only a file the caller attached | ✅ |
-| `PATCH /requests/{id}/receiver-form` | `request.complete` | `{data, expected_updated_at?}` merged into the receiver form without finishing. in_progress / on_hold: a draft, completeness not checked. completed: must stay complete (`422 REQ_FIELD_MISSING`), writes `request.edited` and notifies the requester. Not for flow v2 (`409 REQ_STEP_INVALID`) | ✅ |
+| `POST /requests/{id}/work-attachments` | `request.work` | a file of the work (multipart `file`, no doc code) by whoever is responsible for it (assignee, or the receiver while there is none; scope grant) in in_progress / on_hold / completed, else `409 REQ_STATE_INVALID`; after completed the requester is notified | ✅ |
+| `DELETE /requests/{id}/work-attachments/{attachmentId}` | `request.work` | same statuses; only a file the caller attached | ✅ |
+| `PATCH /requests/{id}/receiver-form` | `request.work` | `{data, expected_updated_at?}` merged into the receiver form without finishing. in_progress / on_hold: a draft, completeness not checked. completed: must stay complete (`422 REQ_FIELD_MISSING`), writes `request.edited` and notifies the requester. pending_approval while the result is being checked: must stay complete, and the check starts over. Not for flow v2 (`409 REQ_STEP_INVALID`) | ✅ |
 | `POST /requests/{id}/submit` | `request.create` | issues the number, starts the clock, creates the approval case. Missing docs → `422 REQ_DOC_MISSING`; no supervisor → `422 ORG_SUPERVISOR_MISSING` | ✅ |
 | `GET /requests?view=mine\|involved` | `request.read` | REQ-08 | ✅ |
 | `GET /requests/{id}` | `request.read` | masked per SCOPE-04; out of scope → 404 | ✅ |
 | `GET /requests/{id}/events` | `request.read` | REQ-07 | ✅ |
-| `POST /requests/{id}/return` | `request.return` | needs ≥1 reason code (REQ-04); pauses the clock | ✅ |
+| `POST /requests/{id}/return` | `request.return` | reason code when the type declares a list (REQ-04), else `note`; pauses the clock | ✅ |
 | `POST /requests/{id}/resubmit` | `request.create` | same number, clock resumes | ✅ |
-| `POST /requests/{id}/cancel` | `request.cancel.own` / `.any` | reason required (REQ-05) | ✅ |
-| `POST /requests/{id}/hold` | `request.hold` | §7.1 amendment; in_progress only; reason required; pauses the clock | ✅ |
+| `POST /requests/{id}/cancel` | `request.cancel.own` / `.any` | reason required (REQ-05); with sub-requests still open under it `sub_requests: cancel\|keep` is required → `409 REQ_SUB_CHOICE_REQUIRED` naming them; `cancel` takes every level, finished ones stay; answers `sub_requests: {cancelled, skipped}` | ✅ |
+| `POST /requests/{id}/hold` | `request.hold` | §7.1 amendment; in_progress only; `reason` and `follow_up_date` (`YYYY-MM-DD`, today or later in Bangkok) required; pauses the clock | ✅ |
 | `POST /requests/{id}/resume` | `request.hold` | on_hold only; clock resumes owing the same remaining hours | ✅ |
-| `POST /requests/{id}/advance` | `request.complete` | flow step move `{to_step}`; forward must be the exit the answers select, backward must be configured; `409 REQ_STEP_INVALID` otherwise; a step with an exit ladder → `pending_approval` | ✅ |
-| `PATCH /requests/{id}/step-form` | `request.complete` | draft answers `{data}` for the current step; checked only on leaving | ✅ |
-| `POST /requests/{id}/complete` | `request.complete` | open child → `409 REQ_CHILDREN_OPEN`; required checklist sub request never raised → `409 REQ_SUB_REQUEST_MISSING` | ✅ |
+| `POST /requests/{id}/advance` | `request.work` | flow step move `{to_step}`; forward must be the exit the answers select, backward must be configured; `409 REQ_STEP_INVALID` otherwise; a step with an exit ladder → `pending_approval` | ✅ |
+| `PATCH /requests/{id}/step-form` | `request.work` | draft answers `{data}` for the current step; checked only on leaving | ✅ |
+| `POST /requests/{id}/complete` | `request.work` | refused with `ORG_SUPERVISOR_MISSING`, nothing changed, when the type's result ladder has nobody to check it; open sub-requests and an unraised checklist never block (24 ธ.ค. 2569) | ✅ |
+| `GET /requests/{id}/sub-requests/summary` | `request.read` | what is open under it at every level, and checklist items never raised — for the dialogs that finish, close, cancel or hand on | ✅ |
+| `POST /requests/{id}/receive` | `request.work` | the named receiver takes a submitted request; or the person work was handed to in_progress / on_hold accepts it — status, step and clock unchanged | ✅ |
+| `POST /requests/{id}/decline` | `request.work` | `{reason}`; only the person work was handed to mid-way and has not accepted it: back to whoever held it, or to whoever handed it on when they have left | ✅ |
+| `POST /requests/{id}/assign`, `/transfer` | `request.work` / `request.transfer` | `sub_request_ids` (optional): direct sub-requests the holder raised; the new person becomes their requester. One refusal stops the whole hand-over. In in_progress / on_hold the new person must `receive` (or `decline`) before anybody works on it: `handoverAt` is set until then | ✅ |
 | `GET /reports/request-bottleneck` | `report.request.read` | REQ-09 | ✅ |
 | `GET /bi/menu` | `report.dashboard.read` | CD-92: BI menu — dashboards as short-lived signed Metabase embed URLs; `settings_url` only for `admin.bi.manage` | ✅ |
 | `POST /integrations/requests` | `integration.request.create` | service accounts; `"source":"system"` (REQ-10) | ✅ |
 | `GET/POST /admin/request-types/{code}/flows` | `admin.request-type.manage` | list / publish step-flow versions (immutable, N+1) | ✅ |
-| `GET/POST /admin/request-types`, `PATCH /admin/request-types/{code}` | `admin.request-type.manage` | edits apply to new requests only; `sub_request_types: [{code, required}]` | ✅ |
+| `GET/POST /admin/request-types`, `PATCH /admin/request-types/{code}` | `admin.request-type.manage` | edits apply to new requests only; `sub_request_types: [{code, required}]` — `required` = warn when unraised | ✅ |
 
 ### Group C2 — External API  (`core-service`, 3 ก.ย. 2569)
 
@@ -219,7 +223,7 @@ need, and a worked `curl` walkthrough — is
 |---|---|---|---|
 | `GET /approvals/inbox` | `approval.decide` | includes delegated work, ordered by due | ✅ |
 | `GET /approvals/{caseId}` | `approval.decide` | subject, snapshot, full chain (SCOPE-06) | ✅ |
-| `POST /approvals/{caseId}/decide` | `approval.decide` | `{decision, note, snapshot_version}`; stale → `409 APV_VERSION_STALE`; wrong step → `409 APV_NOT_YOUR_TURN` | ✅ |
+| `POST /approvals/{caseId}/decide` | `approval.decide` | `{decision, note, snapshot_version}`; the request was edited since (the case is `voided`) → `409 APV_VERSION_STALE`; wrong step → `409 APV_NOT_YOUR_TURN` | ✅ |
 | `POST /approvals/batch-decide` | `approval.decide` | same reference, same pending approver; logged per case (APV-04) | ✅ |
 | `GET/POST /approvals/delegations`, `DELETE /approvals/delegations/{id}` | `approval.delegate` | overlap → `409 DELEGATION_OVERLAP`; sub-delegation → `422 APV_NO_SUBDELEGATION` | ✅ |
 | `GET/POST /admin/approval-matrix` | `admin.approval-matrix.manage` | POST publishes a **new version**; published versions are immutable (APV-01) | ✅ |
@@ -289,7 +293,8 @@ single request.
 | Code | HTTP | Meaning |
 |---|---|---|
 | `COMPANY_FORBIDDEN` | 403 | caller does not belong to the company in `X-Company-Id` |
-| `REQ_FIELD_MISSING` | 422 | required form fields missing (listed in `details`) |
+| `REQ_FIELD_MISSING` | 422 | required form fields missing (listed in `details`); field `needed_by_date` = an advance (FI05) without วันที่ต้องการ |
+| `VALIDATION_FAILED` | 400, or 422 | a value is wrong (`details`). 422 only at submit, field `needed_by_date` reason `past`: วันที่ต้องการ is over (after the company's workday end, midnight for a 24x7 type). A resubmit with the date unchanged is not refused |
 | `REQ_DOC_MISSING` | 422 | required attachments missing |
 | `REQ_STATE_INVALID` | 409 | action does not match the current status |
 | `REQ_STALE` | 409 | the request was saved after the caller loaded it — reload, then edit |

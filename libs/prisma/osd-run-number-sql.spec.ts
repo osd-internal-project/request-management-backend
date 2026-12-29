@@ -1,16 +1,20 @@
 import { RUN_NUMBER_FALLBACK } from '../share/src/run-number/run-number-fallback';
-import { RUN_NUMBER_DOC_TYPES } from '../share/src/run-number/run-number.types';
-import { RUN_NUMBER_ACTOR, runNumberSql } from './osd-run-number-sql';
+import { RUN_NUMBER_ACTOR, SEEDED_DOC_TYPES, runNumberSql } from './osd-run-number-sql';
 
 describe('runNumberSql (osd:run-number-sql)', () => {
   const out = runNumberSql();
 
   it('writes one row per document type, each equal to the fallback prod issues numbers with today', () => {
-    for (const docType of RUN_NUMBER_DOC_TYPES) {
+    for (const docType of SEEDED_DOC_TYPES) {
       const f = RUN_NUMBER_FALLBACK[docType];
       expect(out.sql).toContain(`('${docType}', '${f.pattern}', ${f.seqPadding}, ${f.startNumber}, '${f.resetPeriod}')`);
     }
     expect(out.sql).toContain(`'REQUEST', 'REQ-{COMPANY_PREFIX}-{TYPE}-{YYMM}{SEQ}', 4, 1, 'monthly'`);
+  });
+
+  it('never seeds a format for files: the user sets those', () => {
+    expect(SEEDED_DOC_TYPES).not.toContain('FILE');
+    expect(out.sql).not.toContain("('FILE'");
   });
 
   it('never touches the counters, so the next number continues from the last one', () => {

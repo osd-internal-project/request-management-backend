@@ -5,7 +5,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { OpportunityStage } from '@prisma/client';
+import { OPEN_OPPORTUNITY_STAGE_FILTER } from './opportunity-stages';
 import { backgroundTick } from '../common/background-tick';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationRulesService } from '../notifications/notification-rules.service';
@@ -47,12 +47,6 @@ const SELECT = {
   renewalOpportunityId: true,
   remindedDays: true,
 } as const;
-
-const OPEN_STAGES: OpportunityStage[] = [
-  'qualifying',
-  'proposing',
-  'negotiating',
-];
 
 /**
  * CD-70 — renewals from contract end dates (user decision 29 ก.ย. 2569). The
@@ -252,7 +246,7 @@ export class ContractRenewalService implements OnModuleInit, OnModuleDestroy {
       const deal = (await this.opportunities.findFirst({
         where: {
           id: contract.renewalOpportunityId as string,
-          stage: { in: OPEN_STAGES },
+          stage: OPEN_OPPORTUNITY_STAGE_FILTER,
         },
         select: { id: true, opportunityCode: true },
       })) as { id: string; opportunityCode: string } | null;

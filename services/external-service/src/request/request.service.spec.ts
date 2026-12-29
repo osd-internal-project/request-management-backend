@@ -30,7 +30,10 @@ function build() {
     // Requests without a step flow report no moves.
     flowMovesOf: jest.fn().mockResolvedValue(null),
   };
-  const approvals = { coveringFor: jest.fn().mockResolvedValue([]) };
+  const approvals = {
+    coveringFor: jest.fn().mockResolvedValue([]),
+    decide: jest.fn().mockResolvedValue({}),
+  };
   const requestRows = {
     countByStatus: jest.fn(),
     countWhere: jest.fn(),
@@ -61,6 +64,48 @@ function build() {
     ),
   };
 }
+
+describe('a decision on a request edited while it waited (29 ธ.ค. 2569)', () => {
+  const decide = (snapshotVersion: number, approval_step_id?: string) => {
+    const { requests, approvals, service } = build();
+    requests.findOne.mockResolvedValue({
+      id: 'req-1',
+      status: 'pending_approval',
+      approvalCases: [{ id: 'case-1', snapshotVersion }],
+    });
+    const sent = service.perform(
+      '11111111-1111-4111-8111-111111111111',
+      'approve',
+      { note: 'ok', approval_step_id },
+      principal({ permissions: ['approval.decide'] }),
+      'Bearer token',
+      ['integration.approval.decide'],
+    );
+    return { sent, approvals };
+  };
+
+  it('is refused when the caller cannot say which step its card was for', async () => {
+    const { sent, approvals } = decide(2);
+    await expect(sent).rejects.toMatchObject({
+      code: 'APV_VERSION_STALE',
+      details: [{ field: 'approval_step_id', reason: 'request_edited' }],
+    });
+    expect(approvals.decide).not.toHaveBeenCalled();
+  });
+
+  it('goes through with the step, and without one when nothing was edited', async () => {
+    const named = decide(2, 'step-2');
+    await named.sent;
+    expect(named.approvals.decide).toHaveBeenCalledWith(
+      'case-1',
+      expect.objectContaining({ expected_step_id: 'step-2' }),
+      expect.anything(),
+    );
+    const plain = decide(1);
+    await plain.sent;
+    expect(plain.approvals.decide).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('G-02 — the summary counts what the list would show (SCOPE-02)', () => {
   it('builds its filter with the same function the list builds its page with', async () => {
@@ -210,14 +255,16 @@ describe('G-09 — create_child is a fact, not an action', () => {
     );
   });
 
-  it('says no once the request is finished', async () => {
+  it('says yes under a closed request, no under a cancelled one', async () => {
     const { requests, service } = build();
+    const allowed = async (status: string) => {
+      requests.findOne.mockResolvedValue(requestAt(status));
+      return (await service.actionsFor(REF, principal())).can_create_child;
+    };
 
-    requests.findOne.mockResolvedValue(requestAt('closed'));
-
-    expect((await service.actionsFor(REF, principal())).can_create_child).toBe(
-      false,
-    );
+    expect(await allowed('closed')).toBe(true);
+    expect(await allowed('cancelled')).toBe(false);
+    expect(await allowed('rejected')).toBe(false);
   });
 
   it('strips it from every row of a list too', async () => {
@@ -348,13 +395,65 @@ describe('the action dispatcher checks the acting user per verb', () => {
     await service.perform(
       '11111111-2222-3333-4444-555555555555',
       'hold',
-      { reason: 'รอของ' },
+      { reason: 'รอของ', follow_up_date: '2099-01-15' },
       principal({ permissions: ['request.hold'] }),
       'Bearer token',
       undefined,
     );
 
     expect(hold).toHaveBeenCalled();
+  });
+
+  it('passes the follow-up day of a hold on, and refuses a hold without one', async () => {
+    const { service, requests } = build();
+    const hold = jest.fn(() => Promise.resolve({ id: 'req-1' }));
+    (requests as unknown as { hold: typeof hold }).hold = hold;
+    const send = (body: Record<string, string>) =>
+      service.perform(
+        '11111111-2222-3333-4444-555555555555',
+        'hold',
+        body,
+        principal({ permissions: ['request.hold'] }),
+        'Bearer token',
+        undefined,
+      );
+
+    await expect(send({ reason: 'รอของ' })).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: [{ field: 'follow_up_date', reason: 'required' }],
+    });
+    expect(hold).not.toHaveBeenCalled();
+
+    await send({ reason: 'รอของ', follow_up_date: '2099-01-15' });
+    expect(hold).toHaveBeenCalledWith(
+      '11111111-2222-3333-4444-555555555555',
+      { reason: 'รอของ', follow_up_date: '2099-01-15' },
+      expect.anything(),
+    );
+  });
+
+  it('declines work handed to the person, with the reason', async () => {
+    const { service, requests } = build();
+    const decline = jest.fn(() => Promise.resolve({ id: 'req-1' }));
+    (requests as unknown as { decline: typeof decline }).decline = decline;
+    const send = (body: Record<string, string>, permissions: string[]) =>
+      service.perform(
+        '11111111-2222-3333-4444-555555555555',
+        'decline',
+        body,
+        principal({ permissions: permissions as never }),
+        'Bearer token',
+        undefined,
+      );
+
+    await expect(send({ reason: 'ลา' }, [])).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    await expect(send({}, ['request.work'])).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+    });
+    await send({ reason: 'ลา' }, ['request.work']);
+    expect(decline).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a verb the key has no scope for, even when the person may', async () => {
@@ -384,7 +483,7 @@ describe('the action dispatcher checks the acting user per verb', () => {
     await service.perform(
       '11111111-2222-3333-4444-555555555555',
       'hold',
-      { reason: 'รอของ' },
+      { reason: 'รอของ', follow_up_date: '2099-01-15' },
       principal({ permissions: ['request.hold'] }),
       'Bearer token',
       ['integration.request.hold'],
@@ -422,7 +521,7 @@ describe('step flow — advance through the external API', () => {
       REF,
       'advance',
       { to_step: 'INSTALL' },
-      principal({ permissions: ['request.complete'] }),
+      principal({ permissions: ['request.work'] }),
       'Bearer token',
       undefined,
     );
@@ -443,14 +542,14 @@ describe('step flow — advance through the external API', () => {
         REF,
         'advance',
         {},
-        principal({ permissions: ['request.complete'] }),
+        principal({ permissions: ['request.work'] }),
         'Bearer token',
         undefined,
       ),
     ).rejects.toEqual(expect.objectContaining({ code: 'VALIDATION_FAILED' }));
   });
 
-  it('refuses a person without request.complete', async () => {
+  it('refuses a person without request.work', async () => {
     const { service } = build();
 
     await expect(
@@ -553,24 +652,141 @@ describe('submit with form_data', () => {
     ['returned', 1],
     ['draft', 1],
     ['in_progress', 0],
-  ])('on a %s request applies the form %i time(s) before submitting', async (status, times) => {
+  ])(
+    'on a %s request applies the form %i time(s) before submitting',
+    async (status, times) => {
+      const { service, requests } = build();
+      const update = jest.fn().mockResolvedValue({});
+      const submit = jest.fn().mockResolvedValue({});
+      Object.assign(requests, { update, submit });
+      requests.findOne.mockResolvedValue({ id: ID, status });
+
+      await service.perform(
+        ID,
+        'resubmit',
+        { form_data: { note: 'แก้แล้ว' } },
+        principal(),
+        'Bearer token',
+        undefined,
+      );
+
+      expect(update).toHaveBeenCalledTimes(times);
+      expect(submit).toHaveBeenCalledTimes(1);
+    },
+  );
+});
+
+describe('วันที่ต้องการ (28 ธ.ค. 2569)', () => {
+  const ID = '11111111-2222-3333-4444-555555555555';
+
+  it('goes to core beside the form when a request is raised', async () => {
     const { service, requests } = build();
-    const update = jest.fn().mockResolvedValue({});
-    const submit = jest.fn().mockResolvedValue({});
-    Object.assign(requests, { update, submit });
-    requests.findOne.mockResolvedValue({ id: ID, status });
+    const create = jest.fn().mockResolvedValue({ id: ID });
+    Object.assign(requests, {
+      create,
+      submit: jest.fn().mockResolvedValue({}),
+    });
+    requests.findOne.mockResolvedValue({ id: ID, status: 'submitted' });
+
+    await service.createAndSubmit(
+      {
+        type_code: 'BS-01',
+        form_data: { subject: 'x' },
+        needed_by_date: '2027-01-15',
+        receiver_user_id: 'u-1',
+      },
+      principal(),
+      'Bearer token',
+    );
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        form_data: { subject: 'x' },
+        needed_by_date: '2027-01-15',
+      }),
+      expect.anything(),
+    );
+  });
+
+  it.each(['2027-01-20', null])(
+    'a resubmit may change only the date (%p)',
+    async (needed_by_date) => {
+      const { service, requests } = build();
+      const update = jest.fn().mockResolvedValue({});
+      Object.assign(requests, {
+        update,
+        submit: jest.fn().mockResolvedValue({}),
+      });
+      requests.findOne.mockResolvedValue({ id: ID, status: 'returned' });
+
+      await service.perform(
+        ID,
+        'resubmit',
+        { needed_by_date },
+        principal(),
+        'Bearer token',
+        undefined,
+      );
+
+      expect(update).toHaveBeenCalledWith(
+        ID,
+        { form_data: undefined, needed_by_date },
+        expect.anything(),
+      );
+    },
+  );
+});
+
+describe('change_receiver', () => {
+  it('sends the person, the team and the note (23 ธ.ค. 2569)', async () => {
+    const { service, requests } = build();
+    const changeReceiver = jest.fn<Promise<{ id: string }>, unknown[]>();
+    changeReceiver.mockResolvedValue({ id: 'req-1' });
+    Object.assign(requests, { changeReceiver });
+    const requester = principal({ permissions: ['request.create'] });
+    const ref = '11111111-2222-3333-4444-555555555555';
+    const body = {
+      receiver_user_id: 'u-new',
+      receiver_org_unit_id: 'ou-new',
+      note: 'ส่งผิดคน',
+    };
 
     await service.perform(
-      ID,
-      'resubmit',
-      { form_data: { note: 'แก้แล้ว' } },
-      principal(),
+      ref,
+      'change_receiver',
+      body,
+      requester,
+      'Bearer token',
+      ['integration.request.create'],
+    );
+
+    expect(changeReceiver).toHaveBeenCalledWith(ref, body, requester);
+  });
+});
+
+describe('assign', () => {
+  it('keeps the note, so the log says why the work moved (23 ธ.ค. 2569)', async () => {
+    const { service, requests } = build();
+    const assign = jest.fn<Promise<{ id: string }>, unknown[]>();
+    assign.mockResolvedValue({ id: 'req-1' });
+    (requests as unknown as { assign: typeof assign }).assign = assign;
+    const holder = principal({ permissions: ['request.work'] });
+    const ref = '11111111-2222-3333-4444-555555555555';
+
+    await service.perform(
+      ref,
+      'assign',
+      { assignee_user_id: 'u-member', note: 'ช่วยดูต่อ' },
+      holder,
       'Bearer token',
       undefined,
     );
 
-    expect(update).toHaveBeenCalledTimes(times);
-    expect(submit).toHaveBeenCalledTimes(1);
+    expect(assign).toHaveBeenCalledWith(
+      ref,
+      { assignee_user_id: 'u-member', note: 'ช่วยดูต่อ' },
+      holder,
+    );
   });
 });
 
@@ -600,7 +816,7 @@ describe('transfer — a head hands a team request to a member (17 ธ.ค. 2569
     );
   });
 
-  it('needs request.transfer — request.complete is not enough', async () => {
+  it('needs request.transfer — request.work is not enough', async () => {
     const { service } = build();
 
     await expect(
@@ -608,7 +824,7 @@ describe('transfer — a head hands a team request to a member (17 ธ.ค. 2569
         REF,
         'transfer',
         { assignee_user_id: 'u-member' },
-        principal({ permissions: ['request.complete'] }),
+        principal({ permissions: ['request.work'] }),
         'Bearer token',
         undefined,
       ),
@@ -629,5 +845,40 @@ describe('transfer — a head hands a team request to a member (17 ธ.ค. 2569
         undefined,
       ),
     ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  });
+});
+
+describe('reopen', () => {
+  const requester = principal({ permissions: ['request.create'] });
+  const ref = '11111111-2222-3333-4444-555555555555';
+
+  function withReopen() {
+    const { service, requests } = build();
+    const reopen = jest.fn<Promise<{ id: string }>, unknown[]>();
+    reopen.mockResolvedValue({ id: 'req-1' });
+    Object.assign(requests, { reopen });
+    return { service, reopen };
+  }
+
+  it('sends the reason (23 ธ.ค. 2569)', async () => {
+    const { service, reopen } = withReopen();
+    const body = { reason: 'ยังไม่ได้ส่งไฟล์' };
+
+    await service.perform(ref, 'reopen', body, requester, 'Bearer token', [
+      'integration.request.create',
+    ]);
+
+    expect(reopen).toHaveBeenCalledWith(ref, body, requester);
+  });
+
+  it('refuses without one', async () => {
+    const { service, reopen } = withReopen();
+
+    await expect(
+      service.perform(ref, 'reopen', {}, requester, 'Bearer token', [
+        'integration.request.create',
+      ]),
+    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    expect(reopen).not.toHaveBeenCalled();
   });
 });

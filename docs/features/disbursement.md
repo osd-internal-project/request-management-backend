@@ -42,8 +42,8 @@ action ฝั่ง request ที่ใช้ในวงจรนี้ (key s
 |---|---|---|---|---|---|---|
 | `POST request/requests` | `request.create` | ผู้ขอ | — | `pending_approval` ที่ `HEAD` | สร้าง | 400/422 `REQ_FIELD_MISSING` ฟอร์มขาด · 404 `receiver_user_id` ไม่พบ · 400 ผู้รับนอก `receiver_candidates` |
 | `approve` `{note}` | `approval.decide` | ผู้อยู่ใน `candidateUserIds` ของชั้นปัจจุบัน | `pending_approval` | FI05: `HEAD`→`EXEC` ยัง `pending_approval`, `EXEC`→`RECEIVE` = `submitted` · FI06: `HEAD`→`RECEIVE` = `submitted` | เลื่อน | 403 ไม่มีสิทธิ์ · `APV_NOT_YOUR_TURN` ไม่ใช่ผู้อนุมัติชั้นนี้ · `REQ_STATE_INVALID` ไม่ได้รออนุมัติ · 400 ไม่มี `note` |
-| `receive` `{}` | `request.complete` | `receiverUserId` เท่านั้น (ไม่มี grant แทน) | `submitted` ที่ `RECEIVE` | `in_progress` ที่ `DISBURSE` + สร้างใบเบิก | เลื่อน | 403 ไม่ใช่ผู้รับ · `REQ_STATE_INVALID` |
-| `advance` `{to_step}` | `request.complete` | ผู้ถือขั้น (หรือ scope grant) | ขั้นปัจจุบัน | ขั้นที่ระบุ; ขั้นสุดท้ายส่ง `"END"` = ปิดคำขอ (`closed`) | เลื่อน/จบ | 409 guard §3 · `REQ_STEP_INVALID` ขั้นผิด/ที่ `submitted` (ไปข้างหน้า) |
+| `receive` `{}` | `request.work` | `receiverUserId` เท่านั้น (ไม่มี grant แทน) | `submitted` ที่ `RECEIVE` | `in_progress` ที่ `DISBURSE` + สร้างใบเบิก | เลื่อน | 403 ไม่ใช่ผู้รับ · `REQ_STATE_INVALID` |
+| `advance` `{to_step}` | `request.work` | ผู้ถือขั้น (หรือ scope grant) | ขั้นปัจจุบัน | ขั้นที่ระบุ; ขั้นสุดท้ายส่ง `"END"` = ปิดคำขอ (`closed`) | เลื่อน/จบ | 409 guard §3 · `REQ_STEP_INVALID` ขั้นผิด/ที่ `submitted` (ไปข้างหน้า) |
 | `close` `{note?}` | `request.create` | ผู้ยื่นเท่านั้น | `approved` — **เฉพาะคำขอไม่มี flow / flow v1**; flow v2 ไม่เสนอ | `closed` | จบ | 403 `ปิดคำขอได้เฉพาะผู้ยื่นคำขอ` · `REQ_STATE_INVALID` |
 
 - ขั้นอนุมัติตัดสินใน approval inbox ของ request — ไม่มีเคสอนุมัติของการเบิก; ผ่าน Open API ยิง `approve` ในนามผู้อยู่ใน
@@ -165,7 +165,8 @@ REJECTED / CANCELLED จากฝั่ง request · PETTY_CASH: APPROVED ─pa
 
 ## 8. ข้อจำกัดที่รู้อยู่
 
-- SLA ของ ticket นับรวมช่วงรอเคลียร์ (flow v2 นับทุกขั้นหลังรับงาน — D7)
+- SLA ของ ticket FI05 จบเมื่อบัญชี**จ่ายครบยอด** (28 ธ.ค. 2569) ช่วงรอเคลียร์ไม่นับ — `pay` เรียก `SlaService.paid`;
+  ยกเลิกงวดจ่ายภายหลังไม่ตัดสินใหม่. FI06 และคำขอที่ยื่นก่อนวันนั้นนับรวมช่วงหลังจ่ายตามเดิม
 - ไม่มีเตือนใกล้/เลยกำหนดเคลียร์ (ต้องมี scheduler)
 - LINE: ผู้บริหารได้แจ้งเตือนในระบบ/Teams จากขั้น `EXEC` ของ request
 - `paid_at` (`pay`) / `occurred_at` (`close`) ตรวจด้วย `@IsDateString()` ซึ่งรับ datetime เต็ม แต่โค้ดต่อ `T00:00:00Z` เอง —
@@ -198,9 +199,9 @@ COST_CENTER=<รหัสใน master> [ONLY=FI06|FI05] [BASE_URL=http://localh
 - base: `http://<external-service>:3503/api/v1` · header ทุกเส้น: `Authorization: Bearer rfk_…`, `X-Acting-User: <อีเมล>`
   (ตรงตัวพิมพ์กับ `users.email` และต้องเคย login เว็บ ไม่งั้น `404`), POST ใส่ `Idempotency-Key` หนึ่งค่าต่อหนึ่งเจตนา
 - scope ของกุญแจ: `integration.request.create`, `integration.disbursement.read`, `integration.disbursement.manage`
-- สิทธิ์คน: ผู้ขอ `request.create` + `request.read`; หัวหน้า/ผู้บริหาร `approval.decide`; บัญชี `request.complete` (receive)
+- สิทธิ์คน: ผู้ขอ `request.create` + `request.read`; หัวหน้า/ผู้บริหาร `approval.decide`; บัญชี `request.work` (receive)
   + `disbursement.verify` + `disbursement.pay` + `request.read`
-- **บัญชีผู้รับต้องถือ `receiver` (รับเรื่อง: `request.complete`) + `finance` (`disbursement.verify` + `disbursement.pay`)** —
+- **บัญชีผู้รับต้องถือ `receiver` (รับเรื่อง: `request.work`) + `finance` (`disbursement.verify` + `disbursement.pay`)** —
   ขาด `finance` ข้อ 11 ได้ `403 FORBIDDEN` `details: [{field: permission, reason: disbursement.verify}]`. seed เพิ่มสิทธิ์การเบิกให้ `finance`
   เมื่อ 7 ต.ค. 2569; DB ที่สร้าง role ด้วยมือต้องมี role `finance` เอง (บน .55 สร้างแล้ว 7 ต.ค. 2569) — UAT ใช้ role จริงเท่านั้น ห้ามสร้าง role ทดสอบ
 - **รู้เวอร์ชัน flow ได้หลังสร้างคำขอเท่านั้น**: ข้อ 5 `flow_moves` ที่ขั้น `HEAD` — `forward` (string ไม่ใช่ array):

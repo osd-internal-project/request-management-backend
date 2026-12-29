@@ -7,7 +7,11 @@ const engineer = {
   permissions: ['notification.read'],
 } as unknown as Principal;
 
-function harness(status = 'in_progress', assignee = 'u-eng') {
+function harness(
+  status = 'in_progress',
+  assignee = 'u-eng',
+  handoverAt: Date | null = null,
+) {
   const rows: Record<string, unknown>[] = [];
   const extras = {
     findMany: jest.fn((args: { where: { status?: string } }) =>
@@ -67,7 +71,7 @@ function harness(status = 'in_progress', assignee = 'u-eng') {
   };
   const requestRows = {
     findFirst: jest.fn(() =>
-      Promise.resolve({ status, assigneeUserId: assignee }),
+      Promise.resolve({ status, assigneeUserId: assignee, handoverAt }),
     ),
   };
   const guards: ((request: { id: string }) => Promise<void>)[] = [];
@@ -119,6 +123,18 @@ describe('CD-228 out-of-contract work — service', () => {
     await expect(
       h.service.decide(engineer, 'x-1', { decision: 'declined' }),
     ).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+
+  it('not proposed by somebody who has not accepted the job yet (28 ธ.ค. 2569)', async () => {
+    const h = harness('in_progress', 'u-eng', new Date());
+    await expect(
+      h.service.propose(engineer, 'wo-1', {
+        description: 'เปลี่ยนสาย',
+        reason: 'หนูกัด',
+        estimate: 1500,
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(h.rows).toHaveLength(0);
   });
 
   it('declined is kept on record and not charged', async () => {

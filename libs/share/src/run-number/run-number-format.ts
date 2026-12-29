@@ -127,6 +127,29 @@ export function unresolvedTokens(
   );
 }
 
+/**
+ * สองรูปแบบนี้ออกเลขหน้าตาเดียวกันไหม — `{YY}{MM}` กับ `{YYMM}` ถือว่าเหมือนกัน.
+ * เทียบจากเลขที่ออกจริงในวันเดียวกัน เพราะตัวแปรคนละชื่อให้ค่าเดียวกันได้.
+ */
+export function sameNumbers(left: string, right: string): boolean {
+  const ctx: RunNumberContext = {
+    companyId: '',
+    docType: 'FILE',
+    scopeKey: '*',
+    companyPrefix: '<PREFIX>',
+    companyCode: '<CODE>',
+    at: new Date('2031-04-27T05:00:00Z'),
+  };
+  const render = (pattern: string) =>
+    formatRunNumber(
+      { pattern, seqPadding: 1, startNumber: 1, resetPeriod: 'none' },
+      ctx,
+      1,
+    );
+
+  return render(left) === render(right);
+}
+
 /** token ทุกตัวที่ pattern นี้อ้าง เรียงตามที่พบ ซ้ำได้. */
 export function tokensIn(pattern: string): readonly string[] {
   return [...pattern.matchAll(TOKEN_PATTERN)].map((match) => match[1]);

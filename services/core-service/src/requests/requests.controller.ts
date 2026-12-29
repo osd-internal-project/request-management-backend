@@ -39,11 +39,14 @@ import { SlaComplianceService } from '../reports/sla-compliance.service';
 import {
   CancelRequestDto,
   CreateRequestDto,
+  DeclineRequestDto,
   HoldRequestDto,
   ListRequestsQueryDto,
   AssignRequestDto,
   TransferRequestDto,
+  ChangeReceiverDto,
   ResumeRequestDto,
+  ReopenRequestDto,
   ReturnRequestDto,
   UpdateRequestDto,
   UploadAttachmentDto,
@@ -189,7 +192,7 @@ export class RequestsController {
 
   /** A file of the work, by whoever carries it (multipart `file`). */
   @Post('requests/:id/work-attachments')
-  @Permissions('request.complete')
+  @Permissions('request.work')
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {
@@ -214,7 +217,7 @@ export class RequestsController {
 
   /** Withdraws a work file the caller attached. Soft delete. */
   @Delete('requests/:id/work-attachments/:attachmentId')
-  @Permissions('request.complete')
+  @Permissions('request.work')
   @HttpCode(HttpStatus.NO_CONTENT)
   async removeWorkAttachment(
     @Param('id') id: string,
@@ -226,7 +229,7 @@ export class RequestsController {
 
   /** Saves the receiver form without finishing: a draft, or a correction once completed. */
   @Patch('requests/:id/receiver-form')
-  @Permissions('request.complete')
+  @Permissions('request.work')
   saveReceiverForm(
     @Param('id') id: string,
     @Body() dto: ReceiverFormDto,
@@ -337,16 +340,30 @@ export class RequestsController {
     return this.requests.cancel(id, dto, principal);
   }
 
-  /** The named receiver accepts the ticket — the working clock starts here. */
+  /**
+   * The named receiver accepts the ticket — the working clock starts here. Also
+   * accepts work handed to the caller mid-way, which changes nothing else.
+   */
   @Post('requests/:id/receive')
-  @Permissions('request.complete')
+  @Permissions('request.work')
   receive(@Param('id') id: string, @CurrentPrincipal() principal: Principal) {
     return this.requests.receive(id, principal);
   }
 
+  /** Handed work mid-way and not taking it: back to whoever had it, with a reason. */
+  @Post('requests/:id/decline')
+  @Permissions('request.work')
+  decline(
+    @Param('id') id: string,
+    @Body() dto: DeclineRequestDto,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.requests.decline(id, dto, principal);
+  }
+
   /** Hands the work on. `ASSIGNED` the first time, `HANDOVER` afterwards. */
   @Post('requests/:id/assign')
-  @Permissions('request.complete')
+  @Permissions('request.work')
   assign(
     @Param('id') id: string,
     @Body() dto: AssignRequestDto,
@@ -370,6 +387,20 @@ export class RequestsController {
   }
 
   /**
+   * The requester sends it to somebody else (23 ธ.ค. 2569) — while nobody has
+   * accepted it, or after it was returned to them.
+   */
+  @Post('requests/:id/receiver')
+  @Permissions('request.create')
+  changeReceiver(
+    @Param('id') id: string,
+    @Body() dto: ChangeReceiverDto,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.requests.changeReceiver(id, dto, principal);
+  }
+
+  /**
    * REQ-08 — the doing team says the work is finished.
    *
    * Then the ticket branches: a type with a published matrix goes for a check,
@@ -377,7 +408,7 @@ export class RequestsController {
    * approval chain resolves across a service boundary.
    */
   @Post('requests/:id/complete')
-  @Permissions('request.complete')
+  @Permissions('request.work')
   complete(
     @Param('id') id: string,
     @Body() dto: CompleteRequestDto,
@@ -389,7 +420,7 @@ export class RequestsController {
 
   /** Moves the work to another step of the type's flow (forward or back). */
   @Post('requests/:id/advance')
-  @Permissions('request.complete')
+  @Permissions('request.work')
   advance(
     @Param('id') id: string,
     @Body() dto: AdvanceRequestDto,
@@ -401,7 +432,7 @@ export class RequestsController {
 
   /** Saves draft answers to the current step's form. */
   @Patch('requests/:id/step-form')
-  @Permissions('request.complete')
+  @Permissions('request.work')
   saveStepForm(
     @Param('id') id: string,
     @Body() dto: StepFormDto,
@@ -421,11 +452,35 @@ export class RequestsController {
     return this.requests.close(id, principal, dto);
   }
 
+  /** The requester says finished work is not finished: back to whoever did it. */
+  @Post('requests/:id/reopen')
+  @Permissions('request.create')
+  reopen(
+    @Param('id') id: string,
+    @Body() dto: ReopenRequestDto,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.requests.reopen(id, dto, principal);
+  }
+
   /** H2.2 — the สายคำขอ panel: this request, what it spawned, and its parent. */
   @Get('requests/:id/tree')
   @Permissions('request.read')
   tree(@Param('id') id: string, @CurrentPrincipal() principal: Principal) {
     return this.requests.tree(id, principal);
+  }
+
+  /**
+   * What is open under this request and what its checklist still suggests — for
+   * the dialogs that finish, close, cancel or hand it on (24 ธ.ค. 2569).
+   */
+  @Get('requests/:id/sub-requests/summary')
+  @Permissions('request.read')
+  subRequestSummary(
+    @Param('id') id: string,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.requests.subRequestSummary(id, principal);
   }
 
   /**

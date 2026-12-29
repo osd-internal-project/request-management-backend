@@ -283,7 +283,7 @@ export class RequestController {
     summary: 'ค้นหาคนในบริษัท — แปลงชื่อหรืออีเมลเป็น id ที่ API รับ',
     description:
       'ใช้ `id` ที่ได้เป็น `receiver_user_id` ตอนเปิดคำขอ ' +
-      'หรือ `assignee_user_id` ตอนมอบหมายงาน',
+      'หรือ `assignee_user_id` ตอนโอนงาน',
   })
   @ApiOkResponse({
     description: 'รายชื่อหนึ่งหน้า เรียงตามชื่อ',
@@ -356,14 +356,18 @@ export class RequestController {
       '**แต่ละ action ใช้คีย์ไม่เหมือนกัน และสลับกันไม่ได้**\n\n' +
       '| action | คีย์ที่ต้องส่ง |\n' +
       '|---|---|\n' +
-      '| `receive` | — |\n' +
-      '| `assign` | `assignee_user_id` (uuid) |\n' +
-      '| `transfer` | `assignee_user_id` (uuid) คนในทีมผู้รับ + `note` (ไม่บังคับ) — หัวหน้าทีมเท่านั้น |\n' +
-      '| `hold`, `cancel` | `reason` |\n' +
+      '| `receive` | — (รับเรื่องที่ส่งมา หรือรับงานที่ถูกโอน/มอบหมายมาระหว่างทำ) |\n' +
+      '| `decline` | `reason` — ไม่รับงานที่ถูกโอน/มอบหมายมาระหว่างทำ งานกลับไปหาคนเดิม |\n' +
+      '| `assign` | `assignee_user_id` (uuid) + `sub_request_ids` (ไม่บังคับ) คำขอย่อยที่โอนไปด้วย — งานที่กำลังทำหรือพักไว้ คนใหม่ต้อง `receive` ก่อนทำต่อ |\n' +
+      '| `transfer` | `assignee_user_id` (uuid) คนในทีมผู้รับ + `note`, `sub_request_ids` (ไม่บังคับ) — หัวหน้าทีมเท่านั้น |\n' +
+      '| `hold` | `reason` + `follow_up_date` (`YYYY-MM-DD` วันนี้หรือหลังจากนี้) **บังคับทั้งสอง** |\n' +
+      '| `cancel` | `reason` + `sub_requests` (`cancel` = ยกเลิกคำขอย่อยทุกชั้นด้วย, `keep` = ให้ทำต่อ) **บังคับเมื่อมีคำขอย่อยที่ยังไม่จบ** ไม่ส่งได้ `409 REQ_SUB_CHOICE_REQUIRED` พร้อมเลขที่ใน `details` |\n' +
       '| `resume`, `close` | `note` (ไม่บังคับ) |\n' +
+      '| `reopen` | `reason` — ผู้ขอส่งงานที่เสร็จสิ้นแล้วกลับไปให้ผู้รับผิดชอบคนเดิมแก้ |\n' +
       '| `complete` | `receiver_form_data` — **คนละฟอร์มกับตอนเปิดคำขอ** |\n' +
       '| `return` | `reason_code` จาก `return_reason_codes` ของประเภทนั้น + `note` (ประเภทที่ไม่มีรายการ: `note` อย่างเดียว) |\n' +
-      '| `resubmit` | `form_data` **ทั้งใบ** ระบบแทนที่ทั้งก้อนแล้วตรวจ required ใหม่ |\n' +
+      '| `submit`, `resubmit` | `form_data` **ทั้งใบ** ระบบแทนที่ทั้งก้อนแล้วตรวจ required ใหม่ · `needed_by_date` วันที่ต้องการ (ไม่ส่ง = คงวันเดิม) |\n' +
+      '| `change_receiver` | `receiver_user_id` และ/หรือ `receiver_org_unit_id` อย่างน้อยหนึ่งอย่าง (ผู้ขอ; ตอนถูกส่งกลับหรือยังไม่มีใครรับ) |\n' +
       '| `approve` | `note` |\n' +
       '| `reject`, `send_back` | `note` **บังคับ** ว่างแล้วได้ `400 VALIDATION_FAILED` |\n' +
       '| `comment` | `body` |\n\n' +
@@ -397,7 +401,7 @@ export class RequestController {
   /*
     No `@ActingPermissions` here, and that is not an omission. This one route
     performs every verb the flow has, and each has its own permission on the
-    screens (`request.hold`, `request.complete`, `approval.decide`, …). A
+    screens (`request.hold`, `request.work`, `approval.decide`, …). A
     single decorator could only be wrong in one of two ways: narrow enough to
     refuse valid actions, or wide enough to wave them all through. The check
     is made per action inside `perform`, against `ACTION_PERMISSIONS` — the
@@ -408,7 +412,7 @@ export class RequestController {
   @AnyPermission(
     'integration.request.create',
     'integration.request.read',
-    'integration.request.complete',
+    'integration.request.work',
     'integration.request.transfer',
     'integration.request.hold',
     'integration.request.return',
@@ -459,7 +463,10 @@ export class RequestController {
   @Get('requests/:ref/comments')
   @Permissions('integration.request.read')
   @ActingPermissions('request.read')
-  comments(@Param('ref') ref: string, @CurrentPrincipal() principal: Principal) {
+  comments(
+    @Param('ref') ref: string,
+    @CurrentPrincipal() principal: Principal,
+  ) {
     return this.requests.commentsOf(ref, principal);
   }
 }

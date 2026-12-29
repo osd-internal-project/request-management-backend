@@ -1,4 +1,5 @@
 import { HandoverTechnicalService } from './handover-technical.service';
+import { fileRegistryStub } from '../files/file-registry.stub';
 
 function harness(options: {
   any?: boolean;
@@ -55,6 +56,7 @@ function harness(options: {
     { findMany: jest.fn(() => Promise.resolve([])) } as never,
     { findFirst: jest.fn(() => Promise.resolve(null)) } as never,
     { findMany: jest.fn(() => Promise.resolve([])) } as never,
+    fileRegistryStub(),
   );
   return { service, versions, files };
 }

@@ -5,7 +5,6 @@ import {
   audienceProblems,
   helpfulScore,
   likePattern,
-  nextArticleNo,
   normalizeTags,
   publishProblems,
   reviewMonthsOf,
@@ -57,11 +56,6 @@ describe('CD-259 KB rules', () => {
     expect(helpfulScore(0, 0)).toBe(0.5);
     expect(helpfulScore(1, 0)).toBeCloseTo(0.667, 2);
     expect(helpfulScore(9, 1)).toBeCloseTo(0.833, 2);
-  });
-
-  it('numbers articles per company', () => {
-    expect(nextArticleNo(null)).toBe('KB-00001');
-    expect(nextArticleNo('KB-00041')).toBe('KB-00042');
   });
 });
 

@@ -18,6 +18,8 @@ import { backgroundTick } from '../common/background-tick';
 import { NotificationRulesService } from '../notifications/notification-rules.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { DeliveriesService } from './deliveries.service';
+import { DocumentNumbersService } from '../run-number/document-numbers.service';
+import { FileRegistry } from '../files/file-registry.service';
 
 const RULE = 'service.handover';
 const DEFAULT_INTERVAL_MS = 3 * 3_600_000;
@@ -34,6 +36,7 @@ interface RoundRow {
 
 interface HandoverRow {
   id: string;
+  runNo: string | null;
   companyId: string;
   projectId: string;
   acceptanceId: string;
@@ -79,6 +82,8 @@ export class ServiceHandoversService implements OnModuleInit, OnModuleDestroy {
     private readonly notifications: NotificationsService,
     private readonly audit: AuditWriter,
     private readonly config: ConfigService,
+    private readonly numbers: DocumentNumbersService,
+    private readonly registry: FileRegistry,
   ) {}
 
   onModuleInit(): void {
@@ -235,10 +240,14 @@ export class ServiceHandoversService implements OnModuleInit, OnModuleDestroy {
       sentAt: new Date(),
       remindedAt: null,
     };
+    const runNo = existing
+      ? null
+      : await this.numbers.next('SERVICE_HANDOVER', project.companyId);
     await this.prisma.serviceHandover.upsert({
       where: { acceptanceId },
       create: {
         companyId: project.companyId,
+        runNo,
         projectId,
         acceptanceId,
         milestoneId: round.milestoneId,
@@ -420,7 +429,13 @@ export class ServiceHandoversService implements OnModuleInit, OnModuleDestroy {
                 milestoneId: round.milestoneId,
                 deletedAt: null,
               },
-              select: { id: true, title: true, fileName: true },
+              select: {
+                id: true,
+                title: true,
+                fileName: true,
+                storageKey: true,
+                companyId: true,
+              },
             })
           : Promise.resolve([]),
         this.prisma.acceptanceCertificate.findUnique({
@@ -466,7 +481,9 @@ export class ServiceHandoversService implements OnModuleInit, OnModuleDestroy {
             reportEvery: contract.terms.serviceReportEvery,
           }
         : null,
-      documents,
+      documents: (
+        await this.registry.numbered(documents[0]?.companyId ?? '', documents)
+      ).map(({ companyId: _companyId, ...document }) => document),
       certificate:
         certificate && certificate.status === 'signed' ? certificate : null,
       contacts,
@@ -582,6 +599,7 @@ export class ServiceHandoversService implements OnModuleInit, OnModuleDestroy {
     if (!row) return null;
     return {
       id: row.id,
+      runNo: row.runNo,
       status: row.status,
       note: row.note,
       sentBy: names.get(row.sentBy) ?? row.sentBy,

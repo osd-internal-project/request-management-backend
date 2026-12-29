@@ -13,6 +13,10 @@ import type {
   RequestStatus,
   RequestType,
 } from '@prisma/client';
+import { withFileNumbers } from '../files/stored-files';
+import { DEFAULT_CALENDAR } from '../sla/business-hours';
+import { withMovedPeople, type MovedPeople } from './request-moves';
+import { OPEN_SUB_REQUEST_SELECT, type OpenSubRequest } from './sub-requests';
 
 /** Statuses that still sit in somebody's queue — what auto-receive balances on. */
 const OPEN_FOR_LOAD: readonly RequestStatus[] = [
@@ -68,6 +72,8 @@ export type RequestListRow = RequestWithType & {
     state: string;
     dueAt: Date;
     breachedAt: Date | null;
+    /** Due on `neededByDate`, paused or not; null on a clock from before 28 ธ.ค. 2569. */
+    dueFixed: boolean | null;
     /** Working time used; a late clock's overrun is worked out from it. */
     accumulatedMs: number;
     /** Equal while no one has picked the work up — the `รอรับ` badge. */
@@ -127,6 +133,8 @@ const SLA_CLOCK_SELECT = {
   state: true,
   dueAt: true,
   breachedAt: true,
+  // The deadline is the requester's own date: no pause moves it.
+  dueFixed: true,
   // Phase 3: a late clock's overrun is worked out from it on read.
   accumulatedMs: true,
   // A waiting clock is created with pausedAt = startedAt (`SlaService.pausedBudget`).
@@ -213,10 +221,14 @@ export const REQUEST_DETAIL_INCLUDE = {
       subjectType: true,
       currentStep: true,
       matrixVersion: true,
+      // Above 1: what it judges was edited, and the approvers were asked again.
+      snapshotVersion: true,
       amount: true,
       steps: {
         orderBy: { stepNo: 'asc' },
         select: {
+          // What an external caller sends back as `approval_step_id`.
+          id: true,
           stepNo: true,
           approverRole: true,
           approverUserId: true,
@@ -259,9 +271,31 @@ export const REQUEST_DETAIL_INCLUDE = {
   },
 } satisfies Prisma.RequestInclude;
 
-export type RequestDetail = Prisma.RequestGetPayload<{
+/** A clock as it leaves the database layer: JSON has no bigint. */
+type PlainClock<T extends { accumulatedMs: bigint }> = Omit<
+  T,
+  'accumulatedMs'
+> & { accumulatedMs: number };
+
+function plainClock<T extends { accumulatedMs: bigint }>(
+  clock: T | null,
+): PlainClock<T> | null {
+  return clock && { ...clock, accumulatedMs: Number(clock.accumulatedMs) };
+}
+
+type RequestDetailRow = Prisma.RequestGetPayload<{
   include: typeof REQUEST_DETAIL_INCLUDE;
 }>;
+
+export type RequestDetail = Omit<
+  RequestDetailRow,
+  'attachments' | 'events' | 'slaClock'
+> & {
+  slaClock: PlainClock<NonNullable<RequestDetailRow['slaClock']>> | null;
+  attachments: (RequestAttachment & { fileNo: string | null })[];
+  /** `moved` names who a hand-over event took the work from and gave it to. */
+  events: (RequestDetailRow['events'][number] & MovedPeople)[];
+};
 
 @Injectable()
 export class RequestRepository extends BaseRepository<
@@ -324,13 +358,28 @@ export class RequestRepository extends BaseRepository<
     return row?.id ?? null;
   }
 
-  findDetail(id: string, option?: TxOption): Promise<RequestDetail | null> {
+  async findDetail(
+    id: string,
+    option?: TxOption,
+  ): Promise<RequestDetail | null> {
     const client = option?.prisma ?? this.prisma;
 
-    return client.request.findUnique({
+    const found = await client.request.findUnique({
       where: { id },
       include: REQUEST_DETAIL_INCLUDE,
     });
+    return (
+      found && {
+        ...found,
+        attachments: await withFileNumbers(
+          client,
+          found.companyId,
+          found.attachments,
+        ),
+        events: await withMovedPeople(client, found.events),
+        slaClock: plainClock(found.slaClock),
+      }
+    );
   }
 
   /**
@@ -356,6 +405,63 @@ export class RequestRepository extends BaseRepository<
       },
       select: { id: true },
     });
+  }
+
+  /**
+   * Whether this person's roles here let them do the work: accept, finish, hand
+   * on. The same answer their own session gets — an active role's permissions,
+   * with a live per-person override on top.
+   */
+  async maySeeWorkThrough(
+    userId: string,
+    companyId: string,
+    at = new Date(),
+  ): Promise<boolean> {
+    return (await this.whoMayWork([userId], companyId, at)).length > 0;
+  }
+
+  /** {@link maySeeWorkThrough} for a whole team at once: the ones who may, in the order given. */
+  async whoMayWork(
+    userIds: readonly string[],
+    companyId: string,
+    at = new Date(),
+  ): Promise<string[]> {
+    if (!userIds.length) return [];
+    const permissionCode = 'request.work';
+    const [byRole, overrides] = await Promise.all([
+      this.prisma.userRole.findMany({
+        where: {
+          userId: { in: [...userIds] },
+          companyId,
+          role: {
+            active: true,
+            permissions: { some: { permissionCode } },
+          },
+        },
+        select: { userId: true },
+      }),
+      this.prisma.userPermissionOverride.findMany({
+        where: {
+          userId: { in: [...userIds] },
+          companyId,
+          permissionCode,
+          revokedAt: null,
+          OR: [{ expiresAt: null }, { expiresAt: { gt: at } }],
+        },
+        select: { userId: true, effect: true },
+      }),
+    ]);
+    const withEffect = (effect: string) =>
+      new Set(
+        overrides.filter((row) => row.effect === effect).map((r) => r.userId),
+      );
+    const revoked = withEffect('REVOKE');
+    const granted = withEffect('GRANT');
+    const holding = new Set(byRole.map((row) => row.userId));
+    return userIds.filter(
+      (userId) =>
+        !revoked.has(userId) && (holding.has(userId) || granted.has(userId)),
+    );
   }
 
   /**
@@ -441,6 +547,107 @@ export class RequestRepository extends BaseRepository<
       : null;
   }
 
+  /** The minute the company's workday ends, on the default calendar when it set none. */
+  async workdayEndMinuteOf(companyId: string): Promise<number> {
+    const stored = await this.prisma.holidayCalendar.findUnique({
+      where: { companyId },
+      select: { workdayEndMinute: true },
+    });
+    return stored?.workdayEndMinute ?? DEFAULT_CALENDAR.workdayEndMinute;
+  }
+
+  /** What was edited since the request was last submitted, oldest first. */
+  async editsSinceSubmit(requestId: string): Promise<unknown[]> {
+    const rows = await this.prisma.requestEvent.findMany({
+      where: {
+        requestId,
+        type: { in: ['request.submitted', 'request.edited'] },
+      },
+      orderBy: { seq: 'desc' },
+      select: { type: true, data: true },
+    });
+    const submitted = rows.findIndex((row) => row.type === 'request.submitted');
+    return rows
+      .slice(0, submitted < 0 ? undefined : submitted)
+      .map((row) => row.data)
+      .reverse();
+  }
+
+  /**
+   * Whoever had this request before its requester last sent it elsewhere, or
+   * null when they never did. A change made while it waited in a queue moved it
+   * from nobody, so the last one that names somebody answers.
+   */
+  async lastSentAwayFrom(requestId: string): Promise<string | null> {
+    const changes = await this.prisma.requestEvent.findMany({
+      where: { requestId, type: 'RECEIVER_CHANGED' },
+      orderBy: { seq: 'desc' },
+      select: { data: true },
+    });
+    for (const { data } of changes) {
+      const from = (data as { from?: unknown } | null)?.from;
+      if (typeof from === 'string') return from;
+    }
+    return null;
+  }
+
+  /**
+   * The receiving team a hand-over still waiting for its answer replaced; null
+   * when it left the team alone. Read off the entry that opened it: a head
+   * moving it again meanwhile stays inside the team, and anything accepted
+   * since means the newer hand-over did not touch it.
+   */
+  async teamBeforeHandOver(request: {
+    readonly id: string;
+    readonly receiverOrgUnitId: string | null;
+    readonly handoverFromUserId: string | null;
+  }): Promise<{ orgUnitId: string | null } | null> {
+    const last = await this.prisma.requestEvent.findFirst({
+      where: {
+        requestId: request.id,
+        type: {
+          in: [
+            'ASSIGNED',
+            'HANDOVER',
+            'RECEIVED',
+            'HANDOVER_ACCEPTED',
+            'HANDOVER_DECLINED',
+          ],
+        },
+      },
+      orderBy: { seq: 'desc' },
+      select: { type: true, data: true },
+    });
+    if (last?.type !== 'ASSIGNED' && last?.type !== 'HANDOVER') return null;
+
+    const data = last.data as {
+      from?: string | null;
+      org_unit_from?: string | null;
+      org_unit_to?: string;
+    } | null;
+    return data?.org_unit_to &&
+      data.org_unit_to === request.receiverOrgUnitId &&
+      (data.from ?? null) === request.handoverFromUserId
+      ? { orgUnitId: data.org_unit_from ?? null }
+      : null;
+  }
+
+  /** The sub-requests that went to a new requester with this very hand-over of their main request. */
+  async subRequestIdsMovedWith(
+    main: { readonly id: string; readonly companyId: string },
+    handoverAt: Date,
+  ): Promise<string[]> {
+    const rows = await this.prisma.requestEvent.findMany({
+      where: {
+        type: 'request.requester_changed',
+        request: { companyId: main.companyId, parentRequestId: main.id },
+        data: { path: ['handover_at'], equals: handoverAt.toISOString() },
+      },
+      select: { requestId: true },
+    });
+    return rows.map((row) => row.requestId);
+  }
+
   /**
    * Requests still open per person, counting each once whether they receive
    * it, hold it, or both — every type in the company.
@@ -472,53 +679,55 @@ export class RequestRepository extends BaseRepository<
     return load;
   }
 
-  /** Direct children still running — what blocks a parent's completion. */
-  findOpenChildren(
-    parentRequestId: string,
+  /** Everything still open under a request, at every level, oldest first. */
+  findOpenDescendants(
+    request: { readonly id: string; readonly companyId: string },
     openStatuses: readonly RequestStatus[],
     option?: TxOption,
-  ): Promise<{ id: string; requestNo: string | null }[]> {
+  ): Promise<OpenSubRequest[]> {
     const client = option?.prisma ?? this.prisma;
 
     return client.request.findMany({
-      where: { parentRequestId, status: { in: [...openStatuses] } },
-      select: { id: true, requestNo: true },
+      where: {
+        companyId: request.companyId,
+        ancestorIds: { has: request.id },
+        status: { in: [...openStatuses] },
+      },
+      select: OPEN_SUB_REQUEST_SELECT,
       orderBy: { createdAt: 'asc' },
     });
   }
 
   findChildTypes(
-    parentRequestId: string,
+    parent: { readonly id: string; readonly companyId: string },
     option?: TxOption,
   ): Promise<
     {
       typeCode: string;
       status: RequestStatus;
       parentStepCode: string | null;
-      requestNo: string | null;
     }[]
   > {
     const client = option?.prisma ?? this.prisma;
 
     return client.request.findMany({
-      where: { parentRequestId },
+      where: { companyId: parent.companyId, parentRequestId: parent.id },
       select: {
         typeCode: true,
         status: true,
         parentStepCode: true,
-        requestNo: true,
       },
     });
   }
 
-  search(
+  async search(
     where: Prisma.RequestWhereInput,
     args: { skip: number; take: number },
     option?: TxOption,
   ): Promise<RequestListRow[]> {
     const client = option?.prisma ?? this.prisma;
 
-    return client.request.findMany({
+    const rows = await client.request.findMany({
       where,
       include: {
         requestType: true,
@@ -553,6 +762,7 @@ export class RequestRepository extends BaseRepository<
       skip: args.skip,
       take: args.take,
     });
+    return rows.map((row) => ({ ...row, slaClock: plainClock(row.slaClock) }));
   }
 
   countWhere(

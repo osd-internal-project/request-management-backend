@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { AppError } from '@request-management/share';
 import type { Principal } from '@request-management/share';
 import { CampaignPlanService } from './campaign-plan.service';
+import { fileRegistryStub } from '../files/file-registry.stub';
 
 const actor = {
   userId: 'u-mkt',
@@ -68,6 +69,7 @@ function harness(
     people as never,
     transactions as never,
     audit as never,
+    fileRegistryStub(),
   );
   return { service, tx, audit };
 }

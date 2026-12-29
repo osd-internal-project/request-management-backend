@@ -5,6 +5,7 @@ import {
   AppError,
   AuditWriter,
   OBJECT_STORAGE,
+  PrismaTransactionService,
   Principal,
 } from '@request-management/share';
 import type { ObjectStorage } from '@request-management/share';
@@ -21,6 +22,7 @@ import {
   ContractDocumentRepository,
   CustomerContractRepository,
 } from './contract.repositories';
+import { FileRegistry } from '../files/file-registry.service';
 
 async function toBuffer(stream: Readable): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -51,6 +53,8 @@ export class ContractEsignService implements OnModuleInit {
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly drafts: ContractDraftsService,
     private readonly approvals: ContractDraftApprovalService,
+    private readonly registry: FileRegistry,
+    private readonly transactions: PrismaTransactionService,
   ) {}
 
   onModuleInit(): void {
@@ -134,27 +138,43 @@ export class ContractEsignService implements OnModuleInit {
       (source?.fileName ?? 'contract.pdf').replace(/\.pdf$/i, '') +
       '-signed.pdf';
     const storageKey = `contracts/${payload.ref_id}/${id}/${fileName}`;
-    await this.storage.put(storageKey, bytes, {
-      contentType: 'application/pdf',
-      size: bytes.length,
-    });
+    const stored = await this.registry.store(
+      this.storage,
+      {
+        companyId: payload.company_id,
+        group: 'CONTRACT',
+        sourceId: payload.ref_id,
+        storageKey,
+        fileName,
+        mimeType: 'application/pdf',
+        content: bytes,
+        uploadedBy: source?.uploadedBy ?? 'esign',
+      },
+      { numberOptional: true },
+    );
     const { status, text } = await extractContractText(
       bytes,
       'application/pdf',
     );
-    await this.documents.create({
-      data: {
-        id,
-        companyId: payload.company_id,
-        contractId: payload.ref_id,
-        fileName,
-        mimeType: 'application/pdf',
-        sizeBytes: bytes.length,
-        storageKey,
-        textStatus: status,
-        textContent: text,
-        uploadedBy: source?.uploadedBy ?? 'esign',
-      },
+    await this.transactions.execute(async (prisma) => {
+      await this.registry.register(stored, { prisma });
+      await this.documents.create(
+        {
+          data: {
+            id,
+            companyId: payload.company_id,
+            contractId: payload.ref_id,
+            fileName,
+            mimeType: 'application/pdf',
+            sizeBytes: bytes.length,
+            storageKey,
+            textStatus: status,
+            textContent: text,
+            uploadedBy: source?.uploadedBy ?? 'esign',
+          },
+        },
+        { prisma },
+      );
     });
     // CD-175 — every party signed: the contract is in force from today
     // (a project may now be opened from it). A date already recorded stays.
@@ -174,7 +194,12 @@ export class ContractEsignService implements OnModuleInit {
       actorUsername: 'esign',
       resourceType: 'customer_contract',
       resourceId: payload.ref_id,
-      after: { envelopeId: payload.envelope_id, documentId: id },
+      after: {
+        envelopeId: payload.envelope_id,
+        documentId: id,
+        fileName,
+        fileNo: stored.fileNo,
+      },
     });
   }
 

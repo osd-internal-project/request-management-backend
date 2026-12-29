@@ -84,6 +84,26 @@ export const MASTER_TOKENS: Readonly<
   ADVANCE: [],
   PETTY_CASH: [],
   PETTY_REPLENISH: [],
+  KB_ARTICLE: [],
+  SERVICE_PROBLEM: [],
+  SERVICE_REPORT: [],
+  CONTRACT: [],
+  PARTNER: [],
+  CAMPAIGN: [],
+  SOLUTION: [],
+  BRAND_ASSET: [],
+  CONTENT: [],
+  COMPANY_DOCUMENT: [],
+  CARE_CONVERSATION: [],
+  ACCEPTANCE_CERTIFICATE: [],
+  INSTALLMENT_INVOICE: [],
+  SERVICE_BILLING: [],
+  SERVICE_CLAIM: [],
+  SALES_HANDOVER: [],
+  SERVICE_HANDOVER: [],
+  LEAVE: [],
+  TIMESHEET: [],
+  FILE: [],
 };
 
 /** token ทั้งหมดที่ชนิดเอกสารนี้อ้างได้ — หน้าตั้งค่าแสดงรายการนี้. */
@@ -95,6 +115,24 @@ export function tokensFor(
     ...(SCOPED_DOC_TYPES.includes(docType) ? [SCOPE_TOKEN] : []),
     ...MASTER_TOKENS[docType],
   ];
+}
+
+/**
+ * ค่าตัวอย่างของตัวแปรที่รู้ตอนออกเลขจริงเท่านั้น สำหรับแสดงบนหน้าตั้งค่า.
+ * แถว `*` ไม่มีประเภทของตัวเอง จึงใช้รหัสตัวอย่างแทน.
+ */
+export function sampleMasterValues(
+  docType: RunNumberDocType,
+  scopeKey: string,
+): Readonly<Record<string, string>> {
+  return Object.fromEntries(
+    tokensFor(docType)
+      .filter(({ token }) => token === 'TYPE' || token.startsWith('M:'))
+      .map(({ token, sample }) => [
+        token,
+        scopeKey === '*' ? sample : scopeKey,
+      ]),
+  );
 }
 
 /** ส่วนของวันที่ที่ token นี้บอกได้ — ว่างถ้าไม่เกี่ยวกับวันที่. */

@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { OPEN_OPPORTUNITY_STAGE_FILTER } from './opportunity-stages';
 import type { Prisma, CustomerStatus } from '@prisma/client';
 import {
   accessSubject,
@@ -320,11 +321,13 @@ export class CustomersService {
           requestType: { select: { name: true } },
           receiver: { select: { id: true, displayName: true } },
           assignee: { select: { id: true, displayName: true } },
+          handoverAt: true,
           slaClock: {
             select: {
               state: true,
               dueAt: true,
               breachedAt: true,
+              dueFixed: true,
               responseDueAt: true,
               respondedAt: true,
               responseBreachedAt: true,
@@ -473,13 +476,13 @@ export class CustomersService {
 
     const salesWhere =
       hasPermission(actor, 'crm.deal.read') && sees('c360.deals.read')
-      ? ({
-          AND: [
-            visibleSalesWhere(salesAccessSubject(actor)),
-            { customerId: id },
-          ],
-        } as never)
-      : null;
+        ? ({
+            AND: [
+              visibleSalesWhere(salesAccessSubject(actor)),
+              { customerId: id },
+            ],
+          } as never)
+        : null;
 
     const [
       contacts,
@@ -533,20 +536,14 @@ export class CustomersService {
       salesWhere
         ? this.opportunities.count({
             where: {
-              AND: [
-                salesWhere,
-                { stage: { in: ['qualifying', 'proposing', 'negotiating'] } },
-              ],
-            } as never,
+              AND: [salesWhere, { stage: OPEN_OPPORTUNITY_STAGE_FILTER }],
+            },
           })
         : Promise.resolve(null),
       salesWhere
         ? this.opportunities.sumAmount({
-            AND: [
-              salesWhere,
-              { stage: { in: ['qualifying', 'proposing', 'negotiating'] } },
-            ],
-          } as never)
+            AND: [salesWhere, { stage: OPEN_OPPORTUNITY_STAGE_FILTER }],
+          })
         : Promise.resolve(null),
     ]);
 

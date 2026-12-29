@@ -32,6 +32,7 @@ import type {
   SavePartnerQuoteDto,
   VendorQuoteRequestDto,
 } from './dto/solution.dto';
+import { FileRegistry } from '../files/file-registry.service';
 
 export const MAX_QUOTE_FILE_BYTES = 25 * 1024 * 1024;
 export const MAX_QUOTES_PER_VERSION = 100;
@@ -87,6 +88,7 @@ export class CostService {
     private readonly transactions: PrismaTransactionService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly hr: HrRatesService,
+    private readonly registry: FileRegistry,
   ) {}
 
   async saveLabor(
@@ -261,6 +263,14 @@ export class CostService {
         },
         { prisma },
       );
+      const fileNo = await this.registry.markDeleted(
+        solution.companyId,
+        quote.storageKey,
+        {
+          prisma,
+          sharedIn: 'solutionPartnerQuote',
+        },
+      );
       await this.record(
         'presales.solution.partner_quote_removed',
         solution,
@@ -268,7 +278,7 @@ export class CostService {
         actor,
         prisma,
         {
-          before: { versionNo, quoteId, vendorName: quote.vendorName },
+          before: { versionNo, quoteId, vendorName: quote.vendorName, fileNo },
         },
       );
     });
@@ -294,15 +304,22 @@ export class CostService {
     }
     const solution = await this.solutions.requireManageable(id, actor);
     const version = await this.requireCostable(id, versionNo);
-    await this.requireQuote(version.id, quoteId);
+    const quote = await this.requireQuote(version.id, quoteId);
     const fileName = safeFileName(file.originalname);
     const storageKey = `solutions/${id}/quotes/${quoteId}/${randomUUID()}/${fileName}`;
-    await this.storage.put(storageKey, file.buffer, {
-      contentType: file.mimetype || 'application/octet-stream',
-      size: file.size,
+    const stored = await this.registry.store(this.storage, {
+      companyId: solution.companyId,
+      group: 'SOLUTION',
+      sourceId: id,
+      storageKey,
+      fileName,
+      mimeType: file.mimetype || 'application/octet-stream',
+      content: file.buffer,
+      uploadedBy: actor.userId,
     });
     try {
       await this.transactions.execute(async (prisma) => {
+        await this.registry.register(stored, { prisma });
         await this.quotes.update(
           {
             where: { id: quoteId },
@@ -316,6 +333,10 @@ export class CostService {
           },
           { prisma },
         );
+        await this.registry.markDeleted(solution.companyId, quote.storageKey, {
+          prisma,
+          sharedIn: 'solutionPartnerQuote',
+        });
         await this.record(
           'presales.solution.partner_quote_file',
           solution,
@@ -323,7 +344,13 @@ export class CostService {
           actor,
           prisma,
           {
-            after: { versionNo, quoteId, fileName, sizeBytes: file.size },
+            after: {
+              versionNo,
+              quoteId,
+              fileName,
+              fileNo: stored.fileNo,
+              sizeBytes: file.size,
+            },
           },
         );
       });
@@ -444,8 +471,8 @@ export class CostService {
   private async requireQuote(versionId: string, quoteId: string) {
     const quote = (await this.quotes.findFirst({
       where: { id: quoteId, versionId, deletedAt: null },
-      select: { vendorName: true },
-    })) as { vendorName: string } | null;
+      select: { vendorName: true, storageKey: true },
+    })) as { vendorName: string; storageKey: string | null } | null;
     if (!quote) throw new AppError('NOT_FOUND', 'ไม่พบใบเสนอราคาที่ระบุ');
     return quote;
   }

@@ -1,6 +1,7 @@
 import { Readable } from 'node:stream';
 import type { Principal } from '@request-management/share';
 import { ContractEsignService } from './contract-esign.service';
+import { fileRegistryStub } from '../files/file-registry.stub';
 
 const legal = {
   userId: 'u-legal',
@@ -55,6 +56,8 @@ function harness(options: {
         Promise.resolve({ approvedVersionNo: options.approved ?? null }),
       ),
     } as never,
+    fileRegistryStub(),
+    {} as never,
   );
   return { service, esign };
 }

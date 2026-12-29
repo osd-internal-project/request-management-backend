@@ -9,6 +9,7 @@ describe('permission split by screen (30 พ.ย. 2569)', () => {
       'crm.quotation.read',
       'crm.order.read',
       'crm.target.read',
+      'crm.phonenumber.read',
     ]);
   });
 

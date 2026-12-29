@@ -1,6 +1,8 @@
 import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { Expose, Transform } from 'class-transformer';
 import {
+  ArrayUnique,
+  IsArray,
   IsBoolean,
   IsIn,
   IsNotEmpty,
@@ -8,21 +10,35 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   MaxLength,
 } from 'class-validator';
+import {
+  SUB_REQUEST_CHOICES,
+  type SubRequestChoice,
+} from '@request-management/core-service';
 import { PageQueryDto } from '@request-management/share';
 import { REQUEST_STATUSES } from './request-response.dto';
 
 // Callers (workflow nodes, generic HTTP tools) often name the term `search`;
 // `whitelist` would otherwise drop it silently and the list would come back unfiltered.
-function qOrSearch({ value, obj }: { value: unknown; obj: Record<string, unknown> }) {
+function qOrSearch({
+  value,
+  obj,
+}: {
+  value: unknown;
+  obj: Record<string, unknown>;
+}) {
   return value ?? obj['search'];
 }
 
 /** Filters for the request-type list an integration may offer. */
 export class ExternalTypeQueryDto {
   /** Matches the code or the name — what a person types into a chat. */
-  @ApiPropertyOptional({ example: 'pre-sales', description: 'ส่งเป็น `search` ก็ได้' })
+  @ApiPropertyOptional({
+    example: 'pre-sales',
+    description: 'ส่งเป็น `search` ก็ได้',
+  })
   @IsOptional()
   @Expose()
   @Transform(qOrSearch)
@@ -68,11 +84,28 @@ export class ExternalCreateRequestDto {
       objective: 'ทำ solution design เพื่อเสนอราคาลูกค้า',
       customer_project: 'บมจ. ตัวอย่าง / โครงการสาขาระยอง',
       urgency: 'เร่งด่วน',
-      needed_by: '2026-09-15',
     },
   })
   @IsObject()
   form_data!: Record<string, unknown>;
+
+  /** วันที่ต้องการ; the old `form_data` names are read when this is left out. */
+  @ApiPropertyOptional({
+    description:
+      'วันที่ต้องการ `YYYY-MM-DD` — ไม่บังคับ ยกเว้น FI05 · หากกรอก จะนับ SLA ตามวันที่ต้องการ ' +
+      '(ยกเว้น FI05, FI06 และเคส) · วันที่ผ่านไปแล้วได้ 422 `VALIDATION_FAILED` (reason `past`) · ' +
+      'ส่งชื่อเดิม `form_data.needed_by_date` หรือ `form_data.needed_by` ก็ได้ ระบบย้ายมาไว้ช่องนี้ ' +
+      'และตอบกลับเป็น `neededByDate` ไม่ใช่ใน `formData`',
+    type: String,
+    format: 'date',
+    nullable: true,
+    example: '2027-01-15',
+  })
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'needed_by_date ต้องเป็นวันที่รูปแบบ YYYY-MM-DD',
+  })
+  needed_by_date?: string | null;
 
   /** The person this ticket is handed to. Required — this call submits. */
   @ApiProperty({
@@ -190,7 +223,9 @@ export class ExternalListRequestsDto extends PageQueryDto {
   @IsString()
   ref_id?: string;
 
-  @ApiPropertyOptional({ description: 'ค้นหาเลขที่ / อ้างอิง · ส่งเป็น `search` ก็ได้' })
+  @ApiPropertyOptional({
+    description: 'ค้นหาเลขที่ / อ้างอิง · ส่งเป็น `search` ก็ได้',
+  })
   @IsOptional()
   @Expose()
   @Transform(qOrSearch)
@@ -291,6 +326,21 @@ export class ExternalActionDto {
   @IsObject()
   form_data?: Record<string, unknown>;
 
+  /** วันที่ต้องการ; the old `form_data` names are read when this is left out. */
+  @ApiPropertyOptional({
+    description:
+      '**`submit`, `resubmit`** — วันที่ต้องการ `YYYY-MM-DD` · null = ไม่ระบุ · ไม่ส่ง = คงวันเดิม',
+    type: String,
+    format: 'date',
+    nullable: true,
+    example: '2027-01-15',
+  })
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'needed_by_date ต้องเป็นวันที่รูปแบบ YYYY-MM-DD',
+  })
+  needed_by_date?: string | null;
+
   /** `advance` — the step to move to; `GET …/actions` lists the choices. */
   @ApiPropertyOptional({
     description:
@@ -312,6 +362,38 @@ export class ExternalActionDto {
   @IsString()
   assignee_user_id?: string;
 
+  /** `assign`, `transfer` — sub-requests that go along. */
+  @ApiPropertyOptional({
+    type: [String],
+    description:
+      '**`assign`, `transfer`** — uuid ของคำขอย่อยชั้นแรกที่ผู้รับผิดชอบเดิมสร้างและยังไม่จบ ' +
+      'คนใหม่จะเป็นผู้ขอของใบเหล่านั้นแทน · ไม่ส่ง = ไม่โอน',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsString({ each: true })
+  sub_request_ids?: string[];
+
+  /** `change_receiver` — who the requester sends it to instead. */
+  @ApiPropertyOptional({
+    description:
+      '**`change_receiver`** — id ของผู้รับเรื่องคนใหม่ · ไม่ส่ง = เข้าคิวของทีมใน `receiver_org_unit_id` · ' +
+      'ใช้ได้ตอนคำขอถูกส่งกลับ หรือส่งแล้วแต่ยังไม่มีใครรับเรื่อง',
+  })
+  @IsOptional()
+  @IsString()
+  receiver_user_id?: string;
+
+  /** `change_receiver` — the team, when it is not the new receiver's own. */
+  @ApiPropertyOptional({
+    description:
+      '**`change_receiver`** — id ของทีมผู้รับใหม่ · ต้องส่งอย่างน้อยหนึ่งอย่างกับ `receiver_user_id`',
+  })
+  @IsOptional()
+  @IsString()
+  receiver_org_unit_id?: string;
+
   /** `return` — one of the type's own `returnReasonCodes` (REQ-04). */
   @ApiPropertyOptional({
     description:
@@ -324,10 +406,10 @@ export class ExternalActionDto {
   @IsString()
   reason_code?: string;
 
-  /** `hold`, `cancel` — why. */
+  /** `hold`, `cancel`, `reopen`, `decline` — why. */
   @ApiPropertyOptional({
     description:
-      '**`hold`, `cancel`** — เหตุผล (สองตัวนี้ใช้ `reason` ไม่ใช่ `note`)',
+      '**`hold`, `cancel`, `reopen`, `decline`** — เหตุผล (สี่ตัวนี้ใช้ `reason` ไม่ใช่ `note`)',
     maxLength: 2000,
     example: 'รอใบเสนอราคาจาก vendor',
   })
@@ -335,6 +417,31 @@ export class ExternalActionDto {
   @IsString()
   @MaxLength(2000)
   reason?: string;
+
+  /** `hold` — the day somebody looks at it again. */
+  @ApiPropertyOptional({
+    format: 'date',
+    description:
+      '**`hold`** — วันที่จะติดตาม `YYYY-MM-DD` วันนี้หรือหลังจากนี้ตามเวลาไทย · **บังคับ**',
+    example: '2027-01-15',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'follow_up_date ต้องเป็นวันที่รูปแบบ YYYY-MM-DD',
+  })
+  follow_up_date?: string;
+
+  /** `cancel` — what becomes of the sub-requests still open under it. */
+  @ApiPropertyOptional({
+    enum: SUB_REQUEST_CHOICES,
+    description:
+      '**`cancel`** — คำขอย่อยที่ยังไม่จบ ทุกชั้น: `cancel` = ยกเลิกด้วย · `keep` = ให้ทำต่อ · ' +
+      'บังคับเมื่อมีคำขอย่อยที่ยกเลิกได้',
+  })
+  @IsOptional()
+  @IsIn([...SUB_REQUEST_CHOICES])
+  sub_requests?: SubRequestChoice;
 
   /** `comment` — the message body. */
   @ApiPropertyOptional({
@@ -373,9 +480,12 @@ export class ExternalActionDto {
   /** `approve`, `reject`, `send_back` — the step a LINE card was sent for. */
   @ApiPropertyOptional({
     description:
-      '**`approve`, `reject`, `send_back`** — ไม่บังคับ: id ของขั้นอนุมัติที่การ์ด/ลิงก์นี้ส่งมาให้ตัดสิน ' +
+      '**`approve`, `reject`, `send_back`** — id ของขั้นอนุมัติที่การ์ด/ลิงก์นี้ส่งมาให้ตัดสิน ' +
       '(`approvalStepId` ที่ workflow "อนุมัติผ่าน LINE" ได้รับ) ถ้าขั้นนั้นตัดสินไปแล้ว ' +
-      'ตอบ `409 CONFLICT` (field `approval_step_id`, reason `step_moved`) แทนที่จะไปตัดสินขั้นถัดไป',
+      'ตอบ `409 CONFLICT` (field `approval_step_id`, reason `step_moved`) แทนที่จะไปตัดสินขั้นถัดไป ' +
+      'บังคับเมื่อคำขอถูกแก้ไขระหว่างรออนุมัติ (`approvalCases[0].snapshotVersion` มากกว่า 1): ' +
+      'ไม่ส่งมา หรือเป็นขั้นก่อนการแก้ ตอบ `409 APV_VERSION_STALE` (reason `request_edited`) ' +
+      'ขั้นปัจจุบันอ่านจาก `approvalCases[0].steps[].id` ที่ `stepNo` = `currentStep`',
     format: 'uuid',
   })
   @IsOptional()

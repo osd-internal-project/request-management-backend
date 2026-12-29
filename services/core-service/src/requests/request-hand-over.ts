@@ -7,6 +7,8 @@ export interface HandOverFacts {
   readonly receiverUserId: string | null;
   readonly assigneeUserId: string | null;
   readonly stepHolderUserId: string | null;
+  /** Read only to tell one team's queue from another's. */
+  readonly receiverOrgUnitId?: string | null;
 }
 
 export type HandOverAction =
@@ -14,9 +16,11 @@ export type HandOverAction =
   | 'receive'
   | 'assign'
   | 'transfer'
+  | 'change_receiver'
   | 'advance'
   | 'complete'
   | 'return'
+  | 'reopen'
   | 'approval';
 
 const SCOPE_OF: Record<string, ScopeStatus | null> = {

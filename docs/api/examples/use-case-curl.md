@@ -185,7 +185,7 @@ curl -s -X POST "http://192.168.31.52:3503/api/v1/request/requests/REQ-OSD-BS01-
   -H 'Authorization: Bearer rfk_u6g-4MrmLuC-eQCISLLRckdXcmm4SD21M_eblLOJTIM' \
   -H 'X-Acting-User: wanatpornj@osd.co.th' \
   -H 'Content-Type: application/json' \
-  -d '{ "reason": "รอยืนยัน lead time กล้องจาก vendor" }'
+  -d "{ \"reason\": \"รอยืนยัน lead time กล้องจาก vendor\", \"follow_up_date\": \"$(date +%F)\" }"
 ```
 
 ```bash
@@ -197,6 +197,7 @@ curl -s -X POST "http://192.168.31.52:3503/api/v1/request/requests/REQ-OSD-BS01-
 ```
 
 **`hold` / `cancel` ใช้ `reason` ส่วน `approve` / `reject` / `send_back` ใช้ `note`**
+`hold` ต้องมี `follow_up_date` (วันที่จะติดตาม วันนี้หรือหลังจากนี้) ด้วย
 สลับกันแล้วได้ validation error ที่ไม่บอกว่าสลับฟิลด์ `on_hold` หยุดนาฬิกา SLA
 
 ## 1.10 แตกใบลูก
@@ -230,7 +231,7 @@ curl -s -X POST "http://192.168.31.52:3503/api/v1/request/requests" \
   }'
 ```
 
-ดูทั้งสายด้วย `tree` — **ใบแม่ปิดไม่ได้ถ้าใบลูกยังไม่จบ**
+ดูทั้งสายด้วย `tree` — ใบแม่ปิดได้แม้ใบลูกยังไม่จบ
 
 ```bash
 curl -s "http://192.168.31.52:3503/api/v1/request/requests/REQ-OSD-BS01-26090035/tree" \

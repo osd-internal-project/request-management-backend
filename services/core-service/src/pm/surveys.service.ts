@@ -31,6 +31,7 @@ import {
   type SurveyAssumption,
   surveyProblems,
 } from './survey-rules';
+import { FileRegistry } from '../files/file-registry.service';
 
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/heic', 'image/webp'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -108,6 +109,7 @@ export class SurveysService {
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
+    private readonly registry: FileRegistry,
   ) {}
 
   async view(projectId: string, actor: Principal) {
@@ -127,6 +129,10 @@ export class SurveysService {
       : [];
     const names = await this.displayNames(
       rows.flatMap((row) => [row.createdBy, row.completedBy]),
+    );
+    const numbers = await this.registry.numbersOf(
+      access.project.companyId,
+      photos.map((photo) => photo.storageKey),
     );
     const canWrite = this.mayWrite(access, actor);
     return {
@@ -166,6 +172,7 @@ export class SurveysService {
               longitude: num(photo.longitude),
               takenAt: photo.takenAt?.toISOString() ?? null,
               fileName: photo.fileName,
+              fileNo: numbers.get(photo.storageKey) ?? null,
               sizeBytes: photo.sizeBytes,
             })),
         };
@@ -335,12 +342,19 @@ export class SurveysService {
     }
     const fileName = safeFileName(file.originalname);
     const key = `projects/${projectId}/surveys/${surveyId}/${randomUUID()}/${fileName}`;
-    await this.storage.put(key, file.buffer, {
-      contentType: file.mimetype,
-      size: file.size,
+    const stored = await this.registry.store(this.storage, {
+      companyId: access.project.companyId,
+      group: 'PROJECT',
+      sourceId: projectId,
+      storageKey: key,
+      fileName,
+      mimeType: file.mimetype,
+      content: file.buffer,
+      uploadedBy: actor.userId,
     });
     try {
       await this.transactions.execute(async (prisma) => {
+        await this.registry.register(stored, { prisma });
         await prisma.projectSurveyPhoto.create({
           data: {
             id: dto.id,
@@ -364,7 +378,12 @@ export class SurveysService {
             ...auditActor(actor),
             resourceType: 'project',
             resourceId: projectId,
-            after: { surveyId, photoId: dto.id, fileName },
+            after: {
+              surveyId,
+              photoId: dto.id,
+              fileName,
+              fileNo: stored.fileNo,
+            },
           },
           { prisma },
         );
@@ -397,6 +416,11 @@ export class SurveysService {
     }
     await this.transactions.execute(async (prisma) => {
       await prisma.projectSurveyPhoto.delete({ where: { id: photoId } });
+      const fileNo = await this.registry.markDeleted(
+        access.project.companyId,
+        photo.storageKey,
+        { prisma },
+      );
       await this.audit.record(
         {
           eventType: 'pm.survey.photo_removed',
@@ -404,7 +428,7 @@ export class SurveysService {
           ...auditActor(actor),
           resourceType: 'project',
           resourceId: projectId,
-          before: { surveyId, photoId, fileName: photo.fileName },
+          before: { surveyId, photoId, fileName: photo.fileName, fileNo },
         },
         { prisma },
       );

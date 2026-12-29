@@ -21,6 +21,7 @@ import {
   ProjectDeliveryDocumentRepository,
   ProjectInstallConfirmationRepository,
 } from './delivery.repositories';
+import { FileRegistry } from '../files/file-registry.service';
 
 /** Most files one phase keeps. */
 const MAX_DOCS_PER_PHASE = 100;
@@ -65,6 +66,7 @@ export class DeliveryDocsService {
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
+    private readonly registry: FileRegistry,
   ) {}
 
   /** Every phase with a trip, its pack, and which one the readiness checks. */
@@ -106,6 +108,13 @@ export class DeliveryDocsService {
           project.companyId,
           milestone.id,
         );
+        const numbers = await this.registry.numbersOf(
+          project.companyId,
+          [
+            ...pack.required.flatMap((row) => row.documents),
+            ...pack.extras,
+          ].map((d) => d.storageKey),
+        );
         return {
           milestone,
           next: next?.milestone.id === milestone.id,
@@ -116,10 +125,12 @@ export class DeliveryDocsService {
           required: pack.required.map((row) => ({
             title: row.title,
             documents: row.documents.map((d) =>
-              this.docView(d, actor, canEdit),
+              this.docView(d, actor, canEdit, numbers.get(d.storageKey)),
             ),
           })),
-          extras: pack.extras.map((d) => this.docView(d, actor, canEdit)),
+          extras: pack.extras.map((d) =>
+            this.docView(d, actor, canEdit, numbers.get(d.storageKey)),
+          ),
         };
       }),
     );
@@ -190,12 +201,19 @@ export class DeliveryDocsService {
     const id = randomUUID();
     const name = safeFileName(file.originalname);
     const key = `projects/${projectId}/delivery-docs/${id}/${name}`;
-    await this.storage.put(key, file.buffer, {
-      contentType: file.mimetype,
-      size: file.size,
+    const stored = await this.registry.store(this.storage, {
+      companyId: project.companyId,
+      group: 'PROJECT',
+      sourceId: projectId,
+      storageKey: key,
+      fileName: name,
+      mimeType: file.mimetype,
+      content: file.buffer,
+      uploadedBy: actor.userId,
     });
     try {
       await this.transactions.execute(async (prisma) => {
+        await this.registry.register(stored, { prisma });
         await this.documents.create(
           {
             data: {
@@ -226,6 +244,7 @@ export class DeliveryDocsService {
               milestoneId: milestone.id,
               title,
               fileName: name,
+              fileNo: stored.fileNo,
             },
           },
           { prisma },
@@ -251,13 +270,17 @@ export class DeliveryDocsService {
       where: { id: documentId },
       data: { deletedAt: new Date(), deletedBy: actor.userId },
     });
+    const fileNo = await this.registry.markDeleted(
+      project.companyId,
+      row.storageKey,
+    );
     await this.audit.record({
       eventType: 'delivery.document.removed',
       companyId: project.companyId,
       ...auditActor(actor),
       resourceType: 'project',
       resourceId: projectId,
-      before: { documentId, title: row.title, fileName: row.fileName },
+      before: { documentId, title: row.title, fileName: row.fileName, fileNo },
     });
     return this.view(actor, projectId);
   }
@@ -286,12 +309,18 @@ export class DeliveryDocsService {
     return row;
   }
 
-  private docView(row: DocumentRow, actor: Principal, canEdit: boolean) {
+  private docView(
+    row: DocumentRow,
+    actor: Principal,
+    canEdit: boolean,
+    fileNo: string | undefined,
+  ) {
     return {
       id: row.id,
       title: row.title,
       note: row.note,
       fileName: row.fileName,
+      fileNo: fileNo ?? null,
       mimeType: row.mimeType,
       sizeBytes: row.sizeBytes,
       uploadedBy: row.uploadedBy,

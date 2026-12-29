@@ -23,7 +23,7 @@ function principal(userId: string, ledUnitIds: string[] = []): Principal {
     permissions: [
       'request.create',
       'request.read',
-      'request.complete',
+      'request.work',
       'approval.decide',
     ],
   } as unknown as Principal;
@@ -71,7 +71,7 @@ function serviceWith(request: Record<string, unknown> = ticket()) {
   const service = new RequestsService(
     {
       findWithType: jest.fn(() => Promise.resolve(request)),
-      findOpenChildren: jest.fn(() => Promise.resolve([])),
+      findOpenDescendants: jest.fn(() => Promise.resolve([])),
     } as never,
     {} as never,
     {} as never,
@@ -108,7 +108,7 @@ async function refused(work: Promise<unknown>): Promise<AppError> {
 
 /**
  * Authority over the request menu moved from the role to the org chart on
- * 2 ก.ย. 2569: every user now holds `request.complete` and `approval.decide`,
+ * 2 ก.ย. 2569: every user now holds `request.work` and `approval.decide`,
  * and involvement decides who may actually move a ticket.
  *
  * That trade is only safe if the involvement is enforced. Before the change,
@@ -132,7 +132,11 @@ describe('acting on a request needs involvement, not just a permission', () => {
     [
       'hold',
       (s: RequestsService, p: Principal) =>
-        s.hold('req-1', { reason: 'รอ vendor' }, p),
+        s.hold(
+          'req-1',
+          { reason: 'รอ vendor', follow_up_date: '2099-01-15' },
+          p,
+        ),
     ],
     ['resume', (s: RequestsService, p: Principal) => s.resume('req-1', {}, p)],
   ] as const;
@@ -167,7 +171,11 @@ describe('acting on a request needs involvement, not just a permission', () => {
     );
 
     await expect(
-      service.hold('req-1', { reason: 'รอข้อมูล' }, principal(ASSIGNEE)),
+      service.hold(
+        'req-1',
+        { reason: 'รอข้อมูล', follow_up_date: '2099-01-15' },
+        principal(ASSIGNEE),
+      ),
     ).resolves.toBeDefined();
   });
 

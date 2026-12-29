@@ -27,6 +27,7 @@ import {
   weekDays,
   weekStartOf,
 } from './timesheet-rules';
+import { DocumentNumbersService } from '../run-number/document-numbers.service';
 
 const EDITABLE = ['draft', 'returned'];
 const day = (value: Date) => value.toISOString().slice(0, 10);
@@ -34,6 +35,7 @@ const date = (value: string) => new Date(`${value}T00:00:00Z`);
 
 interface SheetRow {
   id: string;
+  runNo: string | null;
   companyId: string;
   userId: string;
   weekStart: Date;
@@ -82,6 +84,7 @@ export class TimesheetsService {
     private readonly notifications: NotificationsService,
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
+    private readonly numbers: DocumentNumbersService,
   ) {}
 
   /** What the caller can log time against. */
@@ -177,12 +180,16 @@ export class TimesheetsService {
         problems.map((reason) => ({ field: 'rows', reason })),
       );
     }
+    const runNo = existing
+      ? null
+      : await this.numbers.next('TIMESHEET', companyId);
     await this.transactions.execute(async (prisma) => {
       const sheet = existing
         ? { id: existing.id }
         : await prisma.hrTimesheet.create({
             data: {
               companyId,
+              runNo,
               userId: actor.userId,
               weekStart: date(weekStart),
             },
@@ -269,6 +276,7 @@ export class TimesheetsService {
     return {
       items: rows.map((row) => ({
         id: row.id,
+        runNo: row.runNo,
         userId: row.userId,
         name: names.get(row.userId) ?? row.userId,
         weekStart: day(row.weekStart),
@@ -620,6 +628,7 @@ export class TimesheetsService {
     const totals = dayTotals(lines);
     return {
       id: sheet?.id ?? null,
+      runNo: sheet?.runNo ?? null,
       userId,
       weekStart,
       days: weekDays(weekStart),

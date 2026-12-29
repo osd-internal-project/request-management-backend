@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { StorageModule, type StorageOptions } from '@request-management/share';
+import { FilesModule } from '../files/files.module';
 import { DisbursementFilesController } from './disbursement-files.controller';
 import { DisbursementFilesService } from './disbursement-files.service';
 import { DisbursementsController } from './disbursement.controller';
@@ -10,6 +11,7 @@ import { DisbursementModule } from './disbursement.module';
 @Module({
   imports: [
     DisbursementModule,
+    FilesModule,
     StorageModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) =>

@@ -176,12 +176,27 @@ describe('a request queued for a team tells the team', () => {
 
     await service.requestHandedOver(
       'req-1',
-      { ...draftBefore, status: 'submitted' },
+      { ...draftBefore, status: 'submitted', receiverOrgUnitId: TEAM },
       { userId: 'u-head', displayName: 'หัวหน้า' },
       'return',
     );
 
     expect(created.map((row) => row.eventType)).not.toContain(
+      'request.team_queued',
+    );
+  });
+
+  it('tells the new team when the requester moves it from another queue', async () => {
+    const { service, created } = serviceWith(queued);
+
+    await service.requestHandedOver(
+      'req-1',
+      { ...draftBefore, status: 'submitted', receiverOrgUnitId: 'ou-other' },
+      requester,
+      'change_receiver',
+    );
+
+    expect(created.map((row) => row.eventType)).toContain(
       'request.team_queued',
     );
   });
@@ -215,5 +230,106 @@ describe('after permission before the work is granted (v1 / no flow)', () => {
     await service.requestQueuedIfWaiting('req-1', { userId: 'u-approver' });
 
     expect(created).toEqual([]);
+  });
+});
+
+describe('the requester sent it to somebody else (25 ธ.ค. 2569)', () => {
+  const sent = {
+    id: 'req-1',
+    companyId: OSD,
+    requestNo: 'OSD-IT-2612-0001',
+    typeName: 'ขอสิทธิ์ระบบ',
+  };
+  const requester = { userId: 'u-requester', displayName: 'สมชาย ใจดี' };
+
+  it('tells whoever had it, with the reason', async () => {
+    const { service, created } = serviceWith(queued);
+
+    await service.requestSentAway(sent, 'u-a', requester, 'ส่งผิดคน');
+
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({
+      userId: 'u-a',
+      eventType: 'request.receiver_changed_notice',
+      title: 'คำขอ OSD-IT-2612-0001 · ขอสิทธิ์ระบบ เปลี่ยนผู้รับแล้ว',
+      body: 'สมชาย ใจดี ส่งคำขอนี้ให้ผู้รับอื่น คุณไม่ต้องดำเนินการต่อ (เหตุผล: ส่งผิดคน)',
+    });
+  });
+
+  it('never the requester themselves', async () => {
+    const { service, created } = serviceWith(queued);
+
+    await service.requestSentAway(sent, 'u-requester', requester, null);
+
+    expect(created).toHaveLength(0);
+  });
+});
+
+describe('work handed on mid-way (28 ธ.ค. 2569)', () => {
+  const working = {
+    ...queued,
+    status: 'in_progress',
+    receiverUserId: 'u-a',
+    assigneeUserId: 'u-b',
+  };
+  const before = {
+    ...draftBefore,
+    status: 'in_progress',
+    receiverUserId: 'u-a',
+    assigneeUserId: 'u-a',
+  };
+  const giver = { userId: 'u-a', displayName: 'สมชาย ใจดี' };
+
+  it.each([
+    [new Date(), 'กำลังดำเนินการ · ต้องกดรับเรื่องก่อนทำต่อ'],
+    [null, 'กำลังดำเนินการ'],
+  ])('tells the new person to accept it first: %s', async (at, status) => {
+    const { service, created } = serviceWith({ ...working, handoverAt: at });
+
+    await service.requestHandedOver('req-1', before, giver, 'assign');
+
+    expect(created).toEqual([
+      expect.objectContaining({
+        userId: 'u-b',
+        eventType: 'request.handed_over',
+        body: `สมชาย ใจดี โอนงาน — สถานะ: ${status}`,
+      }),
+    ]);
+  });
+
+  it('a decline reaches whoever has it again and whoever handed it on, not the decliner', async () => {
+    const { service, created } = serviceWith(working);
+
+    await service.handOverDeclined(
+      {
+        id: 'req-1',
+        companyId: OSD,
+        requestNo: 'OSD-IT-2612-0001',
+        typeName: 'ขอสิทธิ์ระบบ',
+      },
+      { holderUserId: 'u-a', handedOnByUserId: 'u-head' },
+      { userId: 'u-b', displayName: 'สมหญิง' },
+      'ลาถึงสิ้นเดือน',
+    );
+
+    expect(created.map((row) => row.userId)).toEqual(['u-a', 'u-head']);
+    expect(created[0]).toMatchObject({
+      eventType: 'request.handover_declined',
+      title: 'คำขอ OSD-IT-2612-0001 · ขอสิทธิ์ระบบ — สมหญิง ไม่รับงาน',
+      body: 'งานกลับไปอยู่กับ สมชาย ใจดี ทำต่อได้โดยไม่ต้องกดรับเรื่องอีก (เหตุผล: ลาถึงสิ้นเดือน)',
+    });
+  });
+
+  it('one notice when the same person handed it on and has it again', async () => {
+    const { service, created } = serviceWith(working);
+
+    await service.handOverDeclined(
+      { id: 'req-1', companyId: OSD, requestNo: null, typeName: 'x' },
+      { holderUserId: 'u-a', handedOnByUserId: 'u-a' },
+      { userId: 'u-b', displayName: 'สมหญิง' },
+      'x',
+    );
+
+    expect(created).toHaveLength(1);
   });
 });

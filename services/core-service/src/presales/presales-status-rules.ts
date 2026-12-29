@@ -74,6 +74,8 @@ export interface StatusFacts {
   readonly workPhase: string | null;
   /** The request has a named person doing the work (the request's own `assign`). */
   readonly assigned: boolean;
+  /** Handed on mid-work and not accepted yet: the engineer's side waits for that. */
+  readonly awaitsAcceptance?: boolean;
 }
 
 /**
@@ -110,7 +112,11 @@ export function presalesStatusOf(facts: StatusFacts): PresalesStatus {
 
 /** The engineer moves between phases only once the workflow has opened the work. */
 export function canSetPhase(facts: StatusFacts): boolean {
-  return facts.requestStatus === 'in_progress' && facts.gate === 'IN_PROGRESS';
+  return (
+    facts.requestStatus === 'in_progress' &&
+    facts.gate === 'IN_PROGRESS' &&
+    !facts.awaitsAcceptance
+  );
 }
 
 // --- gate buttons -------------------------------------------------------------
@@ -207,6 +213,7 @@ export function availableActions(
   return PRESALES_ACTIONS.filter((action) => {
     const rule = ACTION_RULES[action];
     if (!rule.from.includes(status) || !isAsker(rule.who, asker)) return false;
+    if (rule.who === 'engineer' && facts.awaitsAcceptance) return false;
     // Already approved: nothing left to decide, only to finish.
     if (rule.who === 'approver' && facts.gate === 'APPROVED') return false;
     return (

@@ -20,8 +20,8 @@ const BKK_MONTH = `to_char(now() AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM')`;
 
 /** CD-85's definition of a contact attempt, as an SQL list (constants only). */
 const CONTACT_TYPES_SQL = `(${CONTACT_TYPES.map((type) => `'${type}'`).join(',')})`;
-/** Kept in step with `OPEN_OPPORTUNITY_STAGES` (sales.dto.ts). */
-const OPEN_STAGES = `('qualifying','proposing','negotiating')`;
+/** Open = not closed; kept in step with `CLOSED_OPPORTUNITY_STAGES` (opportunity-stages.ts). */
+const CLOSED_STAGES = `('won','lost')`;
 /**
  * Not yet finished: `TERMINAL_STATUSES` plus drafts, which were never sent.
  * `completed` stays open — it waits for the requester to accept.
@@ -75,7 +75,7 @@ export const MART_TABLES: readonly { table: string; sql: string[] }[] = [
        LEFT JOIN customers cu ON cu.id = o."customerId"
        LEFT JOIN users u ON u.id = o."ownerUserId"
        LEFT JOIN org_units ou ON ou.id = o."ownerOrgUnitId"
-       WHERE o.stage IN ${OPEN_STAGES}`,
+       WHERE o.stage NOT IN ${CLOSED_STAGES}`,
     ],
   },
   {
@@ -114,7 +114,7 @@ export const MART_TABLES: readonly { table: string; sql: string[] }[] = [
       `DELETE FROM mart.fact_deals`,
       `INSERT INTO mart.fact_deals
        SELECT o.id, o."opportunityCode", c.code, o."dealType"::text,
-              o.stage::text, o.stage IN ${OPEN_STAGES},
+              o.stage::text, o.stage NOT IN ${CLOSED_STAGES},
               o.stage = 'won', o.stage = 'lost', o.amount,
               (${bkk('o."createdAt"')})::date,
               to_char(${bkk('o."createdAt"')}, 'YYYY-MM'),
@@ -150,7 +150,7 @@ export const MART_TABLES: readonly { table: string; sql: string[] }[] = [
                 COALESCE(amount, 0) * COALESCE(probability, 0) / 100.0 AS weighted,
                 to_char(${bkk('"expectedCloseAt"')}, 'YYYY-MM') AS period
          FROM opportunities
-         WHERE stage IN ${OPEN_STAGES} AND "expectedCloseAt" IS NOT NULL
+         WHERE stage NOT IN ${CLOSED_STAGES} AND "expectedCloseAt" IS NOT NULL
        ),
        measured AS (
          SELECT t.id, c.code AS company_code, t.period, t.scope::text AS scope,

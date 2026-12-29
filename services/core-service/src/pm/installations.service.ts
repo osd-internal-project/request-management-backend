@@ -27,6 +27,10 @@ import {
 } from './project.repositories';
 import { ProjectsService } from './projects.service';
 import { TaskEvidenceService } from './task-evidence.service';
+import {
+  FileRegistry,
+  type StoredUpload,
+} from '../files/file-registry.service';
 
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/heic', 'image/webp'];
 
@@ -85,6 +89,7 @@ export class InstallationsService {
     private readonly audit: AuditWriter,
     private readonly transactions: PrismaTransactionService,
     private readonly evidence: TaskEvidenceService,
+    private readonly registry: FileRegistry,
   ) {}
 
   async view(projectId: string, actor: Principal) {
@@ -95,6 +100,10 @@ export class InstallationsService {
       this.evidence.options(projectId),
     ]);
     const choices = boqChoices(baseline);
+    const numbers = await this.registry.numbersOf(
+      access.project.companyId,
+      rows.flatMap((row) => [row.beforeKey, row.afterKey]),
+    );
     const names = await this.displayNames(
       rows.flatMap((row) => [row.installedBy, row.createdBy]),
     );
@@ -121,7 +130,9 @@ export class InstallationsService {
           ? (names.get(row.installedBy) ?? null)
           : null,
         beforeName: row.beforeName,
+        beforeFileNo: numbers.get(row.beforeKey) ?? null,
         afterName: row.afterName,
+        afterFileNo: numbers.get(row.afterKey) ?? null,
         mayRemove:
           this.mayWrite(access, actor) &&
           (access.canEdit || row.createdBy === actor.userId),
@@ -179,6 +190,15 @@ export class InstallationsService {
         },
         { prisma },
       );
+      const fileNos: (string | null)[] = [];
+      for (const key of [current.beforeKey, current.afterKey]) {
+        if (!key) continue;
+        fileNos.push(
+          await this.registry.markDeleted(access.project.companyId, key, {
+            prisma,
+          }),
+        );
+      }
       await this.audit.record(
         {
           eventType: 'pm.installation.removed',
@@ -190,6 +210,7 @@ export class InstallationsService {
             pointId,
             label: `P-${current.seq}`,
             serialNo: current.serialNo,
+            fileNos,
           },
         },
         { prisma },
@@ -314,18 +335,26 @@ export class InstallationsService {
       key: string;
       side: 'before' | 'after';
       file: UploadedPhoto;
+      upload: StoredUpload;
     }[] = [];
     for (const [side, file] of [
       ['before', before],
       ['after', after],
     ] as const) {
       if (!file) continue;
-      const key = `projects/${projectId}/installations/${id}/${randomUUID()}/${safeFileName(file.originalname)}`;
-      await this.storage.put(key, file.buffer, {
-        contentType: file.mimetype,
-        size: file.size,
+      const fileName = safeFileName(file.originalname);
+      const key = `projects/${projectId}/installations/${id}/${randomUUID()}/${fileName}`;
+      const upload = await this.registry.store(this.storage, {
+        companyId: access.project.companyId,
+        group: 'PROJECT',
+        sourceId: projectId,
+        storageKey: key,
+        fileName,
+        mimeType: file.mimetype,
+        content: file.buffer,
+        uploadedBy: actor.userId,
       });
-      stored.push({ key, side, file });
+      stored.push({ key, side, file, upload });
     }
     const photoData = Object.fromEntries(
       stored.flatMap((item) => [
@@ -371,6 +400,15 @@ export class InstallationsService {
             },
           });
         }
+        for (const item of stored) {
+          await this.registry.register(item.upload, { prisma });
+          // รูปเดิมของด้านนี้ถูกแทน
+          await this.registry.markDeleted(
+            access.project.companyId,
+            current?.[`${item.side}Key`],
+            { prisma },
+          );
+        }
         await this.audit.record(
           {
             eventType: current
@@ -384,6 +422,7 @@ export class InstallationsService {
               pointId: id,
               ...input,
               photos: stored.map((item) => item.side),
+              fileNos: stored.map((item) => item.upload.fileNo),
             },
           },
           { prisma },
