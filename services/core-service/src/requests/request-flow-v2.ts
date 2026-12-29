@@ -7,6 +7,7 @@ import {
   type Flow,
   type FlowStep,
 } from './request-flow';
+import { assertSubmittable } from './submit-rules';
 
 /**
  * Flow v2: steps cover the whole lifecycle, each under a status scope. The
@@ -198,6 +199,27 @@ function hasForm(step: FlowStep): boolean {
 
 function invalidFlow(details: ErrorDetail[]): AppError {
   return new AppError('VALIDATION_FAILED', 'flow นี้ใช้งานไม่ได้', details);
+}
+
+/**
+ * Whether a requester's step can be left with nothing filled in and nothing
+ * attached — the only last step the system may close by itself (28 ธ.ค. 2569).
+ * Asked of the step, not of its answers: a document already attached was still
+ * the requester's to confirm.
+ */
+export function asksNothing(step: FlowStep): boolean {
+  try {
+    assertSubmittable({
+      formSchema: step.formSchema,
+      requiredDocs: step.requiredDocs ?? [],
+      formData: {},
+      attachmentCodes: [],
+    });
+    return true;
+  } catch (error) {
+    if (error instanceof AppError) return false;
+    throw error;
+  }
 }
 
 export type V2Milestone = 'preApproved' | 'completed' | 'approved';

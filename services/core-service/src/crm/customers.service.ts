@@ -321,11 +321,13 @@ export class CustomersService {
           requestType: { select: { name: true } },
           receiver: { select: { id: true, displayName: true } },
           assignee: { select: { id: true, displayName: true } },
+          handoverAt: true,
           slaClock: {
             select: {
               state: true,
               dueAt: true,
               breachedAt: true,
+              dueFixed: true,
               responseDueAt: true,
               respondedAt: true,
               responseBreachedAt: true,

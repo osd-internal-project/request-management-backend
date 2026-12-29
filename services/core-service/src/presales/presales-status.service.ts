@@ -8,6 +8,7 @@ import {
 } from '@request-management/share';
 import type { Principal } from '@request-management/share';
 import { RequestRepository } from '../requests/request.repository';
+import { awaitsAcceptance } from '../requests/request-rules';
 import { PresalesRequestsService } from './presales-requests.service';
 import { DOMAIN_EVENTS } from '../events/event-catalog';
 import { DomainEventsService } from '../events/domain-events.service';
@@ -55,6 +56,7 @@ interface Row {
     requesterId: string;
     receiverUserId: string | null;
     assigneeUserId: string | null;
+    handoverAt: Date | null;
   };
 }
 
@@ -82,6 +84,7 @@ const ROW_SELECT = {
       requesterId: true,
       receiverUserId: true,
       assigneeUserId: true,
+      handoverAt: true,
     },
   },
 } as const;
@@ -242,7 +245,7 @@ export class PresalesStatusService {
     if (!canSetPhase(factsOf(row))) {
       throw new AppError(
         'CONFLICT',
-        'เปลี่ยนช่วงงานได้เฉพาะตอนคำขอกำลังดำเนินการ และไม่ได้อยู่ระหว่างตรวจหรืออนุมัติ',
+        'เปลี่ยนช่วงงานได้เฉพาะตอนคำขอกำลังดำเนินการ และไม่ได้อยู่ระหว่างตรวจ อนุมัติ หรือรอคนที่รับโอนงานกดรับ',
         [{ field: 'status', reason: presalesStatusOf(factsOf(row)) }],
       );
     }
@@ -483,6 +486,7 @@ function factsOf(row: Row) {
     gate: row.gate,
     workPhase: row.workPhase,
     assigned: !!row.request.assigneeUserId,
+    awaitsAcceptance: awaitsAcceptance(row.request),
   };
 }
 

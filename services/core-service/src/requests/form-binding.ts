@@ -35,6 +35,25 @@ export function boundKeys(schema: unknown, target: string): Map<string, string> 
   return keys;
 }
 
+/** Top-level fields that carry a tag, or whose table columns do, with the modules named. */
+export function boundFields(
+  schema: unknown,
+): { key: string; targets: string[] }[] {
+  return Object.entries(propertiesOf(schema))
+    .map(([key, property]) => ({
+      key,
+      targets: [
+        bindOf(property),
+        ...(isObject(property)
+          ? Object.values(propertiesOf(property.items)).map(bindOf)
+          : []),
+      ]
+        .filter((bind): bind is string => bind !== null)
+        .map((bind) => bind.split('.')[0]),
+    }))
+    .filter((field) => field.targets.length > 0);
+}
+
 /**
  * The module's view of `formData`: `{ field: value }`, a table as rows of `{ column: value }`.
  * A field with no tag is read from `fallback[field]` — forms written before `x-bind` existed.

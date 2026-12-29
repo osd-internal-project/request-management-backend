@@ -74,6 +74,14 @@ function serviceWith(
       requireWorkEditable: jest.fn(() => Promise.resolve(request)),
       recordEdit,
       announceEdit,
+      planFileRound: jest.fn(() => Promise.resolve(null)),
+      withRound: jest.fn(
+        async (
+          _round: null,
+          _actor: Principal,
+          write: (prisma: unknown) => Promise<unknown>,
+        ) => ({ result: await write({}), opened: null }),
+      ),
       attachableDocs: jest.fn(() =>
         Promise.resolve(REQUEST.requestType.requiredDocs),
       ),
@@ -83,9 +91,6 @@ function serviceWith(
     } as never,
     { create } as never,
     { record } as never,
-    {
-      execute: jest.fn((work: (prisma: unknown) => unknown) => work({})),
-    } as never,
     storage,
     registry as never,
   );

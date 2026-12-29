@@ -10,6 +10,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   MaxLength,
 } from 'class-validator';
 import {
@@ -83,11 +84,28 @@ export class ExternalCreateRequestDto {
       objective: 'ทำ solution design เพื่อเสนอราคาลูกค้า',
       customer_project: 'บมจ. ตัวอย่าง / โครงการสาขาระยอง',
       urgency: 'เร่งด่วน',
-      needed_by: '2026-09-15',
     },
   })
   @IsObject()
   form_data!: Record<string, unknown>;
+
+  /** วันที่ต้องการ; the old `form_data` names are read when this is left out. */
+  @ApiPropertyOptional({
+    description:
+      'วันที่ต้องการ `YYYY-MM-DD` — ไม่บังคับ ยกเว้น FI05 · หากกรอก จะนับ SLA ตามวันที่ต้องการ ' +
+      '(ยกเว้น FI05, FI06 และเคส) · วันที่ผ่านไปแล้วได้ 422 `VALIDATION_FAILED` (reason `past`) · ' +
+      'ส่งชื่อเดิม `form_data.needed_by_date` หรือ `form_data.needed_by` ก็ได้ ระบบย้ายมาไว้ช่องนี้ ' +
+      'และตอบกลับเป็น `neededByDate` ไม่ใช่ใน `formData`',
+    type: String,
+    format: 'date',
+    nullable: true,
+    example: '2027-01-15',
+  })
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'needed_by_date ต้องเป็นวันที่รูปแบบ YYYY-MM-DD',
+  })
+  needed_by_date?: string | null;
 
   /** The person this ticket is handed to. Required — this call submits. */
   @ApiProperty({
@@ -308,6 +326,21 @@ export class ExternalActionDto {
   @IsObject()
   form_data?: Record<string, unknown>;
 
+  /** วันที่ต้องการ; the old `form_data` names are read when this is left out. */
+  @ApiPropertyOptional({
+    description:
+      '**`submit`, `resubmit`** — วันที่ต้องการ `YYYY-MM-DD` · null = ไม่ระบุ · ไม่ส่ง = คงวันเดิม',
+    type: String,
+    format: 'date',
+    nullable: true,
+    example: '2027-01-15',
+  })
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'needed_by_date ต้องเป็นวันที่รูปแบบ YYYY-MM-DD',
+  })
+  needed_by_date?: string | null;
+
   /** `advance` — the step to move to; `GET …/actions` lists the choices. */
   @ApiPropertyOptional({
     description:
@@ -373,10 +406,10 @@ export class ExternalActionDto {
   @IsString()
   reason_code?: string;
 
-  /** `hold`, `cancel`, `reopen` — why. */
+  /** `hold`, `cancel`, `reopen`, `decline` — why. */
   @ApiPropertyOptional({
     description:
-      '**`hold`, `cancel`, `reopen`** — เหตุผล (สามตัวนี้ใช้ `reason` ไม่ใช่ `note`)',
+      '**`hold`, `cancel`, `reopen`, `decline`** — เหตุผล (สี่ตัวนี้ใช้ `reason` ไม่ใช่ `note`)',
     maxLength: 2000,
     example: 'รอใบเสนอราคาจาก vendor',
   })
@@ -384,6 +417,20 @@ export class ExternalActionDto {
   @IsString()
   @MaxLength(2000)
   reason?: string;
+
+  /** `hold` — the day somebody looks at it again. */
+  @ApiPropertyOptional({
+    format: 'date',
+    description:
+      '**`hold`** — วันที่จะติดตาม `YYYY-MM-DD` วันนี้หรือหลังจากนี้ตามเวลาไทย · **บังคับ**',
+    example: '2027-01-15',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'follow_up_date ต้องเป็นวันที่รูปแบบ YYYY-MM-DD',
+  })
+  follow_up_date?: string;
 
   /** `cancel` — what becomes of the sub-requests still open under it. */
   @ApiPropertyOptional({
@@ -433,9 +480,12 @@ export class ExternalActionDto {
   /** `approve`, `reject`, `send_back` — the step a LINE card was sent for. */
   @ApiPropertyOptional({
     description:
-      '**`approve`, `reject`, `send_back`** — ไม่บังคับ: id ของขั้นอนุมัติที่การ์ด/ลิงก์นี้ส่งมาให้ตัดสิน ' +
+      '**`approve`, `reject`, `send_back`** — id ของขั้นอนุมัติที่การ์ด/ลิงก์นี้ส่งมาให้ตัดสิน ' +
       '(`approvalStepId` ที่ workflow "อนุมัติผ่าน LINE" ได้รับ) ถ้าขั้นนั้นตัดสินไปแล้ว ' +
-      'ตอบ `409 CONFLICT` (field `approval_step_id`, reason `step_moved`) แทนที่จะไปตัดสินขั้นถัดไป',
+      'ตอบ `409 CONFLICT` (field `approval_step_id`, reason `step_moved`) แทนที่จะไปตัดสินขั้นถัดไป ' +
+      'บังคับเมื่อคำขอถูกแก้ไขระหว่างรออนุมัติ (`approvalCases[0].snapshotVersion` มากกว่า 1): ' +
+      'ไม่ส่งมา หรือเป็นขั้นก่อนการแก้ ตอบ `409 APV_VERSION_STALE` (reason `request_edited`) ' +
+      'ขั้นปัจจุบันอ่านจาก `approvalCases[0].steps[].id` ที่ `stepNo` = `currentStep`',
     format: 'uuid',
   })
   @IsOptional()

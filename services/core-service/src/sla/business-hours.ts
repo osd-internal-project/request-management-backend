@@ -106,6 +106,32 @@ export function localDay(
   };
 }
 
+/** The last minute of a day that is worked around the clock. */
+const LAST_MINUTE = DAY_MINUTES - 1;
+
+/**
+ * When a wanted date runs out: closing time of that day on the calendar, or
+ * 23:59 for work covered around the clock. `date` is a DATE column, which Prisma
+ * reads as UTC midnight, so its UTC parts are the day that was picked.
+ */
+export function endOfNeededDay(
+  date: Date,
+  calendar: WorkingCalendar,
+  coverage: SlaCoverage,
+): Date {
+  const minute = coverage === 'H24X7' ? LAST_MINUTE : calendar.workdayEndMinute;
+  const wall =
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) +
+    minute * MINUTE_MS;
+  // The wall clock read as if it were UTC, then moved by the zone's offset there.
+  const there = localParts(new Date(wall), calendar.timeZone);
+  const offset =
+    Date.parse(`${there.date}T00:00:00Z`) +
+    there.minuteOfDay * MINUTE_MS -
+    wall;
+  return new Date(wall - offset);
+}
+
 function isWorkingDay(parts: LocalParts, calendar: WorkingCalendar): boolean {
   return (
     calendar.workingWeekdays.includes(parts.weekday) &&

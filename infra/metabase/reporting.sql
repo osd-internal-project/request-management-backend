@@ -124,8 +124,10 @@ SELECT
   -- Now equal to sla_status = 'overdue' (it used to miss a paused request
   -- that had already breached).
   (sc.state IN ('running','paused')
-    AND (sc."breachedAt" IS NOT NULL
-         OR (sc.state = 'running' AND sc."dueAt" < now()))) AS overdue_now,
+    AND CASE WHEN sc."dueFixed" THEN sc."dueAt" < now()
+             ELSE sc."breachedAt" IS NOT NULL
+                  OR (sc.state = 'running' AND sc."dueAt" < now())
+        END)                            AS overdue_now,
   -- Columns below were added by CD-50/CD-67. New columns go at the END:
   -- CREATE OR REPLACE VIEW refuses to insert or reorder, and this file is
   -- re-run on installs that already have the view.
@@ -141,6 +143,8 @@ CASE
   WHEN sc.state = 'met'       THEN 'on_time'
   WHEN sc.state = 'breached'  THEN 'late'
   WHEN sc.state = 'cancelled' THEN 'cancelled'
+  WHEN sc."dueFixed" AND sc."dueAt" < now()  THEN 'overdue'
+  WHEN sc."dueFixed" THEN 'on_track'
   WHEN sc."breachedAt" IS NOT NULL
     OR (sc.state = 'running' AND sc."dueAt" < now()) THEN 'overdue'
   ELSE 'on_track'
@@ -151,7 +155,11 @@ END
   r.severity::text                      AS severity,
   sc."responseDueAt"                    AS response_due_at,
   sc."respondedAt"                      AS responded_at,
-  sc."responseBreachedAt"               AS response_breached_at
+  sc."responseBreachedAt"               AS response_breached_at,
+  -- 28 ธ.ค. 2569 — วันที่ต้องการ; due_fixed: the deadline is that date (null =
+  -- a clock from before the rule).
+  r."neededByDate"                      AS needed_by_date,
+  sc."dueFixed"                         AS due_fixed
 FROM sla_clocks sc
 JOIN requests      r  ON r.id  = sc."requestId"
 JOIN request_types rt ON rt.id = r."requestTypeId"

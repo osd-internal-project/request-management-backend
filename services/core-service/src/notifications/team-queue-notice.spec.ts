@@ -264,3 +264,72 @@ describe('the requester sent it to somebody else (25 ธ.ค. 2569)', () => {
     expect(created).toHaveLength(0);
   });
 });
+
+describe('work handed on mid-way (28 ธ.ค. 2569)', () => {
+  const working = {
+    ...queued,
+    status: 'in_progress',
+    receiverUserId: 'u-a',
+    assigneeUserId: 'u-b',
+  };
+  const before = {
+    ...draftBefore,
+    status: 'in_progress',
+    receiverUserId: 'u-a',
+    assigneeUserId: 'u-a',
+  };
+  const giver = { userId: 'u-a', displayName: 'สมชาย ใจดี' };
+
+  it.each([
+    [new Date(), 'กำลังดำเนินการ · ต้องกดรับเรื่องก่อนทำต่อ'],
+    [null, 'กำลังดำเนินการ'],
+  ])('tells the new person to accept it first: %s', async (at, status) => {
+    const { service, created } = serviceWith({ ...working, handoverAt: at });
+
+    await service.requestHandedOver('req-1', before, giver, 'assign');
+
+    expect(created).toEqual([
+      expect.objectContaining({
+        userId: 'u-b',
+        eventType: 'request.handed_over',
+        body: `สมชาย ใจดี โอนงาน — สถานะ: ${status}`,
+      }),
+    ]);
+  });
+
+  it('a decline reaches whoever has it again and whoever handed it on, not the decliner', async () => {
+    const { service, created } = serviceWith(working);
+
+    await service.handOverDeclined(
+      {
+        id: 'req-1',
+        companyId: OSD,
+        requestNo: 'OSD-IT-2612-0001',
+        typeName: 'ขอสิทธิ์ระบบ',
+      },
+      { holderUserId: 'u-a', handedOnByUserId: 'u-head' },
+      { userId: 'u-b', displayName: 'สมหญิง' },
+      'ลาถึงสิ้นเดือน',
+    );
+
+    expect(created.map((row) => row.userId)).toEqual(['u-a', 'u-head']);
+    expect(created[0]).toMatchObject({
+      eventType: 'request.handover_declined',
+      title: 'คำขอ OSD-IT-2612-0001 · ขอสิทธิ์ระบบ — สมหญิง ไม่รับงาน',
+      body: 'งานกลับไปอยู่กับ สมชาย ใจดี ทำต่อได้โดยไม่ต้องกดรับเรื่องอีก (เหตุผล: ลาถึงสิ้นเดือน)',
+    });
+  });
+
+  it('one notice when the same person handed it on and has it again', async () => {
+    const { service, created } = serviceWith(working);
+
+    await service.handOverDeclined(
+      { id: 'req-1', companyId: OSD, requestNo: null, typeName: 'x' },
+      { holderUserId: 'u-a', handedOnByUserId: 'u-a' },
+      { userId: 'u-b', displayName: 'สมหญิง' },
+      'x',
+    );
+
+    expect(created).toHaveLength(1);
+  });
+});

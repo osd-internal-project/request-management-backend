@@ -56,6 +56,11 @@ export class ApprovalMatrixService {
     );
   }
 
+  /** One published version, retired or not: a round opened again keeps the ladder it had. */
+  versionById(id: string, companyId: string): Promise<ApprovalMatrix | null> {
+    return this.matrices.findFirst({ where: { id, companyId } });
+  }
+
   /** The ladder in force for a subject now, or a named failure. */
   async requireEffective(
     companyId: string,
