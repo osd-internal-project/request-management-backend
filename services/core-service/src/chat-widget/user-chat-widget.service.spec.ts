@@ -121,10 +121,10 @@ describe('UserChatWidgetService', () => {
     });
   });
 
-  it('refuses when the company has no org default to take the address from', async () => {
-    const { service } = harness({ visible: [company({ isDefault: false })] });
-    await expect(service.create(person, dto)).rejects.toMatchObject({
-      code: 'CONFLICT',
+  it('adds one when the company has no chat at all', async () => {
+    const { service } = harness({ visible: [] });
+    await expect(service.create(person, dto)).resolves.toMatchObject({
+      public_id: 'my_chat-1',
     });
   });
 
