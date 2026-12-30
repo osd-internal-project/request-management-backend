@@ -27,6 +27,22 @@ export function widgetOrigin(
   return url.origin;
 }
 
+/** How many chats one person may add in one company. */
+export const MY_CHAT_LIMIT = 5;
+
+/** The frontend puts the id inside a CSS selector, so quotes must not get in. */
+export const PUBLIC_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
+
+/**
+ * The widget whose address a person's own chats use: the org default. The
+ * widget script runs inside our page, so its host is the admin's to choose.
+ */
+export function personalHost<
+  T extends { isDefault: boolean; orgWide: boolean },
+>(visible: readonly T[]): T | null {
+  return visible.find((widget) => widget.isDefault && widget.orgWide) ?? null;
+}
+
 /** A visible widget with the group rows that made it visible to this user. */
 export interface VisibleWidget {
   id: string;

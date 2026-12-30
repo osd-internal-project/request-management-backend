@@ -453,6 +453,7 @@ model Company {
   salesTargets            SalesTarget[]
   campaigns               Campaign[]
   lineAccounts            UserLineAccount[]
+  userChatWidgets         UserChatWidget[]
 
   @@map("companies")
 }
@@ -578,6 +579,7 @@ model User {
   ownedCustomers          Customer[]               @relation("CustomerAccountOwner")
   careConversations       CareConversation[]       @relation("CareAgent")
   lineAccounts            UserLineAccount[]
+  chatWidgets             UserChatWidget[]
   avatar                  UserAvatar?
 
   @@index([orgUnitId])
@@ -4085,6 +4087,26 @@ model ChatWidgetGroup {
   @@id([widgetId, orgUnitId])
   @@index([orgUnitId])
   @@map("chat_widget_groups")
+}
+
+/// "chat ของฉัน" — chat ของ LibreChat ที่ผู้ใช้เพิ่มเองในแผงผู้ช่วย AI เห็นคนเดียว ต่อบริษัท.
+/// แยกจาก `chat_widget_settings` ซึ่ง `orgWide` เป็น true ตั้งแต่ต้น. ไม่เก็บที่อยู่:
+/// script ของ widget รันในหน้าเว็บเรา จึงใช้ที่อยู่ของ default องค์กรเสมอ.
+model UserChatWidget {
+  id        String   @id @default(uuid())
+  userId    String
+  companyId String
+  name      String
+  publicId  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, companyId, publicId])
+  @@index([companyId])
+  @@map("user_chat_widgets")
 }
 
 /// เบอร์ต่อ SIP ของ softphone (D-Callcenter) ต่อผู้ใช้ต่อบริษัท — admin ตั้งบนหน้าจอ.
