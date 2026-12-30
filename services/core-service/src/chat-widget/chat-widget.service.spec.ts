@@ -72,6 +72,9 @@ function harness(existing: ReturnType<typeof row> | null = row()) {
     personal as never,
     transactions as never,
     audit as never,
+    {
+      getOrThrow: () => ({ http_url: null, https_url: 'https://ai.test' }),
+    } as never,
   );
   return { service, widgets, personal, audit };
 }
@@ -95,10 +98,10 @@ describe('ChatWidgetService — org', () => {
     expect(widgets.findVisible).toHaveBeenCalledWith('osd', ['team', 'dept']);
   });
 
-  it("runtime adds the person's own chats last, on the org default's address", async () => {
+  it("runtime adds the person's own chats last, on the env's address", async () => {
     const { service, widgets, personal } = harness();
     widgets.findVisible.mockResolvedValue([
-      { ...row({ isDefault: true, httpsUrl: 'https://ai.test' }), groups: [] },
+      { ...row({ isDefault: true }), groups: [] },
     ]);
     personal.findMine.mockResolvedValue([
       { id: 'm1', name: 'ของฉัน', publicId: 'mine' },
@@ -109,7 +112,7 @@ describe('ChatWidgetService — org', () => {
         {
           id: 'm1',
           public_id: 'mine',
-          http_url: 'http://192.168.31.52',
+          http_url: null,
           https_url: 'https://ai.test',
           personal: true,
         },
@@ -120,14 +123,16 @@ describe('ChatWidgetService — org', () => {
     expect(personal.findMine).toHaveBeenCalledWith('osd', 'u-admin');
   });
 
-  it('runtime offers no own chats without an org default', async () => {
-    const { service, widgets, personal } = harness();
-    widgets.findVisible.mockResolvedValue([{ ...row(), groups: [] }]);
+  it('runtime gives own chats to a company with no chat', async () => {
+    const { service, personal } = harness();
+    personal.findMine.mockResolvedValue([
+      { id: 'm1', name: 'ของฉัน', publicId: 'mine' },
+    ]);
     await expect(service.runtime(admin)).resolves.toMatchObject({
-      widgets: [{ id: 'w1' }],
-      personal: { available: false },
+      widgets: [{ id: 'm1', https_url: 'https://ai.test' }],
+      default_id: null,
+      personal: { available: true },
     });
-    expect(personal.findMine).not.toHaveBeenCalled();
   });
 
   it('stores trimmed values and origins, and audits the create', async () => {

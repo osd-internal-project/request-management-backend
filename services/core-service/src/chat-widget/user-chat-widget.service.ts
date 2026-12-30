@@ -8,11 +8,7 @@ import {
   PrismaTransactionService,
 } from '@request-management/share';
 import type { Principal, TxOption } from '@request-management/share';
-import {
-  MY_CHAT_LIMIT,
-  personalHost,
-  PUBLIC_ID_PATTERN,
-} from './chat-widget-rules';
+import { MY_CHAT_LIMIT, PUBLIC_ID_PATTERN } from './chat-widget-rules';
 import type { SaveMyChatWidgetDto } from './chat-widget.dto';
 import { ChatWidgetSettingRepository } from './chat-widget.repository';
 import { UserChatWidgetRepository } from './user-chat-widget.repository';
@@ -135,12 +131,6 @@ export class UserChatWidgetService {
     const visible = await this.widgets.findVisible(actor.activeCompanyId, [
       ...depthOf.keys(),
     ]);
-    if (!personalHost(visible)) {
-      throw new AppError(
-        'CONFLICT',
-        'บริษัทยังไม่ได้ตั้งที่อยู่ Aiyara ติดต่อผู้ดูแลระบบ',
-      );
-    }
     if (visible.some((widget) => widget.publicId === publicId)) {
       const reason = 'chat นี้มีในรายการของบริษัทแล้ว';
       throw new AppError('CONFLICT', reason, [{ field: 'public_id', reason }]);
