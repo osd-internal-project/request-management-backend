@@ -33,14 +33,29 @@ export const MY_CHAT_LIMIT = 5;
 /** The frontend puts the id inside a CSS selector, so quotes must not get in. */
 export const PUBLIC_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 
+/** Where people's own chats load from when `AIYARA_WIDGET_URL` is not set. */
+export const DEFAULT_AIYARA_URL = 'https://aiyara.osd.co.th';
+
+export interface AiyaraAddress {
+  http_url: string | null;
+  https_url: string | null;
+}
+
 /**
- * The widget whose address a person's own chats use: the org default. The
- * widget script runs inside our page, so its host is the admin's to choose.
+ * The one address every person's own chats use, from the env and never from
+ * the person: the widget script runs inside our page. A wrong value stops the
+ * service at boot rather than breaking each chat later.
  */
-export function personalHost<
-  T extends { isDefault: boolean; orgWide: boolean },
->(visible: readonly T[]): T | null {
-  return visible.find((widget) => widget.isDefault && widget.orgWide) ?? null;
+export function aiyaraAddress(value: string | undefined): AiyaraAddress {
+  const url = value?.trim() || DEFAULT_AIYARA_URL;
+  const parsed = URL.canParse(url) ? new URL(url) : null;
+  if (parsed?.protocol === 'https:') {
+    return { http_url: null, https_url: parsed.origin };
+  }
+  if (parsed?.protocol === 'http:') {
+    return { http_url: parsed.origin, https_url: null };
+  }
+  throw new Error(`AIYARA_WIDGET_URL is not an http(s) URL: ${url}`);
 }
 
 /** A visible widget with the group rows that made it visible to this user. */

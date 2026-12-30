@@ -1,4 +1,5 @@
 import { keyringFromEnv, s3OptionsFromEnv } from '@request-management/share';
+import { aiyaraAddress } from '../chat-widget/chat-widget-rules';
 import { parseCompanyDbs } from '../erp/sap-b1.config';
 
 export default () => ({
@@ -101,6 +102,10 @@ export default () => ({
     stateSecret:
       process.env.LINE_STATE_SECRET ??
       (process.env.NODE_ENV === 'production' ? undefined : 'dev-line-state'),
+  },
+  /** ที่อยู่ Aiyara ของ chat ที่ผู้ใช้เพิ่มเอง ไม่ขึ้นกับ chat ของบริษัท */
+  chatWidget: {
+    personalAddress: aiyaraAddress(process.env.AIYARA_WIDGET_URL),
   },
   /** CD-217 — the key project configuration secrets are encrypted with. */
   projectConfig: {
