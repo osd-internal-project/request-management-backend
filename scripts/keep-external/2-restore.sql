@@ -33,7 +33,8 @@ DECLARE
     'integrations', 'api_keys', 'webhook_subscriptions', 'outbound_connections',
     'workflow_triggers', 'mail_settings', 'line_settings', 'user_line_accounts',
     'llm_task_settings', 'llm_model_prices', 'ai_audit_policies',
-    'chat_widget_settings', 'chat_widget_groups', 'softphone_extensions', 'company_documents'
+    'chat_widget_settings', 'chat_widget_groups', 'user_chat_widgets',
+    'softphone_extensions', 'company_documents'
   ];
   t text;
   k text;
