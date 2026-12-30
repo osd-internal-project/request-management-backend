@@ -320,6 +320,11 @@ export class ListTicketsQueryDto extends PageQueryDto {
   @IsUUID()
   customer_id?: string;
 
+  /** ใช้คู่กับ `customer_id`: รวมสาขาในเครือ */
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  branches?: 'true' | 'false';
+
   /** ผู้แจ้ง: ชื่อ เบอร์ หรืออีเมล */
   @IsOptional()
   @Transform(({ value }: { value: unknown }) =>

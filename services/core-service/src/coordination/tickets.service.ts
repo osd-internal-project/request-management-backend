@@ -167,7 +167,10 @@ export class TicketsService {
       toSkipTake(query),
       LIST,
     );
-    const addressOf = await this.contacts.addressesOf(rows);
+    const [addressOf, customerName] = await Promise.all([
+      this.contacts.addressesOf(rows),
+      this.contacts.customerName(actor, query.customer_id),
+    ]);
     const now = new Date();
     return {
       ...paginated(
@@ -192,6 +195,7 @@ export class TicketsService {
         counts[query.tab],
       ),
       counts,
+      customerName,
     };
   }
 

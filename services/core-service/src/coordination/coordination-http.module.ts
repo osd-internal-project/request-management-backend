@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { CallLogsController } from './call-logs.controller';
 import { CoordinationLookupsController } from './coordination-lookups.controller';
 import { CoordinationSettingsController } from './coordination-settings.controller';
+import { CustomerCoordinationController } from './customer-coordination.controller';
 import { CoordinationModule } from './coordination.module';
 import { TicketsController } from './tickets.controller';
 
@@ -12,6 +13,7 @@ import { TicketsController } from './tickets.controller';
     CallLogsController,
     CoordinationLookupsController,
     CoordinationSettingsController,
+    CustomerCoordinationController,
     TicketsController,
   ],
 })

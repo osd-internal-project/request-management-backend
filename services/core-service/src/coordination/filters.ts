@@ -13,6 +13,12 @@ export function dayRange(
   };
 }
 
+/** ใบของลูกค้ารายนี้ `branches` รวมสาขาที่มีรายนี้เป็นสำนักงานใหญ่. */
+export const ofCustomer = (id: string, branches = false) =>
+  branches
+    ? { OR: [{ customerId: id }, { customer: { headOfficeId: id } }] }
+    : { customerId: id };
+
 /** ค้นด้วยเบอร์ได้ไม่ว่าพิมพ์ขีดหรือไม่ `null` = ไม่ใช่เบอร์. */
 export function phoneDigits(q: string): string | null {
   const digits = q.replace(/[\s()-]/g, '');

@@ -186,6 +186,7 @@ export const PERMISSIONS = {
     'c360.entitlements.read',
     'c360.orders.read',
     'c360.requests.read',
+    'c360.coordination.read',
     'c360.contracts.read',
     'c360.projects.read',
     'c360.cases.read',

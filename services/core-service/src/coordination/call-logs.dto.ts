@@ -151,6 +151,11 @@ export class ListCallLogsQueryDto extends PageQueryDto {
   @IsUUID()
   customer_id?: string;
 
+  /** ใช้คู่กับ `customer_id`: รวมสาขาในเครือ */
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  branches?: 'true' | 'false';
+
   /** วันที่ติดต่อ ตั้งแต่ (เวลาไทย) */
   @IsOptional()
   @Matches(DAY)

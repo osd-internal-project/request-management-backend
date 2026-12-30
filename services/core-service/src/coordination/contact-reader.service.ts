@@ -1,13 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import {
+  customerAccessSubject,
   hasPermission,
   Principal,
+  visibleCustomersWhere,
   type TxOption,
 } from '@request-management/share';
 import { CompanyMemberRepository } from '../access/company-member.repository';
 import { contractVisibleWhere } from '../crm/contract-visibility';
 import { CustomerContractRepository } from '../crm/contract.repositories';
+import { CustomerRepository } from '../crm/customer.repository';
 import { CustomerLocationRepository } from '../crm/customer-child.repositories';
 import { ServiceAssetRepository } from '../support/support.repositories';
 import {
@@ -71,10 +74,24 @@ const joined = (...parts: (string | null)[]) =>
 export class ContactReader {
   constructor(
     private readonly people: CompanyMemberRepository,
+    private readonly customers: CustomerRepository,
     private readonly locations: CustomerLocationRepository,
     private readonly contracts: CustomerContractRepository,
     private readonly assets: ServiceAssetRepository,
   ) {}
+
+  /** ชื่อลูกค้าที่รายการกำลังกรองอยู่ `null` = ผู้ดูไม่เห็นลูกค้ารายนี้. */
+  async customerName(
+    actor: Principal,
+    id: string | undefined,
+  ): Promise<string | null> {
+    if (!id || !hasPermission(actor, 'crm.customer.read')) return null;
+    const row = (await this.customers.findFirst({
+      where: { id, AND: [visibleCustomersWhere(customerAccessSubject(actor))] },
+      select: { nameTh: true },
+    })) as { nameTh: string } | null;
+    return row?.nameTh ?? null;
+  }
 
   /** ค่าที่คนอ่าน ใช้เทียบก่อนและหลังแก้. */
   async facts(row: ContactRow, option?: TxOption) {

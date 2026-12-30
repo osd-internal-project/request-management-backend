@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client';
-import { contactMatches, dayRange, phoneDigits } from './filters';
+import { contactMatches, dayRange, ofCustomer, phoneDigits } from './filters';
 import type { Segment } from './segments';
 import {
   CLOSED_STATUSES,
@@ -65,7 +65,9 @@ export function ticketFilters(
         : []),
       ...(query.request_type ? [{ requestType: query.request_type }] : []),
       ...(query.priority_id ? [{ priorityId: query.priority_id }] : []),
-      ...(query.customer_id ? [{ customerId: query.customer_id }] : []),
+      ...(query.customer_id
+        ? [ofCustomer(query.customer_id, query.branches === 'true')]
+        : []),
       ...(opened ? [{ createdAt: opened }] : []),
     ],
   };

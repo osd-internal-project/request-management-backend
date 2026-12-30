@@ -2,7 +2,7 @@ import { Permission } from './permissions';
 
 /**
  * แท็บหน้าลูกค้า 360° (2 ธ.ค. 2569) → สิทธิ์ของ module ที่ข้อมูลแท็บนั้นมาจาก
- * (`null` = ข้อมูลของลูกค้าเอง). แท็บขึ้นเมื่อถือทั้งสองตัว.
+ * (`null` = ข้อมูลของลูกค้าเอง, หลายตัว = ถือตัวใดตัวหนึ่ง). แท็บขึ้นเมื่อถือทั้งสองตัว.
  * migration `*_customer_tab_permissions` มอบตามตารางนี้ และ seed ใช้ตารางเดียวกัน.
  */
 export const CUSTOMER_TABS = {
@@ -19,6 +19,7 @@ export const CUSTOMER_TABS = {
   'c360.entitlements.read': 'service.asset.read',
   'c360.orders.read': 'crm.order.read',
   'c360.requests.read': 'request.read',
+  'c360.coordination.read': ['ticket.read', 'calllog.read'],
   'c360.contracts.read': null,
   'c360.projects.read': null,
   'c360.cases.read': 'request.read',
@@ -27,9 +28,14 @@ export const CUSTOMER_TABS = {
   'c360.kyc.read': null,
   'c360.financials.read': 'crm.customer.financial.read',
   'c360.assets.read': 'service.asset.read',
-} as const satisfies Record<string, Permission | null>;
+} as const satisfies Record<string, Permission | readonly Permission[] | null>;
 
 export type CustomerTabPermission = keyof typeof CUSTOMER_TABS;
+
+/** แท็บที่เพิ่มหลังแยกสิทธิ์รายแท็บ: ไม่มีใครเคยเห็นมาก่อน ผู้ดูแลเปิดให้เอง. */
+export const TABS_ADDED_LATER: ReadonlySet<string> = new Set([
+  'c360.coordination.read',
+] satisfies CustomerTabPermission[]);
 
 /**
  * The set plus every customer tab it could already see before tabs had their
@@ -44,7 +50,8 @@ export function withCustomerTabGrants<T extends string>(
 
   const held = new Set<string>(permissions);
   for (const [tab, pair] of Object.entries(CUSTOMER_TABS)) {
-    if (pair === null || held.has(pair)) out.add(tab as Permission);
+    if (TABS_ADDED_LATER.has(tab) || Array.isArray(pair)) continue;
+    if (pair === null || held.has(pair as string)) out.add(tab as Permission);
   }
   return [...out];
 }

@@ -1,7 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ALL_PERMISSIONS, PERMISSIONS } from './permissions';
-import { CUSTOMER_TABS, withCustomerTabGrants } from './customer-tabs';
+import {
+  CUSTOMER_TABS,
+  TABS_ADDED_LATER,
+  withCustomerTabGrants,
+} from './customer-tabs';
 
 describe('customer tab permissions (2 ธ.ค. 2569)', () => {
   it('a customer reader with no other module keeps only the tabs of its own data', () => {
@@ -43,6 +47,12 @@ describe('customer tab permissions (2 ธ.ค. 2569)', () => {
     ]);
   });
 
+  it('a tab added later is never handed out on its own', () => {
+    expect(
+      withCustomerTabGrants(['crm.customer.read', 'ticket.read', 'calllog.read']),
+    ).not.toContain('c360.coordination.read');
+  });
+
   it('the migration grants by the same table', () => {
     const sql = readFileSync(
       join(
@@ -59,12 +69,20 @@ describe('customer tab permissions (2 ธ.ค. 2569)', () => {
           pair === 'NULL' ? null : pair.slice(1, -1),
         ]),
       ),
-    ).toEqual(CUSTOMER_TABS);
+    ).toEqual(
+      Object.fromEntries(
+        Object.entries(CUSTOMER_TABS).filter(
+          ([tab]) => !TABS_ADDED_LATER.has(tab),
+        ),
+      ),
+    );
   });
 
   it('names every c360 permission exactly once, pairs from the catalog', () => {
     expect(Object.keys(CUSTOMER_TABS)).toEqual([...PERMISSIONS.c360]);
-    const pairs = Object.values(CUSTOMER_TABS).filter(
+    const pairs = Object.values(CUSTOMER_TABS)
+      .flat()
+      .filter(
       (pair): pair is NonNullable<typeof pair> => pair !== null,
     );
     expect(

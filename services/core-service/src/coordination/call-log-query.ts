@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import type { ListCallLogsQueryDto, StatusFilter } from './call-logs.dto';
-import { contactMatches, dayRange } from './filters';
+import { contactMatches, dayRange, ofCustomer } from './filters';
 import type { Segment } from './segments';
 
 const STATUS_WHERE: Record<StatusFilter, Prisma.CallLogWhereInput> = {
@@ -38,7 +38,9 @@ export function callLogFilters(
         : []),
       ...(query.type_id ? [{ typeId: query.type_id }] : []),
       ...(query.channel_id ? [{ channelId: query.channel_id }] : []),
-      ...(query.customer_id ? [{ customerId: query.customer_id }] : []),
+      ...(query.customer_id
+        ? [ofCustomer(query.customer_id, query.branches === 'true')]
+        : []),
       ...(contacted ? [{ contactedAt: contacted }] : []),
     ],
   };

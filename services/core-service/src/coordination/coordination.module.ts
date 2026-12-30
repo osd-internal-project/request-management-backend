@@ -30,6 +30,7 @@ import { CoordinationLookupsService } from './coordination-lookups.service';
 import { CoordinationNumbersService } from './coordination-numbers.service';
 import { CoordinationRefsService } from './coordination-refs.service';
 import { CoordinationSettingsService } from './coordination-settings.service';
+import { CustomerCoordinationService } from './customer-coordination.service';
 import { CoordinationTimeline } from './coordination-timeline.service';
 import {
   CallLogAttachmentRepository,
@@ -86,6 +87,7 @@ import { TicketsService } from './tickets.service';
     CoordinationRefsService,
     CoordinationSettingsService,
     CoordinationTimeline,
+    CustomerCoordinationService,
     TicketAccessService,
     TicketAssigneesService,
     TicketAttachmentsService,
@@ -130,6 +132,7 @@ import { TicketsService } from './tickets.service';
     CoordinationLookupsService,
     CoordinationNumbersService,
     CoordinationSettingsService,
+    CustomerCoordinationService,
     TicketAccessService,
     TicketAssigneesService,
     TicketAttachmentsService,

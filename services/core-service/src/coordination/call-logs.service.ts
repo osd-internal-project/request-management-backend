@@ -122,12 +122,13 @@ export class CallLogsService {
       toSkipTake(query),
       LIST,
     );
-    const [people, openable] = await Promise.all([
+    const [people, openable, customerName] = await Promise.all([
       this.contacts.peopleOf(rows.map((row) => row.ownerUserId)),
       this.openableTickets(
         actor,
         rows.map((row) => row.ticket?.id),
       ),
+      this.contacts.customerName(actor, query.customer_id),
     ]);
     return {
       ...paginated(
@@ -152,6 +153,7 @@ export class CallLogsService {
         query.tab === 'mine' ? mine : all,
       ),
       counts: { mine, all },
+      customerName,
     };
   }
 
