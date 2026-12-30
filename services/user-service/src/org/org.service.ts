@@ -455,6 +455,8 @@ export class OrgService {
           'ประเภทคำขอที่ส่งมาที่นี่',
         ],
         [dependents?.biAudiences, 'bi_audiences', 'สิทธิ์เห็น dashboard'],
+        [dependents?.tickets, 'tickets', 'Ticket ที่ส่งมาที่นี่'],
+        [dependents?.ticketMembers, 'ticket_members', 'สมาชิกเพิ่มของ Ticket'],
       ]
         .filter(([count]) => Number(count) > 0)
         .map(([count, field, label]) => ({

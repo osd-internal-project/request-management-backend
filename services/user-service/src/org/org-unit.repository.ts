@@ -94,6 +94,8 @@ export class OrgUnitRepository extends BaseRepository<
     children: number;
     receivedTypes: number;
     biAudiences: number;
+    tickets: number;
+    ticketMembers: number;
   } | null> {
     const client = option?.prisma ?? this.prisma;
 
@@ -107,6 +109,8 @@ export class OrgUnitRepository extends BaseRepository<
               children: true,
               receivedTypes: true,
               biAudiences: true,
+              tickets: true,
+              ticketMembers: true,
             },
           },
         },

@@ -39104,6 +39104,3152 @@
         ]
       }
     },
+    "/api/v1/call-logs": {
+      "get": {
+        "operationId": "CallLogsController_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "เลขหน้าที่ต้องการ เริ่มที่ 1",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "page_size",
+            "required": false,
+            "in": "query",
+            "description": "จำนวนรายการต่อหน้า",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "sort",
+            "required": false,
+            "in": "query",
+            "description": "`sort=field` เรียงขึ้น, `sort=-field` เรียงลง",
+            "schema": {
+              "example": "-createdAt",
+              "type": "string",
+              "pattern": "^-?[a-zA-Z_][a-zA-Z0-9_]*$"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tab",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "mine",
+                "all"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "pending",
+                  "new",
+                  "closed",
+                  "cancelled"
+                ],
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "type_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "channel_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "customer_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "branches",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "รายการ Call log พร้อมจำนวนของแต่ละแท็บ",
+        "tags": [
+          "call-logs"
+        ],
+        "x-permission": [
+          "calllog.read"
+        ]
+      },
+      "post": {
+        "operationId": "CallLogsController_create",
+        "parameters": [
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordCallLogDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "บันทึก Call log แล้วปิด เก็บไว้ติดตาม หรือเปิด Ticket",
+        "tags": [
+          "call-logs"
+        ],
+        "x-permission": [
+          "calllog.manage"
+        ]
+      }
+    },
+    "/api/v1/call-logs/export": {
+      "get": {
+        "operationId": "CallLogsController_export",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "เลขหน้าที่ต้องการ เริ่มที่ 1",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "page_size",
+            "required": false,
+            "in": "query",
+            "description": "จำนวนรายการต่อหน้า",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "sort",
+            "required": false,
+            "in": "query",
+            "description": "`sort=field` เรียงขึ้น, `sort=-field` เรียงลง",
+            "schema": {
+              "example": "-createdAt",
+              "type": "string",
+              "pattern": "^-?[a-zA-Z_][a-zA-Z0-9_]*$"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tab",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "mine",
+                "all"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "pending",
+                  "new",
+                  "closed",
+                  "cancelled"
+                ],
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "type_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "channel_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "customer_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "branches",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "CSV ตามแท็บและตัวกรองเดียวกับรายการ",
+        "tags": [
+          "call-logs"
+        ],
+        "x-permission": [
+          "calllog.read",
+          "coordination.export"
+        ]
+      }
+    },
+    "/api/v1/call-logs/{id}": {
+      "get": {
+        "operationId": "CallLogsController_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "รายละเอียด ความเห็น ไฟล์ และไทม์ไลน์",
+        "tags": [
+          "call-logs"
+        ],
+        "x-permission": [
+          "calllog.read"
+        ]
+      },
+      "patch": {
+        "operationId": "CallLogsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCallLogDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "แก้ทุกช่อง หลังปิดต้องใส่เหตุผล",
+        "tags": [
+          "call-logs"
+        ],
+        "x-permission": [
+          "calllog.manage"
+        ]
+      }
+    },
+    "/api/v1/call-logs/{id}/close": {
+      "post": {
+        "operationId": "CallLogsController_close",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseCallLogDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ปิดพร้อมผลลัพธ์",
+        "tags": [
+          "call-logs"
+        ],
+        "x-permission": [
+          "calllog.manage"
+        ]
+      }
+    },
+    "/api/v1/call-logs/{id}/cancel": {
+      "post": {
+        "operationId": "CallLogsController_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelCallLogDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ยกเลิกใบที่บันทึกผิด พร้อมเหตุผล",
+        "tags": [
+          "call-logs"
+        ],
+        "x-permission": [
+          "calllog.manage"
+        ]
+      }
+    },
+    "/api/v1/call-logs/{id}/open-ticket": {
+      "post": {
+        "operationId": "CallLogsController_openTicket",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenTicketDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ให้ทีมอื่นทำต่อ: เปิด Ticket แล้วปิดใบนี้",
+        "tags": [
+          "call-logs"
+        ],
+        "x-permission": [
+          "calllog.manage",
+          "ticket.create"
+        ]
+      }
+    },
+    "/api/v1/call-logs/{id}/follow-up": {
+      "post": {
+        "operationId": "CallLogsController_setFollowUp",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetFollowUpDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ตั้งหรือเลื่อนวันติดตาม",
+        "tags": [
+          "call-logs"
+        ],
+        "x-permission": [
+          "calllog.manage"
+        ]
+      }
+    },
+    "/api/v1/call-logs/{id}/followed-up": {
+      "post": {
+        "operationId": "CallLogsController_followedUp",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowedUpDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ติดตามแล้วหลังปิด พร้อมผลการติดตาม",
+        "tags": [
+          "call-logs"
+        ],
+        "x-permission": [
+          "calllog.manage"
+        ]
+      }
+    },
+    "/api/v1/call-logs/{id}/comments": {
+      "post": {
+        "operationId": "CallLogsController_comment",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CallLogCommentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ใส่ความเห็น ทุกคนที่เห็นใบใส่ได้",
+        "tags": [
+          "call-logs"
+        ],
+        "x-permission": [
+          "calllog.read"
+        ]
+      }
+    },
+    "/api/v1/call-logs/{id}/attachments": {
+      "post": {
+        "operationId": "CallLogsController_attach",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "files"
+                ],
+                "properties": {
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "binary"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "แนบไฟล์ ครั้งละไม่เกิน 10 ไฟล์ ไฟล์ละไม่เกิน 25 MB",
+        "tags": [
+          "call-logs"
+        ],
+        "x-permission": [
+          "calllog.manage"
+        ]
+      }
+    },
+    "/api/v1/call-logs/{id}/attachments/{fileId}": {
+      "get": {
+        "operationId": "CallLogsController_download",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ดาวน์โหลดไฟล์",
+        "tags": [
+          "call-logs"
+        ],
+        "x-permission": [
+          "calllog.read"
+        ]
+      },
+      "delete": {
+        "operationId": "CallLogsController_removeFile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ลบไฟล์ของตัวเองก่อนปิด",
+        "tags": [
+          "call-logs"
+        ],
+        "x-permission": [
+          "calllog.manage"
+        ]
+      }
+    },
+    "/api/v1/coordination/form-options": {
+      "get": {
+        "operationId": "CoordinationLookupsController_formOptions",
+        "parameters": [
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ตัวเลือกที่เปิดใช้ของฟอร์ม Call log และ Ticket",
+        "tags": [
+          "coordination"
+        ]
+      }
+    },
+    "/api/v1/coordination/assignees": {
+      "get": {
+        "operationId": "CoordinationLookupsController_assignees",
+        "parameters": [
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "คนและทีมที่รับ Ticket ได้",
+        "tags": [
+          "coordination"
+        ]
+      }
+    },
+    "/api/v1/coordination/customers/{id}": {
+      "get": {
+        "operationId": "CoordinationLookupsController_customer",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ลูกค้าที่เลือก: ผู้ติดต่อ ที่อยู่ สัญญา อุปกรณ์ Ticket ที่ยังเปิด และ Call log ล่าสุด",
+        "tags": [
+          "coordination"
+        ],
+        "x-permission": [
+          "crm.customer.read"
+        ],
+        "x-sensitive-resource": "customer"
+      }
+    },
+    "/api/v1/admin/coordination/options": {
+      "get": {
+        "operationId": "CoordinationSettingsController_listOptions",
+        "parameters": [
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "call_log_type",
+                "channel",
+                "sub_status",
+                "cause",
+                "solution_type",
+                "priority",
+                "work_log_type"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ตัวเลือกหนึ่งชุด รวมที่ปิดใช้",
+        "tags": [
+          "coordination-settings"
+        ],
+        "x-permission": [
+          "admin.coordination.manage"
+        ]
+      },
+      "post": {
+        "operationId": "CoordinationSettingsController_createOption",
+        "parameters": [
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOptionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "เพิ่มตัวเลือก",
+        "tags": [
+          "coordination-settings"
+        ],
+        "x-permission": [
+          "admin.coordination.manage"
+        ]
+      }
+    },
+    "/api/v1/admin/coordination/options/{id}": {
+      "patch": {
+        "operationId": "CoordinationSettingsController_updateOption",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateOptionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "แก้ชื่อ หรือปิดใช้ตัวเลือก",
+        "tags": [
+          "coordination-settings"
+        ],
+        "x-permission": [
+          "admin.coordination.manage"
+        ]
+      }
+    },
+    "/api/v1/admin/coordination/job-types": {
+      "get": {
+        "operationId": "CoordinationSettingsController_listJobTypes",
+        "parameters": [
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Job Type และเวลา",
+        "tags": [
+          "coordination-settings"
+        ],
+        "x-permission": [
+          "admin.coordination.manage"
+        ]
+      },
+      "post": {
+        "operationId": "CoordinationSettingsController_createJobType",
+        "parameters": [
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateJobTypeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "เพิ่ม Job Type",
+        "tags": [
+          "coordination-settings"
+        ],
+        "x-permission": [
+          "admin.coordination.manage"
+        ]
+      }
+    },
+    "/api/v1/admin/coordination/job-types/{id}": {
+      "patch": {
+        "operationId": "CoordinationSettingsController_updateJobType",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateJobTypeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "แก้ชื่อ เวลา หรือปิดใช้ Job Type",
+        "tags": [
+          "coordination-settings"
+        ],
+        "x-permission": [
+          "admin.coordination.manage"
+        ]
+      }
+    },
+    "/api/v1/admin/coordination/work-types": {
+      "get": {
+        "operationId": "CoordinationSettingsController_listWorkTypes",
+        "parameters": [
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "สินค้า/บริการ ทุกชั้น (ชั้น 1–2 คือหมวด)",
+        "tags": [
+          "coordination-settings"
+        ],
+        "x-permission": [
+          "admin.coordination.manage"
+        ]
+      },
+      "post": {
+        "operationId": "CoordinationSettingsController_createWorkType",
+        "parameters": [
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWorkTypeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "เพิ่มสินค้า/บริการในหมวดที่มีอยู่",
+        "tags": [
+          "coordination-settings"
+        ],
+        "x-permission": [
+          "admin.coordination.manage"
+        ]
+      }
+    },
+    "/api/v1/admin/coordination/work-types/{id}": {
+      "patch": {
+        "operationId": "CoordinationSettingsController_updateWorkType",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateWorkTypeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "แก้ชื่อ หมวด รหัส SAP หรือปิดใช้สินค้า/บริการ",
+        "tags": [
+          "coordination-settings"
+        ],
+        "x-permission": [
+          "admin.coordination.manage"
+        ]
+      }
+    },
+    "/api/v1/admin/coordination/symptoms": {
+      "get": {
+        "operationId": "CoordinationSettingsController_listSymptoms",
+        "parameters": [
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "อาการ/งานย่อย รวมสินค้าที่เวลาเท่ากันเป็นกลุ่ม",
+        "tags": [
+          "coordination-settings"
+        ],
+        "x-permission": [
+          "admin.coordination.manage"
+        ]
+      },
+      "post": {
+        "operationId": "CoordinationSettingsController_createSymptom",
+        "parameters": [
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSymptomDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "เพิ่มอาการ/งานย่อยให้สินค้า",
+        "tags": [
+          "coordination-settings"
+        ],
+        "x-permission": [
+          "admin.coordination.manage"
+        ]
+      },
+      "patch": {
+        "operationId": "CoordinationSettingsController_updateSymptom",
+        "parameters": [
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSymptomDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "แก้ชื่อ เวลา หรือปิดใช้อาการทั้งกลุ่ม",
+        "tags": [
+          "coordination-settings"
+        ],
+        "x-permission": [
+          "admin.coordination.manage"
+        ]
+      }
+    },
+    "/api/v1/admin/coordination/teams": {
+      "get": {
+        "operationId": "CoordinationSettingsController_listTeams",
+        "parameters": [
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ทีมในผังองค์กร พร้อมสมาชิกประจำและสมาชิกเพิ่ม",
+        "tags": [
+          "coordination-settings"
+        ],
+        "x-permission": [
+          "admin.coordination.manage"
+        ]
+      }
+    },
+    "/api/v1/admin/coordination/teams/{orgUnitId}/members": {
+      "put": {
+        "operationId": "CoordinationSettingsController_replaceTeamMembers",
+        "parameters": [
+          {
+            "name": "orgUnitId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceTeamMembersDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ตั้งสมาชิกเพิ่มของทีม ใช้กับ Ticket เท่านั้น",
+        "tags": [
+          "coordination-settings"
+        ],
+        "x-permission": [
+          "admin.coordination.manage"
+        ]
+      }
+    },
+    "/api/v1/customers/{id}/coordination": {
+      "get": {
+        "operationId": "CustomerCoordinationController_summary",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "branches",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Ticket และ Call log ของลูกค้าตามสถานะ 5 รายการล่าสุด และสินค้า/บริการที่ใช้อยู่",
+        "tags": [
+          "coordination"
+        ],
+        "x-permission": [
+          "crm.customer.read",
+          "c360.coordination.read"
+        ]
+      }
+    },
+    "/api/v1/tickets": {
+      "get": {
+        "operationId": "TicketsController_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "เลขหน้าที่ต้องการ เริ่มที่ 1",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "page_size",
+            "required": false,
+            "in": "query",
+            "description": "จำนวนรายการต่อหน้า",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "sort",
+            "required": false,
+            "in": "query",
+            "description": "`sort=field` เรียงขึ้น, `sort=-field` เรียงลง",
+            "schema": {
+              "example": "-createdAt",
+              "type": "string",
+              "pattern": "^-?[a-zA-Z_][a-zA-Z0-9_]*$"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tab",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "mine",
+                "team",
+                "opened",
+                "all"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "pending",
+                  "new",
+                  "returned",
+                  "in_progress",
+                  "on_hold",
+                  "finished",
+                  "completed",
+                  "cancelled"
+                ],
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "due",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "near",
+                "late"
+              ]
+            }
+          },
+          {
+            "name": "assignee",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "pattern": "^(none|(user|team):[0-9a-f-]{36})$",
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "request_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "Service",
+                "Incident",
+                "Preventive Maintenance",
+                "Internal Job"
+              ]
+            }
+          },
+          {
+            "name": "priority_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "customer_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "branches",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "requester",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "รายการ Ticket พร้อมจำนวนของแต่ละแท็บ",
+        "tags": [
+          "tickets"
+        ],
+        "x-permission": [
+          "ticket.read"
+        ]
+      },
+      "post": {
+        "operationId": "TicketsController_create",
+        "parameters": [
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTicketDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "เปิด Ticket โดยไม่ผ่าน Call log",
+        "tags": [
+          "tickets"
+        ],
+        "x-permission": [
+          "ticket.create"
+        ]
+      }
+    },
+    "/api/v1/tickets/export": {
+      "get": {
+        "operationId": "TicketsController_export",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "เลขหน้าที่ต้องการ เริ่มที่ 1",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "page_size",
+            "required": false,
+            "in": "query",
+            "description": "จำนวนรายการต่อหน้า",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "sort",
+            "required": false,
+            "in": "query",
+            "description": "`sort=field` เรียงขึ้น, `sort=-field` เรียงลง",
+            "schema": {
+              "example": "-createdAt",
+              "type": "string",
+              "pattern": "^-?[a-zA-Z_][a-zA-Z0-9_]*$"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tab",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "mine",
+                "team",
+                "opened",
+                "all"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "pending",
+                  "new",
+                  "returned",
+                  "in_progress",
+                  "on_hold",
+                  "finished",
+                  "completed",
+                  "cancelled"
+                ],
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "due",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "near",
+                "late"
+              ]
+            }
+          },
+          {
+            "name": "assignee",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "pattern": "^(none|(user|team):[0-9a-f-]{36})$",
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "request_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "Service",
+                "Incident",
+                "Preventive Maintenance",
+                "Internal Job"
+              ]
+            }
+          },
+          {
+            "name": "priority_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "customer_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "branches",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "requester",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "CSV ตามแท็บและตัวกรองเดียวกับรายการ",
+        "tags": [
+          "tickets"
+        ],
+        "x-permission": [
+          "ticket.read",
+          "coordination.export"
+        ]
+      }
+    },
+    "/api/v1/tickets/due-preview": {
+      "get": {
+        "operationId": "TicketsController_duePreview",
+        "parameters": [
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "appointment_at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "request_type",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "Service",
+                "Incident",
+                "Preventive Maintenance",
+                "Internal Job"
+              ]
+            }
+          },
+          {
+            "name": "work_type_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "job_type_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "symptom_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "priority_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "วันครบกำหนดของงานที่กำลังเลือก ก่อนบันทึก",
+        "tags": [
+          "tickets"
+        ],
+        "x-permission": [
+          "ticket.create"
+        ]
+      }
+    },
+    "/api/v1/tickets/{id}": {
+      "get": {
+        "operationId": "TicketsController_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "รายละเอียด และทุกอย่างที่ผู้ดูทำได้ตอนนี้",
+        "tags": [
+          "tickets"
+        ],
+        "x-permission": [
+          "ticket.read"
+        ]
+      },
+      "patch": {
+        "operationId": "TicketsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTicketDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ผู้เปิดแก้ส่วน \"งาน\"",
+        "tags": [
+          "tickets"
+        ],
+        "x-permission": [
+          "ticket.create"
+        ]
+      }
+    },
+    "/api/v1/tickets/{id}/receive": {
+      "post": {
+        "operationId": "TicketsController_receive",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "รับงาน",
+        "tags": [
+          "tickets"
+        ],
+        "x-permission": [
+          "ticket.work"
+        ]
+      }
+    },
+    "/api/v1/tickets/{id}/hold": {
+      "post": {
+        "operationId": "TicketsController_hold",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HoldTicketDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "พักงาน นาฬิกาหยุด",
+        "tags": [
+          "tickets"
+        ],
+        "x-permission": [
+          "ticket.work"
+        ]
+      }
+    },
+    "/api/v1/tickets/{id}/resume": {
+      "post": {
+        "operationId": "TicketsController_resume",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "กลับมาทำ",
+        "tags": [
+          "tickets"
+        ],
+        "x-permission": [
+          "ticket.work"
+        ]
+      }
+    },
+    "/api/v1/tickets/{id}/report": {
+      "patch": {
+        "operationId": "TicketsController_report",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketReportDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ผู้รับบันทึกผลการทำงานไว้ก่อน",
+        "tags": [
+          "tickets"
+        ],
+        "x-permission": [
+          "ticket.work"
+        ]
+      }
+    },
+    "/api/v1/tickets/{id}/finish": {
+      "post": {
+        "operationId": "TicketsController_finish",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketReportDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ทำเสร็จ พร้อมผลการทำงาน ต้องมีชั่วโมงทำงาน",
+        "tags": [
+          "tickets"
+        ],
+        "x-permission": [
+          "ticket.work"
+        ]
+      }
+    },
+    "/api/v1/tickets/{id}/complete": {
+      "post": {
+        "operationId": "TicketsController_complete",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteTicketDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ปิดงาน",
+        "tags": [
+          "tickets"
+        ]
+      }
+    },
+    "/api/v1/tickets/{id}/reopen": {
+      "post": {
+        "operationId": "TicketsController_reopen",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ตีกลับให้แก้ นาฬิกาเดินต่อจากเดิม",
+        "tags": [
+          "tickets"
+        ]
+      }
+    },
+    "/api/v1/tickets/{id}/assign": {
+      "post": {
+        "operationId": "TicketsController_assign",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignTicketDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "เปลี่ยนผู้รับ `ticket` เป็น null เมื่อผู้กดไม่เห็นใบนี้แล้ว",
+        "tags": [
+          "tickets"
+        ]
+      }
+    },
+    "/api/v1/tickets/{id}/return": {
+      "post": {
+        "operationId": "TicketsController_return",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ส่งกลับผู้เปิดให้แก้ข้อมูล นาฬิกาหยุด",
+        "tags": [
+          "tickets"
+        ],
+        "x-permission": [
+          "ticket.work"
+        ]
+      }
+    },
+    "/api/v1/tickets/{id}/resubmit": {
+      "post": {
+        "operationId": "TicketsController_resubmit",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ผู้เปิดแก้แล้วส่งใหม่ ผู้รับต้องกดรับอีกครั้ง",
+        "tags": [
+          "tickets"
+        ],
+        "x-permission": [
+          "ticket.create"
+        ]
+      }
+    },
+    "/api/v1/tickets/{id}/cancel": {
+      "post": {
+        "operationId": "TicketsController_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelTicketDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ยกเลิก พร้อมเหตุผล",
+        "tags": [
+          "tickets"
+        ]
+      }
+    },
+    "/api/v1/tickets/{id}/comments": {
+      "post": {
+        "operationId": "TicketsController_comment",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketCommentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ใส่ความเห็น ทุกคนที่เห็นใบใส่ได้จนกว่างานจะจบ",
+        "tags": [
+          "tickets"
+        ],
+        "x-permission": [
+          "ticket.read"
+        ]
+      }
+    },
+    "/api/v1/tickets/{id}/work-logs": {
+      "post": {
+        "operationId": "TicketsController_addWorkLog",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketWorkLogDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "บันทึก Work Log",
+        "tags": [
+          "tickets"
+        ],
+        "x-permission": [
+          "ticket.work"
+        ]
+      }
+    },
+    "/api/v1/tickets/{id}/work-logs/{workLogId}": {
+      "patch": {
+        "operationId": "TicketsController_updateWorkLog",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workLogId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketWorkLogDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "แก้ Work Log ของตัวเอง จนกว่าจะกดทำเสร็จ",
+        "tags": [
+          "tickets"
+        ],
+        "x-permission": [
+          "ticket.work"
+        ]
+      }
+    },
+    "/api/v1/tickets/{id}/attachments": {
+      "post": {
+        "operationId": "TicketsController_attach",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "files",
+                  "purpose"
+                ],
+                "properties": {
+                  "purpose": {
+                    "type": "string",
+                    "enum": [
+                      "request",
+                      "result",
+                      "closing"
+                    ]
+                  },
+                  "work_log_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "binary"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "แนบไฟล์ ครั้งละไม่เกิน 10 ไฟล์ ไฟล์ละไม่เกิน 25 MB",
+        "tags": [
+          "tickets"
+        ]
+      }
+    },
+    "/api/v1/tickets/{id}/attachments/{fileId}": {
+      "get": {
+        "operationId": "TicketsController_download",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ดาวน์โหลดไฟล์",
+        "tags": [
+          "tickets"
+        ],
+        "x-permission": [
+          "ticket.read"
+        ]
+      },
+      "delete": {
+        "operationId": "TicketsController_removeFile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Company-Id",
+            "in": "header",
+            "required": false,
+            "description": "บริษัทที่คำขอนี้ทำงานอยู่ (§11.1) — ว่าง = บริษัทหลัก",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ลบไฟล์ของตัวเองก่อนงานจบ",
+        "tags": [
+          "tickets"
+        ]
+      }
+    },
     "/api/v1/macom/results": {
       "get": {
         "operationId": "MacomController_campaignResults",
@@ -58069,6 +61215,772 @@
           }
         }
       },
+      "RecordCallLogDto": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "enum": [
+              "close",
+              "follow",
+              "ticket"
+            ],
+            "type": "string"
+          },
+          "result": {
+            "maxLength": 5000,
+            "type": "string"
+          },
+          "follow_up_at": {},
+          "ticket": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OpenTicketDto"
+              }
+            ]
+          },
+          "channel_id": {},
+          "subject": {
+            "maxLength": 255,
+            "type": "string",
+            "minLength": 1
+          },
+          "detail": {
+            "maxLength": 5000,
+            "type": "string"
+          },
+          "customer_id": {},
+          "unlisted_customer_name": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "location_id": {},
+          "location_text": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "contact_id": {},
+          "contact_name": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "contact_phone": {
+            "maxLength": 50,
+            "type": "string"
+          },
+          "contact_email": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "caller_name": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "caller_phone": {
+            "maxLength": 50,
+            "type": "string"
+          },
+          "caller_email": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "asset_id": {},
+          "contract_id": {},
+          "distance": {
+            "maximum": 99999,
+            "minimum": 0,
+            "type": "number"
+          },
+          "appointment_at": {},
+          "type_id": {},
+          "contacted_at": {},
+          "work_type_id": {}
+        },
+        "required": [
+          "contacted_at",
+          "outcome",
+          "subject",
+          "type_id"
+        ]
+      },
+      "UpdateCallLogDto": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "maxLength": 5000,
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "channel_id": {},
+          "subject": {
+            "maxLength": 255,
+            "type": "string",
+            "minLength": 1
+          },
+          "detail": {
+            "maxLength": 5000,
+            "type": "string"
+          },
+          "customer_id": {},
+          "unlisted_customer_name": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "location_id": {},
+          "location_text": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "contact_id": {},
+          "contact_name": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "contact_phone": {
+            "maxLength": 50,
+            "type": "string"
+          },
+          "contact_email": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "caller_name": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "caller_phone": {
+            "maxLength": 50,
+            "type": "string"
+          },
+          "caller_email": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "asset_id": {},
+          "contract_id": {},
+          "distance": {
+            "maximum": 99999,
+            "minimum": 0,
+            "type": "number"
+          },
+          "appointment_at": {},
+          "type_id": {},
+          "contacted_at": {},
+          "work_type_id": {}
+        },
+        "required": [
+          "contacted_at",
+          "subject",
+          "type_id"
+        ]
+      },
+      "CloseCallLogDto": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "maxLength": 5000,
+            "type": "string"
+          }
+        }
+      },
+      "CancelCallLogDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "OpenTicketDto": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TicketJobDto"
+              }
+            ]
+          },
+          "assignee": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TicketAssigneeDto"
+              }
+            ]
+          },
+          "appointment_at": {},
+          "ref_ticket_id": {},
+          "onsite_contact": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 2000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "assignee",
+          "job"
+        ]
+      },
+      "SetFollowUpDto": {
+        "type": "object",
+        "properties": {
+          "follow_up_at": {}
+        },
+        "required": [
+          "follow_up_at"
+        ]
+      },
+      "FollowedUpDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "maxLength": 5000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ]
+      },
+      "CallLogCommentDto": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "maxLength": 2000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "body"
+        ]
+      },
+      "CreateOptionDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": [
+              "call_log_type",
+              "channel",
+              "sub_status",
+              "cause",
+              "solution_type",
+              "priority",
+              "work_log_type"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 255,
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "for_status": {
+            "enum": [
+              "in_progress",
+              "on_hold",
+              "finished",
+              "completed",
+              "cancelled"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name"
+        ]
+      },
+      "UpdateOptionDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "maxLength": 255,
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "for_status": {
+            "enum": [
+              "in_progress",
+              "on_hold",
+              "finished",
+              "completed",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CreateJobTypeDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "maxLength": 255,
+            "type": "string",
+            "minLength": 1
+          },
+          "request_types": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "Service",
+                "Incident",
+                "Preventive Maintenance",
+                "Internal Job"
+              ],
+              "type": "string"
+            }
+          },
+          "priority_ids": {
+            "type": "array",
+            "items": {}
+          },
+          "hours": {
+            "maximum": 9999,
+            "type": "number"
+          },
+          "coverage": {
+            "enum": [
+              "24",
+              "8"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "coverage",
+          "name",
+          "priority_ids",
+          "request_types"
+        ]
+      },
+      "UpdateJobTypeDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "maxLength": 255,
+            "type": "string",
+            "minLength": 1
+          },
+          "hours": {
+            "maximum": 9999,
+            "type": "number"
+          },
+          "coverage": {
+            "enum": [
+              "24",
+              "8"
+            ],
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CreateWorkTypeDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "maxLength": 255,
+            "type": "string",
+            "minLength": 1
+          },
+          "parent_id": {},
+          "product_code": {
+            "maxLength": 50,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "parent_id"
+        ]
+      },
+      "UpdateWorkTypeDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "maxLength": 255,
+            "type": "string",
+            "minLength": 1
+          },
+          "parent_id": {},
+          "product_code": {
+            "maxLength": 50,
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CreateSymptomDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "maxLength": 500,
+            "type": "string",
+            "minLength": 1
+          },
+          "request_type": {
+            "enum": [
+              "Service",
+              "Incident",
+              "Preventive Maintenance",
+              "Internal Job"
+            ],
+            "type": "string"
+          },
+          "work_type_ids": {
+            "type": "array",
+            "items": {},
+            "maxItems": 200
+          },
+          "levels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SymptomLevelDto"
+            }
+          }
+        },
+        "required": [
+          "levels",
+          "name",
+          "work_type_ids"
+        ]
+      },
+      "UpdateSymptomDto": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {},
+            "maxItems": 1000
+          },
+          "name": {
+            "maxLength": 500,
+            "type": "string",
+            "minLength": 1
+          },
+          "levels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SymptomLevelDto"
+            }
+          },
+          "active": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "ReplaceTeamMembersDto": {
+        "type": "object",
+        "properties": {
+          "user_ids": {
+            "type": "array",
+            "items": {},
+            "maxItems": 500
+          }
+        },
+        "required": [
+          "user_ids"
+        ]
+      },
+      "CreateTicketDto": {
+        "type": "object",
+        "properties": {
+          "assignee": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TicketAssigneeDto"
+              }
+            ]
+          },
+          "channel_id": {},
+          "subject": {
+            "maxLength": 255,
+            "type": "string",
+            "minLength": 1
+          },
+          "detail": {
+            "maxLength": 5000,
+            "type": "string"
+          },
+          "customer_id": {},
+          "unlisted_customer_name": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "location_id": {},
+          "location_text": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "contact_id": {},
+          "contact_name": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "contact_phone": {
+            "maxLength": 50,
+            "type": "string"
+          },
+          "contact_email": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "caller_name": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "caller_phone": {
+            "maxLength": 50,
+            "type": "string"
+          },
+          "caller_email": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "asset_id": {},
+          "contract_id": {},
+          "distance": {
+            "maximum": 99999,
+            "minimum": 0,
+            "type": "number"
+          },
+          "appointment_at": {},
+          "job": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TicketJobDto"
+              }
+            ]
+          },
+          "requested_at": {},
+          "ref_ticket_id": {},
+          "onsite_contact": {
+            "maxLength": 255,
+            "type": "string"
+          }
+        },
+        "required": [
+          "assignee",
+          "job",
+          "requested_at",
+          "subject"
+        ]
+      },
+      "UpdateTicketDto": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TicketJobDto"
+              }
+            ]
+          },
+          "requested_at": {},
+          "ref_ticket_id": {},
+          "onsite_contact": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "channel_id": {},
+          "subject": {
+            "maxLength": 255,
+            "type": "string",
+            "minLength": 1
+          },
+          "detail": {
+            "maxLength": 5000,
+            "type": "string"
+          },
+          "customer_id": {},
+          "unlisted_customer_name": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "location_id": {},
+          "location_text": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "contact_id": {},
+          "contact_name": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "contact_phone": {
+            "maxLength": 50,
+            "type": "string"
+          },
+          "contact_email": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "caller_name": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "caller_phone": {
+            "maxLength": 50,
+            "type": "string"
+          },
+          "caller_email": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "asset_id": {},
+          "contract_id": {},
+          "distance": {
+            "maximum": 99999,
+            "minimum": 0,
+            "type": "number"
+          },
+          "appointment_at": {}
+        },
+        "required": [
+          "job",
+          "requested_at",
+          "subject"
+        ]
+      },
+      "HoldTicketDto": {
+        "type": "object",
+        "properties": {
+          "sub_status_id": {},
+          "reason": {
+            "maxLength": 1000,
+            "type": "string"
+          }
+        }
+      },
+      "TicketReportDto": {
+        "type": "object",
+        "properties": {
+          "cause_id": {},
+          "problem": {
+            "maxLength": 5000,
+            "type": "string"
+          },
+          "solution_type_id": {},
+          "solution": {
+            "maxLength": 5000,
+            "type": "string"
+          },
+          "result": {
+            "maxLength": 5000,
+            "type": "string"
+          },
+          "work_hours": {
+            "maximum": 99999,
+            "type": "number"
+          },
+          "sub_status_id": {}
+        }
+      },
+      "CompleteTicketDto": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "maxLength": 5000,
+            "type": "string"
+          },
+          "sub_status_id": {}
+        }
+      },
+      "TicketReasonDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "maxLength": 1000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "AssignTicketDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "user_id": {},
+          "org_unit_id": {}
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "CancelTicketDto": {
+        "type": "object",
+        "properties": {
+          "sub_status_id": {},
+          "reason": {
+            "maxLength": 1000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "TicketCommentDto": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "maxLength": 2000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "body"
+        ]
+      },
+      "TicketWorkLogDto": {
+        "type": "object",
+        "properties": {
+          "type_id": {},
+          "started_at": {},
+          "ended_at": {},
+          "note": {
+            "maxLength": 1000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "ended_at",
+          "started_at",
+          "type_id"
+        ]
+      },
       "CreateBrandAssetDto": {
         "type": "object",
         "properties": {
@@ -60436,6 +64348,57 @@
             "type": "string"
           }
         }
+      },
+      "TicketJobDto": {
+        "type": "object",
+        "properties": {
+          "request_type": {
+            "enum": [
+              "Service",
+              "Incident",
+              "Preventive Maintenance",
+              "Internal Job"
+            ],
+            "type": "string"
+          },
+          "work_type_id": {},
+          "job_type_id": {},
+          "symptom_id": {},
+          "priority_id": {}
+        },
+        "required": [
+          "request_type",
+          "work_type_id"
+        ]
+      },
+      "TicketAssigneeDto": {
+        "type": "object",
+        "properties": {
+          "user_id": {},
+          "org_unit_id": {}
+        }
+      },
+      "SymptomLevelDto": {
+        "type": "object",
+        "properties": {
+          "priority_id": {},
+          "hours": {
+            "maximum": 9999,
+            "type": "number"
+          },
+          "coverage": {
+            "enum": [
+              "24",
+              "8"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "coverage",
+          "hours",
+          "priority_id"
+        ]
       }
     }
   }

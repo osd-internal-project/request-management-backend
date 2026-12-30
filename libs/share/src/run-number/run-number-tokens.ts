@@ -103,6 +103,8 @@ export const MASTER_TOKENS: Readonly<
   SERVICE_HANDOVER: [],
   LEAVE: [],
   TIMESHEET: [],
+  CALL_LOG: [],
+  TICKET: [],
   FILE: [],
 };
 

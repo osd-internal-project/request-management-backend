@@ -138,7 +138,7 @@ const CSV_DECISION: Record<string, string> = {
   return: 'ตีกลับ',
 };
 
-function csvCell(value: string | number | null | undefined): string {
+export function csvCell(value: string | number | null | undefined): string {
   const text = value === null || value === undefined ? '' : String(value);
   // RFC 4180 + a leading quote on formula starters so Excel never evaluates
   // a note someone typed as "=HYPERLINK(...)".
@@ -146,7 +146,7 @@ function csvCell(value: string | number | null | undefined): string {
   return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
-const bangkokDateTime = (instant: Date | null) =>
+export const bangkokDateTime = (instant: Date | null) =>
   instant
     ? new Date(instant.getTime() + BANGKOK_OFFSET_MS)
         .toISOString()

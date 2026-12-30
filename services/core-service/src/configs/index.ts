@@ -433,6 +433,16 @@ export default () => ({
       process.env.MACOM_CONTENT_SWEEP_INTERVAL_MS ?? 900000,
     ),
   },
+  coordination: {
+    /** Call log ที่ใกล้ถึงวันติดตาม (ms); 0 = off. */
+    followUpIntervalMs: Number(
+      process.env.CALL_LOG_FOLLOW_UP_INTERVAL_MS ?? 60_000,
+    ),
+    /** เตือนตามเวลาของ Ticket (ms); 0 = off. */
+    ticketReminderIntervalMs: Number(
+      process.env.TICKET_REMINDER_INTERVAL_MS ?? 60_000,
+    ),
+  },
   lake: {
     databaseUrl: process.env.LAKE_DATABASE_URL ?? '',
     extractIntervalMs: Number(process.env.LAKE_EXTRACT_INTERVAL_MS ?? 3600000),

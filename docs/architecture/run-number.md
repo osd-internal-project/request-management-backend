@@ -39,6 +39,8 @@
 | งานบุคคล `HR` | `LEAVE` | `LV-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต | |
 | | `TIMESHEET` | `TS-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต | |
 | CARE `CARE_CONVERSATION` | `CARE_CONVERSATION` | `CARE-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต | มี |
+| Call log `CALL_LOG` | `CALL_LOG` | `CL-{COMPANY_PREFIX}-{YYMM}{SEQ}` | 4 | รายเดือน | มี |
+| Ticket `TICKET` | `TICKET` | `TK-{COMPANY_PREFIX}-{YYMM}{SEQ}` | 4 | รายเดือน | มี |
 | งานบริการ `SERVICE` | `SERVICE_PROBLEM` | `PRB-{SEQ}` | 6 | ไม่รีเซ็ต | |
 | | `SERVICE_REPORT` | `SVR-{SEQ}` | 6 | ไม่รีเซ็ต | |
 | | `SERVICE_BILLING` | `SVB-{COMPANY_PREFIX}-{SEQ}` | 6 | ไม่รีเซ็ต | |

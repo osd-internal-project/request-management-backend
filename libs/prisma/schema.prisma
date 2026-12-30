@@ -577,6 +577,8 @@ model User {
   careConversations       CareConversation[]       @relation("CareAgent")
   lineAccounts            UserLineAccount[]
   avatar                  UserAvatar?
+  assignedTickets         Ticket[]                 @relation("TicketAssignee")
+  ticketTeams             TicketTeamMember[]       @relation("TicketTeamMembers")
 
   @@index([orgUnitId])
   @@index([supervisorUserId])
@@ -641,6 +643,8 @@ model OrgUnit {
   chatWidgets   ChatWidgetGroup[]
   scopesGranted OrgUnitScope[]        @relation("ScopeViewer")
   scopesOn      OrgUnitScope[]        @relation("ScopeTarget")
+  tickets       Ticket[]              @relation("TicketTeam")
+  ticketMembers TicketTeamMember[]    @relation("TicketTeamMembers")
 
   @@unique([companyId, code])
   @@index([parentId])
@@ -2413,6 +2417,8 @@ model Customer {
   /// CD-86 Keeper — แผนบัญชี และการติดต่อ/ทบทวน.
   accountPlan CustomerAccountPlan?
   touchpoints CustomerTouchpoint[]
+  callLogs    CallLog[]
+  tickets     Ticket[]
 
   @@unique([companyId, taxId, branchCode])
   @@index([companyId, headOfficeId])
@@ -10182,4 +10188,472 @@ model PresalesRequestStatusEvent {
   @@unique([companyId, eventId])
   @@index([presalesRequestId, createdAt])
   @@map("presales_request_status_events")
+}
+
+// ---------------------------------------------------------------------------
+// Customer Coordination — Call log และ Ticket (docs/features/customer-coordination.md)
+// ---------------------------------------------------------------------------
+
+/// การติดต่อของลูกค้าหนึ่งครั้ง และเป็นงานติดตามของผู้บันทึก.
+/// ชื่อ เบอร์ อีเมล เก็บคู่กับ id เพราะต้องคงค่า ณ วันที่ติดต่อ.
+model CallLog {
+  id        String @id @default(uuid())
+  companyId String
+  callLogNo String
+  /// new · closed · cancelled
+  status    String @default("new")
+  /// manual · (รอบถัดไป) email, phone, line
+  source    String @default("manual")
+
+  typeId    String
+  channelId String?
+  subject   String
+  detail    String?
+
+  customerId           String?
+  /// ผู้ติดต่อยังไม่อยู่ในทะเบียนลูกค้า
+  unlistedCustomerName String?
+  locationId           String?
+  /// สถานที่ที่พิมพ์เอง เมื่อลูกค้าไม่อยู่ในทะเบียน
+  locationText         String?
+
+  contactId    String?
+  contactName  String?
+  contactPhone String?
+  contactEmail String?
+  /// ผู้ที่ติดต่อเข้ามา — ว่างทั้งสามช่อง = คนเดียวกับผู้ติดต่อ
+  callerName   String?
+  callerPhone  String?
+  callerEmail  String?
+
+  workTypeId String?
+  assetId    String?
+  contractId String?
+  saleUserId String?
+  /// กิโลเมตร
+  distance   Decimal? @db.Decimal(8, 2)
+
+  contactedAt        DateTime
+  appointmentAt      DateTime?
+  followUpAt         DateTime?
+  followUpNotifiedAt DateTime?
+
+  /// ว่าง = รายการอัตโนมัติที่ยังไม่มีคนรับ
+  ownerUserId    String?
+  ownerOrgUnitId String?
+
+  closedAt     DateTime?
+  result       String?
+  cancelReason String?
+
+  createdAt DateTime @default(now())
+  /// ว่าง = ระบบสร้าง
+  createdBy String?
+  updatedAt DateTime @updatedAt
+  updatedBy String?
+
+  customer Customer?           @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  type     CoordinationOption  @relation("CallLogType", fields: [typeId], references: [id], onDelete: Restrict)
+  channel  CoordinationOption? @relation("CallLogChannel", fields: [channelId], references: [id], onDelete: Restrict)
+  workType TicketWorkType?     @relation(fields: [workTypeId], references: [id], onDelete: Restrict)
+
+  events      CallLogEvent[]
+  comments    CallLogComment[]
+  attachments CallLogAttachment[]
+  ticket      Ticket?
+
+  @@unique([companyId, callLogNo])
+  @@index([companyId, status, contactedAt])
+  @@index([companyId, ownerUserId])
+  @@index([customerId])
+  @@index([followUpAt])
+  @@map("call_logs")
+}
+
+/// ประวัติ — เพิ่มได้อย่างเดียว
+model CallLogEvent {
+  id         String   @id @default(uuid())
+  callLogId  String
+  seq        Int
+  type       String
+  actorId    String?
+  /// ใส่เมื่อผู้ทำคือระบบ
+  actorLabel String?
+  fromStatus String?
+  toStatus   String?
+  data       Json?
+  createdAt  DateTime @default(now())
+
+  callLog CallLog @relation(fields: [callLogId], references: [id], onDelete: Restrict)
+
+  @@unique([callLogId, seq])
+  @@map("call_log_events")
+}
+
+model CallLogComment {
+  id        String   @id @default(uuid())
+  callLogId String
+  authorId  String
+  body      String
+  createdAt DateTime @default(now())
+
+  callLog CallLog @relation(fields: [callLogId], references: [id], onDelete: Restrict)
+
+  @@index([callLogId, createdAt])
+  @@map("call_log_comments")
+}
+
+model CallLogAttachment {
+  id           String    @id @default(uuid())
+  callLogId    String
+  fileName     String
+  mimeType     String
+  sizeBytes    Int
+  storageKey   String
+  uploadedById String
+  uploadedAt   DateTime  @default(now())
+  /// ลบ = ซ่อน แถวยังอยู่
+  removedAt    DateTime?
+  removedBy    String?
+
+  callLog CallLog @relation(fields: [callLogId], references: [id], onDelete: Restrict)
+
+  @@index([callLogId])
+  @@map("call_log_attachments")
+}
+
+/// งานที่ส่งให้คนหรือทีมทำ.
+model Ticket {
+  id          String  @id @default(uuid())
+  companyId   String
+  ticketNo    String
+  /// new · returned · in_progress · on_hold · finished · completed · cancelled
+  status      String  @default("new")
+  subStatusId String?
+
+  /// 1 Call log ได้ 1 Ticket
+  callLogId   String? @unique
+  refTicketId String?
+
+  /// Service · Incident · Preventive Maintenance · Internal Job
+  requestType String
+  jobTypeId   String
+  workTypeId  String
+  symptomId   String?
+  priorityId  String
+  channelId   String?
+  subject     String
+  detail      String?
+  requestedAt DateTime
+
+  customerId           String?
+  unlistedCustomerName String?
+  locationId           String?
+  locationText         String?
+  contactId            String?
+  contactName          String?
+  contactPhone         String?
+  contactEmail         String?
+  /// ผู้แจ้ง — ว่างทั้งสามช่อง = คนเดียวกับผู้ติดต่อ
+  callerName           String?
+  callerPhone          String?
+  callerEmail          String?
+  onsiteContact        String?
+  assetId              String?
+  contractId           String?
+  saleUserId           String?
+  /// กิโลเมตร
+  distance             Decimal? @db.Decimal(8, 2)
+
+  /// ว่าง = ส่งให้ทีมและยังไม่มีคนรับ
+  assigneeUserId    String?
+  assigneeOrgUnitId String?
+
+  appointmentAt DateTime?
+  /// ของรอบปัจจุบัน: ล้างเมื่อเปลี่ยนผู้รับ ส่งใหม่ (receivedAt) หรือตีกลับ (finishedAt)
+  receivedAt    DateTime?
+  finishedAt    DateTime?
+  completedAt   DateTime?
+
+  workHours      Decimal? @db.Decimal(8, 2)
+  causeId        String?
+  problem        String?
+  solutionTypeId String?
+  solution       String?
+  result         String?
+  summary        String?
+  cancelReason   String?
+  returnReason   String?
+  returnedAt     DateTime?
+
+  createdAt DateTime @default(now())
+  createdBy String
+  updatedAt DateTime @updatedAt
+  updatedBy String?
+
+  callLog      CallLog?            @relation(fields: [callLogId], references: [id], onDelete: Restrict)
+  refTicket    Ticket?             @relation("TicketReference", fields: [refTicketId], references: [id], onDelete: Restrict)
+  referredBy   Ticket[]            @relation("TicketReference")
+  customer     Customer?           @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  assignee     User?               @relation("TicketAssignee", fields: [assigneeUserId], references: [id], onDelete: Restrict)
+  assigneeUnit OrgUnit?            @relation("TicketTeam", fields: [assigneeOrgUnitId], references: [id], onDelete: Restrict)
+  jobType      TicketJobType       @relation(fields: [jobTypeId], references: [id], onDelete: Restrict)
+  workType     TicketWorkType      @relation(fields: [workTypeId], references: [id], onDelete: Restrict)
+  symptom      TicketSymptom?      @relation(fields: [symptomId], references: [id], onDelete: Restrict)
+  priority     CoordinationOption  @relation("TicketPriority", fields: [priorityId], references: [id], onDelete: Restrict)
+  channel      CoordinationOption? @relation("TicketChannel", fields: [channelId], references: [id], onDelete: Restrict)
+  subStatus    CoordinationOption? @relation("TicketSubStatus", fields: [subStatusId], references: [id], onDelete: Restrict)
+  cause        CoordinationOption? @relation("TicketCause", fields: [causeId], references: [id], onDelete: Restrict)
+  solutionType CoordinationOption? @relation("TicketSolutionType", fields: [solutionTypeId], references: [id], onDelete: Restrict)
+
+  events      TicketEvent[]
+  comments    TicketComment[]
+  attachments TicketAttachment[]
+  workLogs    TicketWorkLog[]
+  slaClock    TicketSlaClock?
+
+  @@unique([companyId, ticketNo])
+  @@index([companyId, status, createdAt])
+  @@index([companyId, assigneeUserId])
+  @@index([companyId, assigneeOrgUnitId])
+  @@index([companyId, createdBy])
+  @@index([customerId])
+  @@index([refTicketId])
+  @@map("tickets")
+}
+
+/// ประวัติ — เพิ่มได้อย่างเดียว ค่าของรอบก่อนอยู่ใน `data`
+model TicketEvent {
+  id         String   @id @default(uuid())
+  ticketId   String
+  seq        Int
+  type       String
+  actorId    String?
+  actorLabel String?
+  fromStatus String?
+  toStatus   String?
+  data       Json?
+  createdAt  DateTime @default(now())
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+
+  @@unique([ticketId, seq])
+  @@map("ticket_events")
+}
+
+model TicketComment {
+  id        String   @id @default(uuid())
+  ticketId  String
+  authorId  String
+  body      String
+  createdAt DateTime @default(now())
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+
+  @@index([ticketId, createdAt])
+  @@map("ticket_comments")
+}
+
+model TicketAttachment {
+  id           String    @id @default(uuid())
+  ticketId     String
+  /// request (งาน) · result (ผลงาน) · closing (ตอนปิด)
+  purpose      String
+  /// ไฟล์ของ Work Log แถวนั้น — `purpose` เป็น result
+  workLogId    String?
+  fileName     String
+  mimeType     String
+  sizeBytes    Int
+  storageKey   String
+  uploadedById String
+  uploadedAt   DateTime  @default(now())
+  /// ลบ = ซ่อน แถวยังอยู่
+  removedAt    DateTime?
+  removedBy    String?
+
+  ticket  Ticket         @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  workLog TicketWorkLog? @relation(fields: [workLogId], references: [id], onDelete: Restrict)
+
+  @@index([ticketId])
+  @@index([workLogId])
+  @@map("ticket_attachments")
+}
+
+/// งานที่ทำเป็นช่วง ไม่บังคับ
+model TicketWorkLog {
+  id        String   @id @default(uuid())
+  ticketId  String
+  typeId    String
+  startedAt DateTime
+  endedAt   DateTime
+  minutes   Int
+  note      String?
+  userId    String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  ticket      Ticket             @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  type        CoordinationOption @relation("WorkLogType", fields: [typeId], references: [id], onDelete: Restrict)
+  attachments TicketAttachment[]
+
+  @@index([ticketId, startedAt])
+  @@map("ticket_work_logs")
+}
+
+/// นาฬิกาของ Ticket — ไม่มีแถว = งานนี้ไม่ได้ตั้งเวลา
+model TicketSlaClock {
+  id            String    @id @default(uuid())
+  ticketId      String    @unique
+  startAt       DateTime
+  /// คัดลอกตอนเปิด แก้ค่าในหน้าตั้งค่าไม่กระทบใบที่เปิดแล้ว
+  budgetHours   Decimal   @db.Decimal(8, 2)
+  /// 24 (ทุกชั่วโมง) · 8 (เวลาทำการ)
+  coverage      String
+  dueAt         DateTime
+  pausedAt      DateTime?
+  /// เวลาที่พักรวม — BigInt เพราะ Int เก็บได้แค่ 24 วัน
+  accumulatedMs BigInt    @default(0)
+  /// running · paused · stopped
+  state         String    @default("running")
+  /// met · late — มีเมื่อหยุดแล้ว
+  result        String?
+  /// รหัสการเตือนที่ส่งแล้ว
+  alertsSent    String[]  @default([])
+  updatedAt     DateTime  @updatedAt
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+
+  @@index([state, dueAt])
+  @@map("ticket_sla_clocks")
+}
+
+model TicketJobType {
+  id           String   @id @default(uuid())
+  companyId    String
+  code         String
+  name         String
+  /// หนึ่งประเภทใช้ได้หลาย Request Type
+  requestTypes String[]
+  /// `CoordinationOption.id` ของชนิด priority
+  priorityIds  String[]
+  /// ว่าง = ยังไม่ตั้งเวลา จึงไม่มีนาฬิกา
+  hours        Decimal? @db.Decimal(8, 2)
+  coverage     String   @default("8")
+  active       Boolean  @default(true)
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+  createdBy    String?
+  updatedAt    DateTime @updatedAt
+  updatedBy    String?
+
+  tickets Ticket[]
+
+  @@unique([companyId, code])
+  @@map("ticket_job_types")
+}
+
+/// สินค้า/บริการ 3 ชั้น
+model TicketWorkType {
+  id          String   @id @default(uuid())
+  companyId   String
+  parentId    String?
+  level       Int
+  code        String
+  name        String
+  /// รหัสสินค้า SAP ใช้จับคู่กับทะเบียนอุปกรณ์
+  productCode String?
+  active      Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  createdBy   String?
+  updatedAt   DateTime @updatedAt
+  updatedBy   String?
+
+  parent   TicketWorkType?  @relation("WorkTypeTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children TicketWorkType[] @relation("WorkTypeTree")
+  symptoms TicketSymptom[]
+  callLogs CallLog[]
+  tickets  Ticket[]
+
+  @@unique([companyId, code])
+  @@index([parentId])
+  @@map("ticket_work_types")
+}
+
+/// อาการหรืองานย่อยของสินค้า พร้อม Priority และเวลา — อาการที่มี 2 ระดับเก็บ 2 แถว
+model TicketSymptom {
+  id          String   @id @default(uuid())
+  companyId   String
+  workTypeId  String
+  /// ว่าง = ใช้ได้ทุก Request Type ที่ไม่ใช่ Incident
+  requestType String?
+  name        String
+  priorityId  String
+  hours       Decimal  @db.Decimal(8, 2)
+  coverage    String
+  active      Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  createdBy   String?
+  updatedAt   DateTime @updatedAt
+  updatedBy   String?
+
+  workType TicketWorkType     @relation(fields: [workTypeId], references: [id], onDelete: Restrict)
+  priority CoordinationOption @relation("SymptomPriority", fields: [priorityId], references: [id], onDelete: Restrict)
+  tickets  Ticket[]
+
+  @@unique([workTypeId, name, priorityId])
+  @@index([companyId])
+  @@map("ticket_symptoms")
+}
+
+/// สมาชิกเพิ่มของทีม ใช้กับ Ticket เท่านั้น — สมาชิกประจำอยู่ใน `UserCompany.orgUnitId`
+model TicketTeamMember {
+  id        String   @id @default(uuid())
+  companyId String
+  orgUnitId String
+  userId    String
+  createdAt DateTime @default(now())
+  createdBy String?
+
+  orgUnit OrgUnit @relation("TicketTeamMembers", fields: [orgUnitId], references: [id], onDelete: Cascade)
+  user    User    @relation("TicketTeamMembers", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([orgUnitId, userId])
+  @@index([companyId, userId])
+  @@map("ticket_team_members")
+}
+
+/// ตัวเลือกที่ตั้งค่าได้ของ Call log และ Ticket — ปิดใช้ได้ ไม่ลบ
+model CoordinationOption {
+  id             String   @id @default(uuid())
+  companyId      String
+  /// call_log_type · channel · sub_status · cause · solution_type · priority · work_log_type
+  kind           String
+  code           String
+  name           String
+  description    String?
+  /// สถานะย่อยใช้กับสถานะไหนของ Ticket
+  forStatus      String?
+  /// ประเภท Call log ที่ปิดได้โดยไม่ต้องลงผล = false (Cancel Mail)
+  requiresResult Boolean  @default(true)
+  active         Boolean  @default(true)
+  sortOrder      Int      @default(0)
+  createdAt      DateTime @default(now())
+  createdBy      String?
+  updatedAt      DateTime @updatedAt
+  updatedBy      String?
+
+  typedCallLogs    CallLog[]       @relation("CallLogType")
+  channelCallLogs  CallLog[]       @relation("CallLogChannel")
+  priorityTickets  Ticket[]        @relation("TicketPriority")
+  channelTickets   Ticket[]        @relation("TicketChannel")
+  subStatusTickets Ticket[]        @relation("TicketSubStatus")
+  causeTickets     Ticket[]        @relation("TicketCause")
+  solutionTickets  Ticket[]        @relation("TicketSolutionType")
+  workLogs         TicketWorkLog[] @relation("WorkLogType")
+  symptoms         TicketSymptom[] @relation("SymptomPriority")
+
+  @@unique([companyId, kind, code])
+  @@map("coordination_options")
 }

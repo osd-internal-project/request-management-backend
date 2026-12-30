@@ -22,6 +22,11 @@ import {
   templateOf,
 } from './notification-templates';
 import {
+  ticketEventType,
+  type TicketNotice,
+  type TicketReminderEvent,
+} from './coordination-notification-rules';
+import {
   DEFAULT_DIGEST_HOUR,
   DIGESTIBLE,
   NOTIFICATION_CATEGORIES,
@@ -2336,6 +2341,56 @@ export class NotificationsService {
       },
       resourceType: 'customer',
       resourceId: customer.id,
+    });
+  }
+
+  /** Call log ที่ผู้บันทึกตั้งวันติดตามไว้ ใกล้ถึงเวลา. */
+  async callLogFollowUp(
+    userId: string,
+    companyId: string,
+    callLog: {
+      id: string;
+      callLogNo: string;
+      subject: string;
+      customer: string | null;
+      followUpAt: Date;
+    },
+  ): Promise<void> {
+    await this.emit({
+      userId,
+      companyId,
+      eventType: 'coordination.call_log.follow_up',
+      values: {
+        call_log_no: callLog.callLogNo,
+        subject: callLog.subject,
+        customer_name: callLog.customer ?? 'ไม่ระบุลูกค้า',
+        follow_up_at: callLog.followUpAt.toLocaleString('th-TH', {
+          timeZone: 'Asia/Bangkok',
+          day: 'numeric',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+      },
+      resourceType: 'call_log',
+      resourceId: callLog.id,
+    });
+  }
+
+  /** Something happened to a Ticket, or its time is running out. */
+  async ticketNotice(
+    userIds: readonly string[],
+    companyId: string,
+    ticketId: string,
+    event: TicketNotice | TicketReminderEvent,
+    values: Record<string, string>,
+  ): Promise<void> {
+    await this.emitTo(userIds, {
+      companyId,
+      eventType: ticketEventType(event),
+      values,
+      resourceType: 'ticket',
+      resourceId: ticketId,
     });
   }
 

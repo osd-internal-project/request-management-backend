@@ -1,3 +1,5 @@
+import { COORDINATION_RULES } from './coordination-notification-rules';
+
 /**
  * CD-53 — the reminder rules, in one place. Each rule used to keep its
  * threshold where its module happened to be (a constant in the contract
@@ -20,7 +22,16 @@ export type RuleParamKind =
   /** CD-266 — one whole number of things (votes, searches). */
   | 'count'
   /** CD-266 — one percentage. */
-  | 'percent';
+  | 'percent'
+  /** One whole number of minutes. */
+  | 'minutes'
+  /** One whole number of hours. */
+  | 'hours';
+
+const LISTS: ReadonlySet<RuleParamKind> = new Set([
+  'days_list',
+  'percent_list',
+]);
 
 export interface RuleParamDefinition {
   key: string;
@@ -35,7 +46,7 @@ export interface RuleParamDefinition {
 export interface RuleDefinition {
   code: string;
   /** The screen groups rules by this. */
-  module: 'crm' | 'finance' | 'pm' | 'kb' | 'request';
+  module: 'crm' | 'finance' | 'pm' | 'kb' | 'coordination' | 'request';
   label: string;
   description: string;
   /** Who receives it — shown on the screen, decided by the rule's code. */
@@ -416,6 +427,7 @@ export const NOTIFICATION_RULES: readonly RuleDefinition[] = [
       overdue_days: 3,
     },
   },
+  ...COORDINATION_RULES,
   // 28 ธ.ค. 2569 — requests nobody moves (`RequestFollowUpService`). On or off
   // only: the hours and days are the approved SLA rules, not a setting.
   {
@@ -556,11 +568,7 @@ function normalizeParam(
   param: RuleParamDefinition,
   raw: unknown,
 ): number | number[] | null {
-  if (
-    param.kind === 'days' ||
-    param.kind === 'count' ||
-    param.kind === 'percent'
-  ) {
+  if (!LISTS.has(param.kind)) {
     return typeof raw === 'number' && Number.isInteger(raw) ? raw : null;
   }
   if (!Array.isArray(raw)) return null;

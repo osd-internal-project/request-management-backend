@@ -24,6 +24,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   approval: 'รออนุมัติจากคุณ',
   my_requests: 'ผลการอนุมัติคำขอของคุณ',
   crm: 'เตือนงานขาย',
+  coordination: 'ความคืบหน้าของ Ticket',
 };
 
 /**

@@ -1,3 +1,5 @@
+import { TICKET_TEMPLATES } from './ticket-notification-templates';
+
 /**
  * CD-54 — the standard wording of every notification, per event, with the
  * `{{name}}` placeholders each one may use. A company may replace the title
@@ -398,6 +400,19 @@ export const NOTIFICATION_TEMPLATES: readonly TemplateDefinition[] = [
       days: { label: 'จำนวนวันที่เงียบ', sample: '14' },
     },
   },
+  {
+    eventType: 'coordination.call_log.follow_up',
+    label: 'ใกล้ถึงวันติดตาม Call log (ถึงผู้บันทึก)',
+    title: 'ถึงเวลาติดตาม {{call_log_no}}',
+    body: '{{subject}} ของ {{customer_name}} ตั้งวันติดตามไว้ {{follow_up_at}} น.',
+    variables: {
+      call_log_no: { label: 'เลข Call log', sample: 'CL-OSD-26120001' },
+      subject: { label: 'หัวเรื่อง', sample: 'ขอใบเสนอราคาต่อสัญญา MA' },
+      customer_name: { label: 'ชื่อลูกค้า', sample: 'บริษัท ลูกค้า จำกัด' },
+      follow_up_at: { label: 'วันติดตาม', sample: '24 ธ.ค. 15:00' },
+    },
+  },
+  ...TICKET_TEMPLATES,
   {
     eventType: 'legal.contract.expiring',
     label: 'สัญญาใกล้หมดอายุ (ถึงผู้รับผิดชอบสัญญา)',

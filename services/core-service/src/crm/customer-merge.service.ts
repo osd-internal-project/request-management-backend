@@ -54,6 +54,8 @@ const MOVED = [
   'customerContract',
   'customerTouchpoint',
   'customerTimelineEvent',
+  'callLog',
+  'ticket',
 ] as const;
 type Moved = (typeof MOVED)[number];
 
@@ -73,6 +75,7 @@ type Kept = {
  *
  * - every document is re-pointed (deals, quotations, sale orders, leads,
  *   contacts, locations, KYC, contracts, touchpoints, timeline, segments,
+ *   call logs, tickets,
  *   requests raised on it, branches under it, earlier aliases of it) — so
  *   every old document still opens, now under the survivor (AC 1);
  * - the duplicate stays as an **alias**: `mergedIntoCustomerId` set, status
