@@ -428,6 +428,41 @@ export class ExternalRequestDto {
   })
   assigneeUserId!: string | null;
 
+  @ApiProperty({
+    description:
+      'เวลาที่งานถูกโอน/มอบหมายระหว่างทำ และผู้ถืองานยังไม่กดรับ (`receive`) หรือไม่รับ (`decline`) — null คือไม่มีการโอนที่รอรับ',
+    nullable: true,
+    type: String,
+    format: 'date-time',
+    example: null,
+  })
+  handoverAt!: string | null;
+
+  @ApiProperty({
+    description: 'ผู้ถืองานก่อนโอน — งานกลับไปหาคนนี้เมื่อ `decline`',
+    nullable: true,
+    type: String,
+    example: null,
+  })
+  handoverFromUserId!: string | null;
+
+  @ApiProperty({
+    description: 'คนที่กดโอนหรือมอบหมาย',
+    nullable: true,
+    type: String,
+    example: null,
+  })
+  handoverByUserId!: string | null;
+
+  @ApiProperty({
+    description: 'วันที่จะติดตามงานที่พักไว้ — ตั้งตอน `hold`',
+    nullable: true,
+    type: String,
+    format: 'date',
+    example: null,
+  })
+  holdUntil!: string | null;
+
   @ApiProperty({ nullable: true, type: String, example: null })
   receiverOrgUnitId!: string | null;
 
@@ -452,10 +487,20 @@ export class ExternalRequestDto {
     example: {
       subject: 'ขอ Pre-Sales ออกแบบระบบจัดการคำขอ',
       urgency: 'ปกติ',
-      needed_by: '2026-09-30',
     },
   })
   formData!: Record<string, unknown>;
+
+  @ApiProperty({
+    description:
+      'วันที่ต้องการ — เที่ยงคืน UTC ของวันนั้น อ่านเฉพาะ 10 ตัวแรก · null = ไม่ระบุ · ' +
+      'ย้ายมาจาก `formData.needed_by_date` และ `formData.needed_by`',
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    example: '2027-01-15T00:00:00.000Z',
+  })
+  neededByDate!: string | null;
 
   @ApiProperty({
     description:

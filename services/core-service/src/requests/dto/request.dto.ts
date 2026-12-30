@@ -29,6 +29,10 @@ import {
   ValidateNested,
 } from 'class-validator';
 
+/** Shape only; a day that does not exist (`2026-02-31`) is refused in the service. */
+const NEEDED_BY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const NEEDED_BY_MESSAGE = 'needed_by_date ต้องเป็นวันที่รูปแบบ YYYY-MM-DD';
+
 export class CreateRequestDto {
   @ApiProperty({ example: 'DSC' })
   @IsString()
@@ -40,6 +44,22 @@ export class CreateRequestDto {
   @IsOptional()
   @IsObject()
   form_data?: Record<string, unknown>;
+
+  /**
+   * วันที่ต้องการ. `form_data.needed_by_date` / `form_data.needed_by` are still read
+   * when this is left out, and never stored there; null clears it.
+   */
+  @ApiPropertyOptional({
+    type: String,
+    format: 'date',
+    nullable: true,
+    example: '2027-01-15',
+    description:
+      'วันที่ต้องการ `YYYY-MM-DD` · null = ไม่ระบุ · หากกรอก จะนับ SLA ตามวันที่ต้องการ (ยกเว้น FI05, FI06 และเคส) · FI05 ต้องมีก่อนยื่น · ยื่นด้วยวันที่ผ่านไปแล้วไม่ได้',
+  })
+  @IsOptional()
+  @Matches(NEEDED_BY_PATTERN, { message: NEEDED_BY_MESSAGE })
+  needed_by_date?: string | null;
 
   /** CD-67 — ระดับความรุนแรง; บังคับตอนยื่นเมื่อประเภทนี้ตั้งเป้าเวลาตามระดับไว้ (ประเภทเคส). */
   @ApiPropertyOptional({ enum: RequestSeverity })
@@ -162,6 +182,22 @@ export class UpdateRequestDto {
   @IsOptional()
   @IsObject()
   form_data?: Record<string, unknown>;
+
+  /**
+   * วันที่ต้องการ. `form_data.needed_by_date` / `form_data.needed_by` are still read
+   * when this is left out, and never stored there; null clears it.
+   */
+  @ApiPropertyOptional({
+    type: String,
+    format: 'date',
+    nullable: true,
+    example: '2027-01-15',
+    description:
+      'วันที่ต้องการ `YYYY-MM-DD` · null = ไม่ระบุ · หากกรอก จะนับ SLA ตามวันที่ต้องการ (ยกเว้น FI05, FI06 และเคส) · แก้ได้ตอนเป็นร่างหรือถูกส่งกลับเท่านั้น',
+  })
+  @IsOptional()
+  @Matches(NEEDED_BY_PATTERN, { message: NEEDED_BY_MESSAGE })
+  needed_by_date?: string | null;
 
   /** CD-67 — ระดับความรุนแรง; บังคับตอนยื่นเมื่อประเภทนี้ตั้งเป้าเวลาตามระดับไว้ (ประเภทเคส). */
   @ApiPropertyOptional({ enum: RequestSeverity })
@@ -327,6 +363,28 @@ export class CancelRequestDto {
 /** §7.1 amendment: what external factor the work is waiting on. */
 export class HoldRequestDto {
   @ApiProperty({ maxLength: 2000, example: 'รอใบเสนอราคาจาก vendor' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(2000)
+  reason!: string;
+
+  /** When somebody looks at it again (28 ธ.ค. 2569) — parked work without a date was forgotten. */
+  @ApiProperty({
+    format: 'date',
+    example: '2027-01-15',
+    description:
+      'วันที่จะติดตาม (`YYYY-MM-DD`) วันนี้หรือหลังจากนี้ตามเวลาไทย · บังคับ',
+  })
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'follow_up_date ต้องเป็นวันที่รูปแบบ YYYY-MM-DD',
+  })
+  follow_up_date!: string;
+}
+
+/** Why the person handed work mid-way does not take it (28 ธ.ค. 2569). */
+export class DeclineRequestDto {
+  @ApiProperty({ maxLength: 2000, example: 'ลาถึงสิ้นเดือน' })
   @IsString()
   @IsNotEmpty()
   @MaxLength(2000)
@@ -620,13 +678,13 @@ export class CreateRequestTypeDto {
   @Min(1)
   sla_hours?: number;
 
-  /** `H24X7` (elapsed) · `H8X7` (office hours daily) · `H8X5` (working days). */
+  /** `H24X7` (elapsed) · `H8X7` (office hours daily) · `H8X5` (working days, default since 28 ธ.ค. 2569). */
   @ApiPropertyOptional({ enum: SlaCoverage, example: SlaCoverage.H8X5 })
   @IsOptional()
   @IsEnum(SlaCoverage)
   sla_coverage?: SlaCoverage;
 
-  /** `SUBMIT` counts from ยื่น · `RECEIVE` from the first รับ/มอบหมาย (default). */
+  /** `SUBMIT` counts from ยื่น (default since 28 ธ.ค. 2569) · `RECEIVE` from the first รับ/มอบหมาย. */
   @ApiPropertyOptional({ enum: SlaStart, example: SlaStart.SUBMIT })
   @IsOptional()
   @IsEnum(SlaStart)
@@ -774,7 +832,7 @@ export class UpdateRequestTypeDto {
   @IsEnum(SlaCoverage)
   sla_coverage?: SlaCoverage;
 
-  /** `SUBMIT` counts from ยื่น · `RECEIVE` from the first รับ/มอบหมาย (default). */
+  /** `SUBMIT` counts from ยื่น · `RECEIVE` from the first รับ/มอบหมาย. */
   @ApiPropertyOptional({ enum: SlaStart, example: SlaStart.SUBMIT })
   @IsOptional()
   @IsEnum(SlaStart)
@@ -861,6 +919,22 @@ export class CreateIntegrationRequestDto {
   @IsOptional()
   @IsObject()
   form_data?: Record<string, unknown>;
+
+  /**
+   * วันที่ต้องการ. `form_data.needed_by_date` / `form_data.needed_by` are still read
+   * when this is left out, and never stored there; null clears it.
+   */
+  @ApiPropertyOptional({
+    type: String,
+    format: 'date',
+    nullable: true,
+    example: '2027-01-15',
+    description:
+      'วันที่ต้องการ `YYYY-MM-DD` · null = ไม่ระบุ · หากกรอก จะนับ SLA ตามวันที่ต้องการ (ยกเว้น FI05, FI06 และเคส) · FI05 ต้องมีก่อนยื่น · ยื่นด้วยวันที่ผ่านไปแล้วไม่ได้',
+  })
+  @IsOptional()
+  @Matches(NEEDED_BY_PATTERN, { message: NEEDED_BY_MESSAGE })
+  needed_by_date?: string | null;
 
   /** CD-67 — ระดับความรุนแรง เมื่อประเภทนี้เป็นเคส (เช่นข้อร้องเรียนจากเว็บฟอร์ม). */
   @ApiPropertyOptional({ enum: RequestSeverity })

@@ -46,7 +46,7 @@ export interface RuleParamDefinition {
 export interface RuleDefinition {
   code: string;
   /** The screen groups rules by this. */
-  module: 'crm' | 'finance' | 'pm' | 'kb' | 'coordination';
+  module: 'crm' | 'finance' | 'pm' | 'kb' | 'coordination' | 'request';
   label: string;
   description: string;
   /** Who receives it — shown on the screen, decided by the rule's code. */
@@ -428,6 +428,63 @@ export const NOTIFICATION_RULES: readonly RuleDefinition[] = [
     },
   },
   ...COORDINATION_RULES,
+  // 28 ธ.ค. 2569 — requests nobody moves (`RequestFollowUpService`). On or off
+  // only: the hours and days are the approved SLA rules, not a setting.
+  {
+    code: 'request.unreceived',
+    module: 'request',
+    label: 'คำขอไม่มีคนกดรับเรื่อง',
+    description:
+      'คำขอทั่วไปที่รอรับครบ 4 ชั่วโมงทำการแล้วยังไม่มีคนกดรับเรื่อง — แจ้งครั้งเดียวต่อรอบการรอ (ยื่นใหม่ อนุมัติ หรือเปลี่ยนผู้รับ เริ่มนับใหม่) เคสมีเวลาตอบกลับของตัวเองอยู่แล้ว',
+    recipients: 'หัวหน้าทีมผู้รับ (ไม่มีทีม = หัวหน้าของผู้รับเรื่อง)',
+    eventTypes: ['request.receive_overdue'],
+    params: [],
+    defaults: {},
+  },
+  {
+    code: 'request.handover',
+    module: 'request',
+    label: 'โอนงานแล้วยังไม่กดรับ',
+    description:
+      'งานที่โอนหรือมอบหมายกลางทาง ครบ 2 ชั่วโมงทำการแล้วคนใหม่ยังไม่กดรับ — แจ้งครั้งเดียวต่อการโอน',
+    recipients: 'หัวหน้าของคนใหม่ และคนที่กดโอน',
+    eventTypes: ['request.handover_overdue'],
+    params: [],
+    defaults: {},
+  },
+  {
+    code: 'request.hold',
+    module: 'request',
+    label: 'งานที่พักไว้ถึงวันติดตาม',
+    description:
+      'เตือนตอนเริ่มงานของวันติดตาม (ตรงวันหยุดเลื่อนเป็นวันทำการถัดไป) และแจ้งหัวหน้าเมื่อเลยมา 2 วันทำการแล้วยังพักอยู่',
+    recipients: 'ผู้รับผิดชอบ แล้วหัวหน้าของผู้รับผิดชอบ',
+    eventTypes: ['request.hold_due', 'request.hold_overdue'],
+    params: [],
+    defaults: {},
+  },
+  {
+    code: 'request.returned',
+    module: 'request',
+    label: 'คำขอที่ส่งกลับแล้วผู้ขอยังไม่แก้',
+    description:
+      'เตือนเมื่อคำขอที่ส่งกลับค้างอยู่กับผู้ขอครบ 2 และ 7 วันทำการ — ครั้งหลังแจ้งฝ่ายผู้รับด้วย ให้เลือกรอต่อหรือยกเลิก',
+    recipients: 'ผู้ขอ · ครบ 7 วันทำการ: ผู้รับผิดชอบและหัวหน้าทีมผู้รับด้วย',
+    eventTypes: ['request.returned_reminder', 'request.returned_stale'],
+    params: [],
+    defaults: {},
+  },
+  {
+    code: 'request.confirm',
+    module: 'request',
+    label: 'งานเสร็จแล้วผู้ขอยังไม่ปิดคำขอ',
+    description:
+      'เตือนผู้ขอเมื่องานเสร็จครบ 1 และ 3 วันทำการ แล้วระบบปิดคำขอให้เมื่อครบ 5 วันทำการ (ขั้นสุดท้ายที่ต้องกรอกหรือแนบเอกสาร ระบบเตือนอย่างเดียว) — ปิดกติกานี้ = ไม่เตือนและไม่ปิดให้',
+    recipients: 'ผู้ขอ · ตอนระบบปิดให้: ผู้รับผิดชอบด้วย',
+    eventTypes: ['request.confirm_reminder', 'request.auto_closed_notice'],
+    params: [],
+    defaults: {},
+  },
 ];
 
 const BY_CODE = new Map(NOTIFICATION_RULES.map((rule) => [rule.code, rule]));

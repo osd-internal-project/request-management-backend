@@ -44,6 +44,7 @@ function pinEnvironment(url: string): void {
   process.env.DATABASE_URL = url;
   for (const key of [
     'slaSweepIntervalMs',
+    'requestFollowUpIntervalMs',
     'ERP_RETRY_INTERVAL_MS',
     'ERP_REFRESH_INTERVAL_MS',
     'ERP_ITEMS_REFRESH_INTERVAL_MS',

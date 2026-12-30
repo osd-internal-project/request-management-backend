@@ -38,7 +38,7 @@ docker compose -f infra/metabase/docker-compose.yml up -d
 |---|---|---|
 | `reporting.requests` | คำขอทุกใบ + ประเภท บริษัท แผนก ผู้ขอ สถานะ เวลา cycle_hours | Dashboard Request |
 | `reporting.approval_steps` | ทุกชั้นอนุมัติ + ผู้อนุมัติ/ผู้ตัดสินแทน ผลตัดสิน decision_hours | Dashboard Approval |
-| `reporting.sla_clocks` | นาฬิกาต่อคำขอ: state, due, breached, running_hours, ทีมผู้รับ, `sla_status` (on_time / late / overdue / on_track / cancelled), นาฬิกาตอบกลับของเคส | Dashboard SLA |
+| `reporting.sla_clocks` | นาฬิกาต่อคำขอ: state, due, breached, running_hours, ทีมผู้รับ, `sla_status` (on_time / late / overdue / on_track / cancelled), นาฬิกาตอบกลับของเคส, `needed_by_date` (วันที่ต้องการ), `due_fixed` (ครบกำหนดตามวันนั้น) | Dashboard SLA |
 | `reporting.sla_compliance_monthly` | งานที่ปิดแล้ว รายเดือน (เวลาไทย) × ทีมผู้รับ × ประเภท: finished, on_time, late, compliance_pct | Dashboard SLA (CD-50) |
 | `reporting.request_events` | timeline ราย event + hours_since_previous (ฐานของรายงานคอขวด REQ-09) | ทั้งสาม |
 
@@ -79,7 +79,8 @@ docker compose -f infra/metabase/docker-compose.yml up -d
 
 `sla_status = 'overdue'` = ยังไม่ปิด (running/paused) **และ** เลยกำหนดแล้ว — ตัวตรวจ
 SLA บันทึก breach ไว้แล้ว หรือกำลังนับอยู่และเลย `due_at` ไปแล้ว. คำขอที่พักนาฬิกาอยู่
-ไม่นับว่าเกินกำหนดเพียงเพราะพัก (กำหนดส่งเลื่อนเมื่อกลับมานับ).
+ไม่นับว่าเกินกำหนดเพียงเพราะพัก (กำหนดส่งเลื่อนเมื่อกลับมานับ). ยกเว้น `due_fixed` (วันที่ต้องการ
+28 ธ.ค. 2569): ดู `due_at` อย่างเดียว พักอยู่ก็เกินได้ และเคยเกินแล้วเลื่อนวันออกไปไม่นับว่าเกิน.
 นิยามเดียวกันใช้ในหน้า **รายงาน SLA** (`GET /reports/sla-compliance`) — CASE ใน
 `reporting.sql` ต้องตรงกับ `SLA_STATUS_SQL` ใน `services/core-service/src/sla/sla-status.ts`
 ไม่งั้น `sla-status.spec.ts` ไม่ผ่าน. แก้ view แล้วรัน `reporting.sql` ซ้ำได้ (คอลัมน์ใหม่ต่อท้ายเสมอ).

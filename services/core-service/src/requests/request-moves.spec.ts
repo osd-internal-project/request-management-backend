@@ -19,18 +19,22 @@ const clientOf = () => ({
 const event = (type: string, data: unknown) => ({ type, data }) as never;
 
 describe('who the work moved from and to, on the timeline (23 ธ.ค. 2569)', () => {
-  it.each(['ASSIGNED', 'HANDOVER', 'TRANSFERRED', 'RECEIVER_CHANGED'])(
-    'names both ends of %s',
-    async (type) => {
-      const [moved] = await withMovedPeople(clientOf(), [
-        event(type, { from: 'u-a', to: 'u-b' }),
-      ]);
+  it.each([
+    'ASSIGNED',
+    'HANDOVER',
+    'TRANSFERRED',
+    'RECEIVER_CHANGED',
+    'HANDOVER_ACCEPTED',
+    'HANDOVER_DECLINED',
+  ])('names both ends of %s', async (type) => {
+    const [moved] = await withMovedPeople(clientOf(), [
+      event(type, { from: 'u-a', to: 'u-b' }),
+    ]);
 
-      expect(moved).toMatchObject({
-        moved: { from: people[0], to: people[1] },
-      });
-    },
-  );
+    expect(moved).toMatchObject({
+      moved: { from: people[0], to: people[1] },
+    });
+  });
 
   it('says nobody held it when it came out of a queue', async () => {
     const [moved] = await withMovedPeople(clientOf(), [

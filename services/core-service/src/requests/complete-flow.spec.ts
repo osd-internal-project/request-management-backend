@@ -102,6 +102,7 @@ function serviceWith(options: {
     {} as never,
     {
       hasPublishedMatrix: jest.fn(() => Promise.resolve(options.hasMatrix)),
+      assertRoutable: jest.fn(() => Promise.resolve()),
       openCase,
     } as never,
     {

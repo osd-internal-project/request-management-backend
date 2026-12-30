@@ -8,6 +8,7 @@
     "Idempotency-Key": "uat-bs01-<วันที่>-hold"
   },
   "body": {
-    "reason": "รอยืนยัน lead time กล้องจาก vendor"
+    "reason": "รอยืนยัน lead time กล้องจาก vendor",
+    "follow_up_date": "<วันนี้หรือหลังจากนี้ YYYY-MM-DD>"
   }
 }

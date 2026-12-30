@@ -217,7 +217,8 @@ describe('the receiver saves its form without finishing (14 ธ.ค. 2569)', () 
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
-  it.each(['submitted', 'pending_approval', 'approved', 'closed', 'cancelled'])(
+  // `pending_approval` has its own spec: pending-approval-edit.spec.ts.
+  it.each(['submitted', 'approved', 'closed', 'cancelled'])(
     'refuses a %s request',
     async (status) => {
       const { service } = serviceWith(status);

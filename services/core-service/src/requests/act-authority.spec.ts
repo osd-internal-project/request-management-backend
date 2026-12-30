@@ -132,7 +132,11 @@ describe('acting on a request needs involvement, not just a permission', () => {
     [
       'hold',
       (s: RequestsService, p: Principal) =>
-        s.hold('req-1', { reason: 'รอ vendor' }, p),
+        s.hold(
+          'req-1',
+          { reason: 'รอ vendor', follow_up_date: '2099-01-15' },
+          p,
+        ),
     ],
     ['resume', (s: RequestsService, p: Principal) => s.resume('req-1', {}, p)],
   ] as const;
@@ -167,7 +171,11 @@ describe('acting on a request needs involvement, not just a permission', () => {
     );
 
     await expect(
-      service.hold('req-1', { reason: 'รอข้อมูล' }, principal(ASSIGNEE)),
+      service.hold(
+        'req-1',
+        { reason: 'รอข้อมูล', follow_up_date: '2099-01-15' },
+        principal(ASSIGNEE),
+      ),
     ).resolves.toBeDefined();
   });
 

@@ -12,6 +12,7 @@ import { CrmConfigRepository } from '../crm/segment.repositories';
 import { thaiToday } from '../crm/vendor-costs';
 import { DomainEventsService } from '../events/domain-events.service';
 import { DOMAIN_EVENTS } from '../events/event-catalog';
+import { worksOn } from '../requests/available-actions';
 import { RequestRepository } from '../requests/request.repository';
 import { RequestsService } from '../requests/requests.service';
 import { SlaService } from '../sla/sla.service';
@@ -393,9 +394,9 @@ export class WorkOrdersService implements OnModuleInit {
     if (!actor.permissions.includes('service.asset.manage')) {
       const request = (await this.requestRows.findFirst({
         where: { id: order.requestId },
-        select: { assigneeUserId: true },
-      })) as { assigneeUserId: string | null } | null;
-      if (request?.assigneeUserId !== actor.userId) {
+        select: { assigneeUserId: true, handoverAt: true },
+      })) as { assigneeUserId: string | null; handoverAt: Date | null } | null;
+      if (!worksOn(request, actor.userId)) {
         throw new AppError(
           'FORBIDDEN',
           'บันทึกสาเหตุและวิธีแก้ได้เฉพาะผู้รับผิดชอบงาน หรือทีมบริการ',

@@ -1145,6 +1145,19 @@ model Request {
   /// v2: who holds a requester step when the requester handed it on.
   stepHolderUserId String?
 
+  /// Work handed on after it was accepted (โอนงาน/มอบหมายงาน while in_progress or
+  /// on_hold, 28 ธ.ค. 2569): set until the new holder (`assigneeUserId`) presses
+  /// รับเรื่อง; nobody works on it meanwhile. Null = not waiting for anyone.
+  handoverAt         DateTime?
+  /// Who held it before; "ไม่รับ" gives it back to them.
+  handoverFromUserId String?
+  /// Who pressed โอนงาน/มอบหมายงาน; told when it is declined or not accepted.
+  handoverByUserId   String?
+
+  /// วันติดตาม of a hold: the day the holder is reminded. Null once resumed, and
+  /// on holds older than the rule.
+  holdUntil DateTime? @db.Date
+
   /// When the requester accepted the result. `completedAt` is when the work
   /// finished; the two are different moments and the gap between them is how
   /// long an answer sat unread.
@@ -1191,6 +1204,13 @@ model Request {
   /// to the customer once and never stored.
   statusTokenHash   String?        @unique
 
+  /// วันที่ต้องการ (28 ธ.ค. 2569), the one field for `formData.needed_by_date` and
+  /// `needed_by`. Decides the deadline only where `SlaClock.dueFixed` is true.
+  neededByDate DateTime? @db.Date
+  /// The SLA rules this request was submitted under. Null = before 28 ธ.ค. 2569:
+  /// its clock, reminders and closing stay exactly as they were (`request-rules.ts`).
+  slaRules     Int?
+
   submittedAt  DateTime?
   dueAt        DateTime?
   completedAt  DateTime?
@@ -1221,6 +1241,7 @@ model Request {
   slaClock      SlaClock?
   flowVersion   RequestFlowVersion?   @relation(fields: [flowVersionId], references: [id])
   stepRuns      RequestStepRun[]
+  reminders     RequestReminder[]
 
   @@index([companyId, status])
   @@index([companyId, requesterId])
@@ -1237,6 +1258,22 @@ model Request {
   @@index([companyId, dueAt])
   @@index([refType, refId])
   @@map("requests")
+}
+
+/// A reminder already sent, so a sweep never sends it twice. One row per kind and
+/// per wait: `since` is when that wait began, so the next hold or return starts over.
+model RequestReminder {
+  id        String   @id @default(uuid())
+  companyId String
+  requestId String
+  kind      String
+  since     DateTime
+  sentAt    DateTime @default(now())
+
+  request Request @relation(fields: [requestId], references: [id])
+
+  @@unique([requestId, kind, since])
+  @@map("request_reminders")
 }
 
 /// The steps a request of one type walks inside `in_progress`, per company.
@@ -1795,7 +1832,8 @@ model SlaClock {
 
   startedAt       DateTime
   pausedAt        DateTime?
-  accumulatedMs   Int       @default(0)
+  /// BIGINT: 32 bits run out at 596 hours, which a 24x7 clock reaches in 25 days.
+  accumulatedMs   BigInt    @default(0)
   dueAt           DateTime
   state           SlaState  @default(running)
   warnedAt        DateTime?
@@ -1803,6 +1841,12 @@ model SlaClock {
   escalatedAt     DateTime?
   /// Overdue tiers already fired (`SlaConfig.escalatePercents`); 0 = none.
   escalationLevel Int       @default(0)
+  /// true = due on `Request.neededByDate`, and no pause moves it. false = the type's
+  /// SLA. Null = a clock older than the field, never re-judged by it.
+  dueFixed        Boolean?
+  /// The type's SLA as it stood at submit (`ClockTerms`), so editing the type does
+  /// not touch running work. Null = an older clock, which reads the live type.
+  terms           Json?
 
   /// CD-67 — นาฬิกาเวลาตอบกลับ แยกจากเวลาแก้ไข (`dueAt`). มีเฉพาะคำขอประเภทเคส.
   /// ตอบกลับ = ทีมผู้รับรับเรื่อง มอบหมาย หรือคอมเมนต์ครั้งแรก (ไม่นับผู้ยื่น).

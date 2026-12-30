@@ -127,6 +127,25 @@ describe('CD-298 gate buttons', () => {
     ).toEqual(['RESUME_WORK']);
   });
 
+  it("the engineer's side waits while work handed on is not accepted (28 ธ.ค. 2569)", () => {
+    const waiting = (gate: string | null) => ({
+      ...facts('in_progress', gate, null, true),
+      awaitsAcceptance: true,
+    });
+    for (const gate of [null, 'IN_PROGRESS', 'REVISION']) {
+      expect(availableActions(waiting(gate), engineer)).toEqual([]);
+    }
+    expect(canSetPhase(waiting('IN_PROGRESS'))).toBe(false);
+    // Judging the work, and asking for a change, are not the holder's.
+    expect(availableActions(waiting('APPROVAL'), approver)).toEqual([
+      'APPROVE',
+      'APPROVE_RETURN',
+    ]);
+    expect(availableActions(waiting('IN_PROGRESS'), sales)).toEqual([
+      'REQUEST_REVISION',
+    ]);
+  });
+
   it('nobody reviews or approves their own work', () => {
     const review = facts('in_progress', 'TECHNICAL_REVIEW');
     expect(availableActions(review, engineer)).toEqual([]);

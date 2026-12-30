@@ -207,7 +207,7 @@ describe('SUP-02: escalation reaches whoever is holding the work up', () => {
 
 describe('SLA warning lead time per request type (rule table 15 Dec 2026)', () => {
   type NearWhere = {
-    state: string;
+    OR: { state: string; dueFixed?: boolean }[];
     warnedAt: null;
     dueAt: { gte: Date; lt: Date };
     request: { requestType: { slaWarnHours: number | null } };
@@ -215,7 +215,8 @@ describe('SLA warning lead time per request type (rule table 15 Dec 2026)', () =
   const nearQueries = (findMany: jest.Mock): NearWhere[] =>
     (findMany.mock.calls as [{ where: Partial<NearWhere> }][])
       .map(([args]) => args.where)
-      .filter((where): where is NearWhere => 'gte' in (where.dueAt ?? {}));
+      .filter((where): where is NearWhere => 'lt' in (where.dueAt ?? {}))
+      .filter((where) => 'gte' in where.dueAt);
   const hoursAhead = (where: NearWhere) =>
     (where.dueAt.lt.getTime() - AT.getTime()) / 3_600_000;
 
@@ -252,13 +253,16 @@ describe('SLA warning lead time per request type (rule table 15 Dec 2026)', () =
     }
   });
 
-  it('rows 4, 6, 8: only a running clock is warned — paused, met and cancelled are skipped', async () => {
+  it('rows 4, 6, 8: a running clock is warned, a paused one only when its deadline is fixed; met and cancelled never', async () => {
     const { monitor, findMany } = monitorWith({ warnHours: [8] });
 
     await monitor.sweep(AT);
 
     for (const query of nearQueries(findMany)) {
-      expect(query.state).toBe('running');
+      expect(query.OR).toEqual([
+        { state: 'running' },
+        { state: 'paused', dueFixed: true },
+      ]);
     }
   });
 
@@ -343,5 +347,275 @@ describe('SUP-02: an approval step past its own deadline', () => {
       ['user-a', false],
       ['user-head-1', true],
     ]);
+  });
+});
+
+/** The sweep against rows it really filters, so a clock marked by one pass is gone from the next. */
+describe('R8 (ข้อ 2, 28 ธ.ค. 2569): warned at 75%, and the head of a team queue', () => {
+  const DUE = new Date('2026-09-28T12:20:00Z');
+
+  interface Stored {
+    id: string;
+    requestId: string;
+    state: string;
+    dueAt: Date;
+    dueFixed: boolean | null;
+    warnedAt: Date | null;
+    breachedAt: Date | null;
+    escalationLevel: number;
+    used: number;
+    request: Record<string, unknown> & { slaRules: number | null };
+  }
+
+  function clockRow(
+    overrides: Partial<Stored> = {},
+    request: Record<string, unknown> = {},
+  ): Stored {
+    const id = overrides.id ?? 'clock-1';
+    return {
+      id,
+      requestId: `req-${id}`,
+      state: 'running',
+      dueAt: DUE,
+      dueFixed: false,
+      warnedAt: null,
+      breachedAt: null,
+      escalationLevel: 0,
+      used: 80,
+      ...overrides,
+      request: {
+        id: `req-${id}`,
+        companyId: 'osd',
+        typeCode: 'IT',
+        requestNo: 'OSD-IT-0012',
+        requesterId: 'user-requester',
+        receiverUserId: null,
+        assigneeUserId: 'user-worker',
+        receiverOrgUnitId: 'ou-team',
+        slaRules: 2,
+        requestType: { slaWarnHours: null },
+        approvalCases: [],
+        ...request,
+      },
+    };
+  }
+
+  interface Where {
+    OR?: { state: string; dueFixed?: boolean }[];
+    dueAt?: { gte?: Date; lt?: Date };
+    warnedAt?: null;
+    id?: { gt: string };
+    request?: {
+      slaRules?: null | { gte: number };
+      requestType?: { slaWarnHours: number | null };
+    };
+  }
+
+  function matches(where: Where, clock: Stored): boolean {
+    const { slaRules } = clock.request;
+    const wanted = where.request?.slaRules;
+    return (
+      where.OR!.some(
+        (any) =>
+          any.state === clock.state &&
+          (any.dueFixed === undefined || any.dueFixed === clock.dueFixed),
+      ) &&
+      (!where.dueAt?.gte || clock.dueAt >= where.dueAt.gte) &&
+      (!where.dueAt?.lt || clock.dueAt < where.dueAt.lt) &&
+      (where.warnedAt !== null || clock.warnedAt === null) &&
+      (!where.id || clock.id > where.id.gt) &&
+      (!where.request?.requestType ||
+        (clock.request.requestType as { slaWarnHours: number | null })
+          .slaWarnHours === where.request.requestType.slaWarnHours) &&
+      (wanted === undefined ||
+        (wanted === null
+          ? slaRules === null
+          : slaRules !== null && slaRules >= wanted.gte))
+    );
+  }
+
+  function sweeping(rows: Stored[], leads: number[] = []) {
+    const warned: [string, unknown][] = [];
+    const breached: string[] = [];
+    const calendarOf = jest.fn(() => Promise.resolve({}));
+    const monitor = new SlaMonitorService(
+      {
+        slaClock: {
+          findMany: jest.fn(({ where, take }: { where: Where; take: number }) =>
+            Promise.resolve(
+              where.dueAt
+                ? rows
+                    .filter((row) => matches(where, row))
+                    .sort((a, b) => (a.id < b.id ? -1 : 1))
+                    .slice(0, take)
+                : [],
+            ),
+          ),
+          update: jest.fn(
+            (args: { where: { requestId: string }; data: Partial<Stored> }) => {
+              const row = rows.find(
+                (one) => one.requestId === args.where.requestId,
+              );
+              return Promise.resolve(Object.assign(row!, args.data));
+            },
+          ),
+        },
+        slaConfig: { findFirst: jest.fn(() => Promise.resolve(null)) },
+        requestType: {
+          findMany: jest.fn(() =>
+            Promise.resolve(leads.map((slaWarnHours) => ({ slaWarnHours }))),
+          ),
+        },
+        approvalStep: { findMany: jest.fn(() => Promise.resolve([])) },
+        userCompany: {
+          findFirst: jest.fn(() => Promise.resolve({ orgUnitId: 'ou-worker' })),
+        },
+        $transaction: jest.fn(() => Promise.resolve()),
+      } as never,
+      {
+        slaWarning: jest.fn(
+          (userId: string, _c, _id, _no, deadline: unknown) => {
+            warned.push([userId, deadline]);
+            return Promise.resolve();
+          },
+        ),
+        slaBreached: jest.fn((userId: string) => {
+          breached.push(userId);
+          return Promise.resolve();
+        }),
+      } as never,
+      { emit: jest.fn(() => Promise.resolve()) } as never,
+      { get: jest.fn(() => 0) } as never,
+      {
+        calendarOf,
+        percentUsed: jest.fn((_p: unknown, clock: Stored) =>
+          Promise.resolve(clock.used),
+        ),
+      } as never,
+      {
+        approverCandidatesOf: jest.fn(
+          ({ up }: { up: number }, { orgUnitId }: { orgUnitId: string }) =>
+            Promise.resolve([`head-${up}-of-${orgUnitId}`]),
+        ),
+      } as never,
+    );
+    return { monitor, warned, breached, calendarOf };
+  }
+
+  it('warns the holder once 75% is used, with the deadline it speaks of', async () => {
+    const { monitor, warned } = sweeping([clockRow({ used: 75 })]);
+
+    expect((await monitor.sweep(AT)).warned).toBe(1);
+    expect(warned).toEqual([['user-worker', { dueAt: DUE, at: AT }]]);
+
+    await monitor.sweep(AT);
+    expect(warned).toHaveLength(1);
+  });
+
+  it('says nothing at 74%, however few hours are left', async () => {
+    const { monitor, warned } = sweeping([clockRow({ used: 74 })]);
+
+    await monitor.sweep(AT);
+
+    expect(warned).toEqual([]);
+  });
+
+  it('a type with its own lead time is warned by that, not by the share', async () => {
+    const own = { requestType: { slaWarnHours: 1 } };
+    const { monitor, warned } = sweeping([clockRow({ used: 99 }, own)], [1]);
+
+    await monitor.sweep(AT);
+    expect(warned).toEqual([]);
+
+    await monitor.sweep(new Date(DUE.getTime() - 30 * 60_000));
+    expect(warned).toHaveLength(1);
+  });
+
+  it('an older request is warned 4 hours ahead whatever share is used', async () => {
+    const { monitor, warned } = sweeping([
+      clockRow({ id: 'a', used: 10, dueFixed: null }, { slaRules: null }),
+      clockRow(
+        {
+          id: 'b',
+          used: 99,
+          dueFixed: null,
+          dueAt: new Date('2026-09-28T14:01:00Z'),
+        },
+        { slaRules: null },
+      ),
+    ]);
+
+    await monitor.sweep(AT);
+
+    expect(warned).toHaveLength(1);
+  });
+
+  it('row 4: a fixed deadline is warned about and breached while on hold', async () => {
+    const row = clockRow({ state: 'paused', dueFixed: true });
+    const { monitor, warned, breached } = sweeping([row]);
+
+    await monitor.sweep(AT);
+    expect(warned).toHaveLength(1);
+
+    await monitor.sweep(new Date('2026-09-28T13:00:00Z'));
+    expect(breached).toEqual([
+      'user-worker',
+      'user-requester',
+      'head-1-of-ou-worker',
+    ]);
+    expect(row).toMatchObject({ state: 'paused', escalationLevel: 1 });
+  });
+
+  it('a counted clock on hold is neither', async () => {
+    const { monitor, warned, breached } = sweeping([
+      clockRow({ state: 'paused' }),
+    ]);
+
+    await monitor.sweep(AT);
+    await monitor.sweep(new Date('2026-09-28T13:00:00Z'));
+
+    expect([...warned, ...breached]).toEqual([]);
+  });
+
+  it('S2: in a team queue the head of the team is warned, then told of the breach', async () => {
+    const queue = { assigneeUserId: null };
+    const row = clockRow({}, queue);
+    const { monitor, warned, breached } = sweeping([row]);
+
+    await monitor.sweep(AT);
+    expect(warned.map(([userId]) => userId)).toEqual(['head-1-of-ou-team']);
+
+    row.used = 160;
+    await monitor.sweep(new Date('2026-09-28T13:00:00Z'));
+    expect(breached).toEqual([
+      'user-requester',
+      'head-1-of-ou-team',
+      'head-2-of-ou-team',
+    ]);
+  });
+
+  it('S2: an older request in a queue still tells its requester alone', async () => {
+    const { monitor, breached } = sweeping([
+      clockRow({ dueFixed: null }, { assigneeUserId: null, slaRules: null }),
+    ]);
+
+    await monitor.sweep(new Date('2026-09-28T13:00:00Z'));
+
+    expect(breached).toEqual(['user-requester']);
+  });
+
+  it('goes over every clock past the first 200, warned or not', async () => {
+    const rows = Array.from({ length: 450 }, (_, index) =>
+      clockRow({
+        id: `clock-${String(index).padStart(3, '0')}`,
+        used: index % 2 ? 80 : 10,
+      }),
+    );
+    const { monitor, warned, calendarOf } = sweeping(rows);
+
+    expect((await monitor.sweep(AT)).warned).toBe(225);
+    expect(warned).toHaveLength(225);
+    // one company, one calendar read
+    expect(calendarOf).toHaveBeenCalledTimes(1);
   });
 });
