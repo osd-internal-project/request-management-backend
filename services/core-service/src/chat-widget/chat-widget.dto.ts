@@ -67,6 +67,19 @@ export class SaveChatWidgetDto {
   sort_order?: number;
 }
 
+/** One chat a person adds for themselves; its address is the company's. */
+export class SaveMyChatWidgetDto {
+  @ApiProperty({ example: 'สรุปงานประจำวัน' })
+  @IsString()
+  @MaxLength(100)
+  name!: string;
+
+  @ApiProperty({ description: 'public id ของ widget ใน LibreChat' })
+  @IsString()
+  @MaxLength(100)
+  public_id!: string;
+}
+
 /** The chats added to one org unit — replaces the unit's active set. */
 export class SaveChatWidgetGroupDto {
   @ApiProperty({ type: [String] })
