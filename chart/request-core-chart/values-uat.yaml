@@ -21,6 +21,8 @@ configmap:
   LINE_PUBLIC_URL: "https://ctd-uat.osd.co.th"
   PDPA_MODE: "mock"
   METABASE_SITE_URL: ""
+  # Address of the chats people add for themselves in the AI panel.
+  AIYARA_WIDGET_URL: "https://aiyara.osd.co.th"
 
 autoscaling:
   enabled: false
