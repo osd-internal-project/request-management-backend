@@ -20,22 +20,60 @@ import {
   SaveChatWidgetDto,
   SaveChatWidgetGroupDto,
   SaveChatWidgetGroupsDto,
+  SaveMyChatWidgetDto,
 } from './chat-widget.dto';
 import { ChatWidgetService } from './chat-widget.service';
+import { UserChatWidgetService } from './user-chat-widget.service';
 
 @ApiTags('chat-widget')
 @ApiBearerAuth()
 @Controller('chat-widget')
 export class ChatWidgetController {
-  constructor(private readonly widget: ChatWidgetService) {}
+  constructor(
+    private readonly widget: ChatWidgetService,
+    private readonly mine: UserChatWidgetService,
+  ) {}
 
   @ApiOperation({
-    summary: 'chat ที่ผู้ใช้เปิดได้ (org + group ของตน) และตัวเริ่มต้น',
+    summary:
+      'chat ที่ผู้ใช้เปิดได้ (org + group ของตน + ที่เพิ่มเอง) และตัวเริ่มต้น',
   })
   @Get('runtime')
   @Authenticated()
   runtime(@CurrentPrincipal() principal: Principal) {
     return this.widget.runtime(principal);
+  }
+
+  @ApiOperation({ summary: 'เพิ่ม chat ของตัวเอง (เห็นคนเดียว)' })
+  @Post('mine')
+  @Authenticated()
+  createMine(
+    @Body() dto: SaveMyChatWidgetDto,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.mine.create(principal, dto);
+  }
+
+  @ApiOperation({ summary: 'แก้ chat ของตัวเอง' })
+  @Put('mine/:id')
+  @Authenticated()
+  updateMine(
+    @Param('id') id: string,
+    @Body() dto: SaveMyChatWidgetDto,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.mine.update(principal, id, dto);
+  }
+
+  @ApiOperation({ summary: 'ลบ chat ของตัวเอง' })
+  @Delete('mine/:id')
+  @HttpCode(204)
+  @Authenticated()
+  async removeMine(
+    @Param('id') id: string,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    await this.mine.remove(principal, id);
   }
 
   @ApiOperation({ summary: 'chat ทั้งหมดของบริษัท (รวมที่ปิดอยู่)' })

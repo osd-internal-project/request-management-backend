@@ -7,7 +7,12 @@ import {
   PrismaTransactionService,
 } from '@request-management/share';
 import type { Principal, TxOption } from '@request-management/share';
-import { chooseDefault, widgetOrigin } from './chat-widget-rules';
+import {
+  chooseDefault,
+  MY_CHAT_LIMIT,
+  personalHost,
+  widgetOrigin,
+} from './chat-widget-rules';
 import {
   ReorderChatWidgetsDto,
   SaveChatWidgetDto,
@@ -15,6 +20,7 @@ import {
   SaveChatWidgetGroupsDto,
 } from './chat-widget.dto';
 import { ChatWidgetSettingRepository } from './chat-widget.repository';
+import { UserChatWidgetRepository } from './user-chat-widget.repository';
 
 function toOption(row: ChatWidgetSetting) {
   return {
@@ -61,19 +67,38 @@ function snapshot(row: ChatWidgetSetting) {
 export class ChatWidgetService {
   constructor(
     private readonly widgets: ChatWidgetSettingRepository,
+    private readonly personal: UserChatWidgetRepository,
     private readonly transactions: PrismaTransactionService,
     private readonly audit: AuditWriter,
   ) {}
 
-  /** The chats this user may open and the one the panel starts on. */
+  /**
+   * The chats this user may open and the one the panel starts on. Their own
+   * chats come last, on the org default's address; without one there are none.
+   */
   async runtime(actor: Principal) {
     const depthOf = await this.widgets.ancestorDepths(actor.orgUnitId);
     const visible = await this.widgets.findVisible(actor.activeCompanyId, [
       ...depthOf.keys(),
     ]);
+    const host = personalHost(visible);
+    const mine = host
+      ? await this.personal.findMine(actor.activeCompanyId, actor.userId)
+      : [];
     return {
-      widgets: visible.map(toOption),
+      widgets: [
+        ...visible.map((row) => ({ ...toOption(row), personal: false })),
+        ...mine.map((row) => ({
+          id: row.id,
+          name: row.name,
+          http_url: host?.httpUrl ?? null,
+          https_url: host?.httpsUrl ?? null,
+          public_id: row.publicId,
+          personal: true,
+        })),
+      ],
       default_id: chooseDefault(visible, depthOf),
+      personal: { available: host !== null, limit: MY_CHAT_LIMIT },
     };
   }
 

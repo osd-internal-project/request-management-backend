@@ -64,12 +64,16 @@ function harness(existing: ReturnType<typeof row> | null = row()) {
   const transactions = {
     execute: jest.fn((fn: (prisma: unknown) => unknown) => fn({})),
   };
+  const personal = {
+    findMine: jest.fn(() => Promise.resolve([] as unknown[])),
+  };
   const service = new ChatWidgetService(
     widgets as never,
+    personal as never,
     transactions as never,
     audit as never,
   );
-  return { service, widgets, audit };
+  return { service, widgets, personal, audit };
 }
 
 const valid = {
@@ -89,6 +93,41 @@ describe('ChatWidgetService — org', () => {
       default_id: 'w1',
     });
     expect(widgets.findVisible).toHaveBeenCalledWith('osd', ['team', 'dept']);
+  });
+
+  it("runtime adds the person's own chats last, on the org default's address", async () => {
+    const { service, widgets, personal } = harness();
+    widgets.findVisible.mockResolvedValue([
+      { ...row({ isDefault: true, httpsUrl: 'https://ai.test' }), groups: [] },
+    ]);
+    personal.findMine.mockResolvedValue([
+      { id: 'm1', name: 'ของฉัน', publicId: 'mine' },
+    ]);
+    await expect(service.runtime(admin)).resolves.toMatchObject({
+      widgets: [
+        { id: 'w1', personal: false },
+        {
+          id: 'm1',
+          public_id: 'mine',
+          http_url: 'http://192.168.31.52',
+          https_url: 'https://ai.test',
+          personal: true,
+        },
+      ],
+      default_id: 'w1',
+      personal: { available: true, limit: 5 },
+    });
+    expect(personal.findMine).toHaveBeenCalledWith('osd', 'u-admin');
+  });
+
+  it('runtime offers no own chats without an org default', async () => {
+    const { service, widgets, personal } = harness();
+    widgets.findVisible.mockResolvedValue([{ ...row(), groups: [] }]);
+    await expect(service.runtime(admin)).resolves.toMatchObject({
+      widgets: [{ id: 'w1' }],
+      personal: { available: false },
+    });
+    expect(personal.findMine).not.toHaveBeenCalled();
   });
 
   it('stores trimmed values and origins, and audits the create', async () => {
