@@ -288,6 +288,7 @@ export class CallLogsService {
         row,
         { status: 'closed', closedAt: new Date(), followUpAt: null },
         option,
+        row.updatedAt,
       );
       const opened = await this.tickets.open(
         actor,
@@ -318,7 +319,13 @@ export class CallLogsService {
 
     await this.transactions.execute(async (prisma) => {
       const option = { prisma };
-      await this.move(actor, before, { ...data, result }, option);
+      await this.move(
+        actor,
+        before,
+        { ...data, result },
+        option,
+        before.updatedAt,
+      );
       const after = await this.reader.require(actor, id, option);
       const changes = changesBetween(
         facts,
@@ -397,6 +404,7 @@ export class CallLogsService {
       throw new AppError('CONFLICT', 'ยกเลิกแล้ว จึงเพิ่มความเห็นไม่ได้');
     await this.transactions.execute(async (prisma) => {
       const option = { prisma };
+      await this.move(actor, row, {}, option);
       await this.comments.create(
         { data: { callLogId: id, authorId: actor.userId, body } },
         option,
@@ -418,6 +426,8 @@ export class CallLogsService {
     row: Pick<CallLogRow, 'id' | 'companyId' | 'status' | 'followUpAt'>,
     data: Prisma.CallLogUncheckedUpdateManyInput,
     option: Tx,
+    /** ใส่เมื่อเขียนจากค่าที่อ่านมา: มีคนแก้ใบนี้หลังจากอ่านก็ได้ 409. */
+    unchangedSince?: Date,
   ): Promise<void> {
     const { count } = await this.callLogs.updateMany(
       {
@@ -426,6 +436,7 @@ export class CallLogsService {
           companyId: row.companyId,
           status: row.status,
           followUpAt: row.followUpAt,
+          updatedAt: unchangedSince,
         },
         data: { ...data, updatedBy: actor.userId },
       },

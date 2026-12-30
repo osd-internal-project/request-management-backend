@@ -21,7 +21,7 @@ export interface TicketTeam {
   code: string;
   name: string;
   head: Person | null;
-  /** สมาชิกประจำจากผังองค์กร. */
+  /** สมาชิกประจำจากผังองค์กร รวมหน่วยย่อยใต้ทีม. */
   members: Person[];
   /** สมาชิกเพิ่ม ใช้กับ Ticket เท่านั้น. */
   extraMembers: Person[];
@@ -34,7 +34,7 @@ interface UnitRow {
   code: string;
   name: string;
   manager: (Person & { status: string }) | null;
-  companyMembers: { user: Person }[];
+  members: Person[];
   ticketMembers: { user: Person }[];
 }
 
@@ -69,7 +69,7 @@ export class TicketTeamsService {
       const [unit] = await this.read(companyId, orgUnitId, option);
       if (!unit) throw new AppError('NOT_FOUND', 'ไม่พบทีมที่ระบุ');
 
-      const primary = new Set(unit.companyMembers.map((row) => row.user.id));
+      const primary = new Set(unit.members.map(({ id }) => id));
       const already = userIds.filter((id) => primary.has(id));
       if (already.length) {
         throw new AppError(
@@ -136,7 +136,7 @@ export class TicketTeamsService {
     option?: TxOption,
   ): Promise<UnitRow[]> {
     const working = { status: 'ACTIVE' as const };
-    return (await this.units.findMany(
+    const units = (await this.units.findMany(
       {
         where: { companyId, kind: 'TEAM', active: true, ...(id ? { id } : {}) },
         select: {
@@ -144,11 +144,6 @@ export class TicketTeamsService {
           code: true,
           name: true,
           manager: { select: { ...PERSON, status: true } },
-          companyMembers: {
-            where: { user: working },
-            select: { user: { select: PERSON } },
-            orderBy: { user: { displayName: 'asc' } },
-          },
           ticketMembers: {
             where: { user: { ...working, companies: { some: { companyId } } } },
             select: { user: { select: PERSON } },
@@ -158,7 +153,32 @@ export class TicketTeamsService {
         orderBy: { name: 'asc' },
       },
       option,
-    )) as unknown as UnitRow[];
+    )) as unknown as Omit<UnitRow, 'members'>[];
+
+    // คนนั่งอยู่ที่หน่วยย่อยใต้ทีมก็เป็นคนของทีม เหมือนตอนแจ้งเตือน
+    const under = await this.units.subtreesOf(units.map((unit) => unit.id));
+    const inUnit = { companyId, orgUnitId: { in: [...under.values()].flat() } };
+    const people = (await this.people.findMany(
+      {
+        where: { ...working, companies: { some: inUnit } },
+        select: {
+          ...PERSON,
+          companies: { where: inUnit, select: { orgUnitId: true } },
+        },
+        orderBy: { displayName: 'asc' },
+      },
+      option,
+    )) as unknown as (Person & { companies: { orgUnitId: string }[] })[];
+    return units.map((unit) => ({
+      ...unit,
+      members: people
+        .filter(({ companies }) =>
+          companies.some(({ orgUnitId }) =>
+            under.get(unit.id)?.includes(orgUnitId),
+          ),
+        )
+        .map(({ id, displayName }) => ({ id, displayName })),
+    }));
   }
 }
 
@@ -167,7 +187,7 @@ function toTeam(unit: UnitRow): TicketTeam {
     unit.manager?.status === 'ACTIVE'
       ? { id: unit.manager.id, displayName: unit.manager.displayName }
       : null;
-  const members = unit.companyMembers.map((row) => row.user);
+  const { members } = unit;
   const primary = new Set(members.map((person) => person.id));
   // คนที่ถูกย้ายเข้ามาเป็นสมาชิกประจำทีหลัง ไม่ต้องนับสองครั้ง
   const extraMembers = unit.ticketMembers

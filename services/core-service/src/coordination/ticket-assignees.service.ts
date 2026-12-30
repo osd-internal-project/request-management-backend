@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { AppError, Principal } from '@request-management/share';
 import { CompanyMemberRepository } from '../access/company-member.repository';
+import { holdersOf } from './permission-holders';
 import { TicketTeamsService } from './ticket-teams.service';
 import type { TicketAssigneeDto } from './tickets.dto';
 
@@ -83,17 +84,7 @@ export class TicketAssigneesService {
     return (await this.people.findMany({
       where: {
         ...(ids ? { id: { in: [...ids] } } : {}),
-        status: 'ACTIVE',
-        companies: { some: { companyId } },
-        roles: {
-          some: {
-            companyId,
-            role: {
-              active: true,
-              permissions: { some: { permissionCode: 'ticket.work' } },
-            },
-          },
-        },
+        ...holdersOf(companyId, 'ticket.work'),
       },
       orderBy: { displayName: 'asc' },
       select: {

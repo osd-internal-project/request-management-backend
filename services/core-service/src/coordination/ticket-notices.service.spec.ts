@@ -34,7 +34,10 @@ const taken = {
 };
 const queued = { ...taken, assigneeUserId: null, assignee: null };
 
-function build(ticket: object = taken, { enabled = true, gone = '' } = {}) {
+function build(
+  ticket: object = taken,
+  { enabled = true, gone = '', closedHead = '' } = {},
+) {
   const ticketNotice = jest.fn(
     (_users: string[], _company: string, _id: string, ..._rest: unknown[]) =>
       Promise.resolve(),
@@ -51,16 +54,18 @@ function build(ticket: object = taken, { enabled = true, gone = '' } = {}) {
       descendantIdsOf: (unit: string) => Promise.resolve([unit]),
       findMany: ({ where }: { where: { id: { in: string[] } } }) =>
         Promise.resolve(
-          where.id.in.map((id) => ({ id, managerUserId: HEADS[id] ?? null })),
+          where.id.in
+            .filter((id) => HEADS[id] && HEADS[id] !== closedHead)
+            .map((id) => ({ id, managerUserId: HEADS[id] })),
         ),
     } as never,
     {
       orgUnitIdOf: (user: string) =>
         Promise.resolve(['opener', 'bossCrm'].includes(user) ? 'crm' : 'noc'),
       idsInUnits: () => Promise.resolve(['worker', 'mate']),
-      findActiveByIds: (ids: string[]) =>
+      findMany: ({ where }: { where: { id: { in: string[] } } }) =>
         Promise.resolve(
-          ids
+          where.id.in
             .filter((id) => id !== gone)
             .map((id) => ({ id, displayName: id })),
         ),
@@ -143,6 +148,13 @@ describe('ใครได้แจ้งเตือนเมื่อเกิ�
     await expect(
       told('commented', 'x', { ...taken, assigneeUserId: 'opener' }),
     ).resolves.toEqual(['bossCrm', 'bossNoc', 'opener']);
+  });
+
+  it('หัวหน้าทีมถูกปิดบัญชี ส่งหัวหน้าระดับถัดไปแทน', async () => {
+    const { service } = build(queued, { closedHead: 'bossNoc' });
+    await expect(
+      service.reminderRecipients('t', 'osd', 'ticket.overdue'),
+    ).resolves.toEqual([{ id: 'exec', displayName: 'exec' }]);
   });
 
   it('คนที่ออกแล้วไม่ได้ ปิดกติกาแล้วไม่ส่ง และส่งไม่สำเร็จไม่ทำให้งานล้ม', async () => {

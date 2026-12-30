@@ -386,6 +386,7 @@ export class TicketsService {
           onsiteContact: dto.onsite_contact ?? null,
         },
         option,
+        before.updatedAt,
       );
       const clock = before.slaClock;
       const budget = job
@@ -562,9 +563,11 @@ export class TicketsService {
         'CONFLICT',
         `${row.status === 'cancelled' ? 'ยกเลิก' : 'ปิด'}แล้ว จึงเพิ่มความเห็นไม่ได้`,
       );
-    await this.transactions.execute((prisma) =>
-      this.addComment(actor, id, body, { prisma }),
-    );
+    await this.transactions.execute(async (prisma) => {
+      const option = { prisma };
+      await this.move(actor, row, {}, option);
+      await this.addComment(actor, id, body, option);
+    });
     await this.notices.happened(actor, id, 'commented', body);
     return this.reader.detail(actor, id);
   }
@@ -575,6 +578,8 @@ export class TicketsService {
     row: Pick<TicketRow, 'id' | 'companyId' | 'status' | 'assigneeUserId'>,
     data: Change,
     option: Tx,
+    /** ใส่เมื่อเขียนจากค่าที่อ่านมา: มีคนแก้ใบนี้หลังจากอ่านก็ได้ 409. */
+    unchangedSince?: Date,
   ): Promise<void> {
     const { count } = await this.tickets.updateMany(
       {
@@ -583,6 +588,7 @@ export class TicketsService {
           companyId: row.companyId,
           status: row.status,
           assigneeUserId: row.assigneeUserId,
+          updatedAt: unchangedSince,
         },
         data: { ...data, updatedBy: actor.userId },
       },

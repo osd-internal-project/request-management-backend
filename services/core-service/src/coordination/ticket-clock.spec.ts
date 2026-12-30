@@ -174,6 +174,18 @@ describe('นาฬิกาของ Ticket', () => {
     expect(read(entries, { coverage: '8' }).dueAt).toEqual(at(22, '16:00'));
   });
 
+  it('เพิ่มวันหยุดหลังเปิดใบ: ป้ายเกินกับเวลาที่เหลือยังตรงกัน', () => {
+    const over = { coverage: '8', budgetHours: 8 } as const;
+    const entries = history(OPENED);
+    // ครบ 22 ธ.ค. 09:00 แล้ววันที่ 21 ถูกตั้งเป็นวันหยุดทีหลัง
+    const later = clockView(
+      { ...plan(over), ...read(entries, over) },
+      { ...calendar, holidays: ['2026-12-21'] },
+      at(22, '11:00'),
+    );
+    expect(later).toMatchObject({ late: true, leftMs: -2 * 3_600_000 });
+  });
+
   it('ใกล้ครบเมื่อใช้ไป 75% และเกินเมื่อพ้นกำหนด', () => {
     const near = (time: string) => view(history(OPENED), at(21, time)).near;
     expect(near('13:29')).toBe(false);

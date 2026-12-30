@@ -11,6 +11,7 @@ import {
 import { NotificationRulesService } from '../notifications/notification-rules.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { TicketRepository } from './coordination.repositories';
+import { holdersOf } from './permission-holders';
 import { TicketAssigneesService } from './ticket-assignees.service';
 import { durationText, type DueReminder } from './ticket-reminders';
 import { TicketTeamMemberRepository } from './ticket-team-member.repository';
@@ -188,7 +189,7 @@ export class TicketNoticesService {
     };
   }
 
-  /** คนที่ยังทำงานอยู่ในบริษัท คนละหนึ่งครั้ง. */
+  /** คนที่เปิดอ่าน Ticket ได้ คนละหนึ่งครั้ง. */
   private async resolve(
     ticket: Facts,
     parties: readonly Party[],
@@ -234,7 +235,14 @@ export class TicketNoticesService {
     const ids = (await Promise.all(parties.map(idsOf)))
       .flat()
       .filter((id): id is string => Boolean(id));
-    return this.people.findActiveByIds([...new Set(ids)], companyId);
+    return await this.people.findMany({
+      where: {
+        id: { in: [...new Set(ids)] },
+        ...holdersOf(companyId, 'ticket.read'),
+      },
+      select: { id: true, displayName: true },
+      orderBy: { displayName: 'asc' },
+    });
   }
 
   /** หัวหน้าไล่ขึ้นจากหน่วยนี้ ไม่นับตัวเอง. */
@@ -251,13 +259,17 @@ export class TicketNoticesService {
     return [...new Set(heads)].filter((id) => id !== self);
   }
 
-  /** หัวหน้าของแต่ละหน่วยตามลำดับที่ให้มา หน่วยที่ไม่มีหัวหน้าข้าม. */
+  /** หัวหน้าของแต่ละหน่วยตามลำดับที่ให้มา ข้ามหน่วยที่ไม่มีหัวหน้าหรือหัวหน้าถูกปิดบัญชี. */
   private async managersOf(
     unitIds: readonly string[],
     companyId: string,
   ): Promise<string[]> {
     const units = (await this.units.findMany({
-      where: { companyId, id: { in: [...unitIds] } },
+      where: {
+        companyId,
+        id: { in: [...unitIds] },
+        manager: { status: 'ACTIVE' },
+      },
       select: { id: true, managerUserId: true },
     })) as unknown as { id: string; managerUserId: string | null }[];
     const headOf = new Map(units.map((unit) => [unit.id, unit.managerUserId]));

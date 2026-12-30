@@ -103,7 +103,10 @@ export interface StoredClock {
   result: string | null;
 }
 
-/** สิ่งที่หน้าจอใช้เขียนป้ายเวลา. */
+/**
+ * สิ่งที่หน้าจอใช้เขียนป้ายเวลา. เวลาที่เหลือวัดจาก `dueAt` ที่เก็บไว้ ป้าย "เกิน"
+ * กับตัวเลขจึงตรงกันเสมอแม้แก้วันหยุดทีหลัง.
+ */
 export function clockView(
   clock: StoredClock,
   calendar: WorkingCalendar,
@@ -114,9 +117,12 @@ export function clockView(
   const hours = Number(clock.budgetHours.toString());
   const at = state === 'running' ? now : (clock.pausedAt ?? now);
   const budgetMs = hours * HOUR_MS;
-  const usedMs =
-    workingMsBetween(clock.startAt, at, calendar, COVERAGE[coverage]) -
-    Number(clock.accumulatedMs);
+  const between = (from: Date, to: Date) =>
+    workingMsBetween(from, to, calendar, COVERAGE[coverage]);
+  const leftMs =
+    at > clock.dueAt
+      ? 0 - between(clock.dueAt, at)
+      : between(latest(at, clock.startAt), clock.dueAt);
   const late = clock.result ? clock.result === 'late' : at > clock.dueAt;
   const waiting = state === 'running' && clock.startAt > now;
   return {
@@ -126,10 +132,14 @@ export function clockView(
     startAt: clock.startAt,
     dueAt: clock.dueAt,
     /** เวลาทำงานที่เหลือ ติดลบเมื่อเกิน. */
-    leftMs: budgetMs - usedMs,
+    leftMs,
     /** ยังไม่ถึงวันนัด. */
     waiting,
-    near: state === 'running' && !waiting && !late && usedMs >= budgetMs * NEAR,
+    near:
+      state === 'running' &&
+      !waiting &&
+      !late &&
+      leftMs <= budgetMs * (1 - NEAR),
     late,
     result: clock.result as 'met' | 'late' | null,
   };

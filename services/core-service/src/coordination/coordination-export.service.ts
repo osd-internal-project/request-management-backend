@@ -175,8 +175,13 @@ export class CoordinationExportService {
       this.reader.calendar(actor.activeCompanyId),
     ]);
     const now = new Date();
-    const slaOf = (row: TicketExport) =>
-      row.slaClock && clockView(row.slaClock, calendar, now);
+    const slas = new Map(
+      rows.map((row) => [
+        row,
+        row.slaClock && clockView(row.slaClock, calendar, now),
+      ]),
+    );
+    const slaOf = (row: TicketExport) => slas.get(row) ?? null;
     const columns: Columns<TicketExport> = [
       ['เลข', (row) => row.ticketNo],
       ['หัวเรื่อง', (row) => row.subject],

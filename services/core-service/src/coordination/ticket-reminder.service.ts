@@ -35,6 +35,8 @@ const DEFAULT_INTERVAL_MS = 60_000;
 const BATCH = 200;
 /** ชื่อบนไทม์ไลน์ ที่เหลือบอกเป็นจำนวน. */
 const NAMES_SHOWN = 5;
+/** ไม่มีใครให้ส่ง (ยังไม่ตั้งหัวหน้าหรือสิทธิ์) ลองหาใหม่ทุกเท่านี้ ไม่ใช่ทุกนาที. */
+const NOBODY_RETRY_MS = 15 * 60_000;
 
 const WATCHED = {
   id: true,
@@ -70,6 +72,9 @@ interface RemindedData {
 export class TicketReminderService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(TicketReminderService.name);
   private timer: NodeJS.Timeout | null = null;
+  private sweeping = false;
+  /** `ใบ กติกา` ที่ไม่มีใครให้ส่ง → ลองใหม่ได้เมื่อไร. */
+  private readonly nobody = new Map<string, number>();
 
   constructor(
     private readonly companies: CompanyRepository,
@@ -89,7 +94,7 @@ export class TicketReminderService implements OnModuleInit, OnModuleDestroy {
       DEFAULT_INTERVAL_MS;
     if (interval <= 0) return;
     this.timer = setInterval(
-      backgroundTick(this.logger, 'Ticket reminders', () => this.sweep()),
+      backgroundTick(this.logger, 'Ticket reminders', () => this.tick()),
       interval,
     );
     this.timer.unref?.();
@@ -100,10 +105,23 @@ export class TicketReminderService implements OnModuleInit, OnModuleDestroy {
     this.timer = null;
   }
 
+  /** รอบก่อนยังไม่จบก็ข้ามรอบนี้. */
+  private async tick(): Promise<void> {
+    if (this.sweeping) return;
+    this.sweeping = true;
+    try {
+      await this.sweep();
+    } finally {
+      this.sweeping = false;
+    }
+  }
+
   async sweep(now: Date = new Date()): Promise<{ reminded: number }> {
     const companies = (await this.companies.findMany({
       select: { id: true },
     })) as unknown as { id: string }[];
+    for (const [key, until] of this.nobody)
+      if (until <= now.getTime()) this.nobody.delete(key);
     let reminded = 0;
     for (const { id } of companies) reminded += await this.company(id, now);
     return { reminded };
@@ -153,14 +171,19 @@ export class TicketReminderService implements OnModuleInit, OnModuleDestroy {
     now: Date,
   ): Promise<boolean> {
     const { id, companyId } = row;
+    const key = `${id} ${reminder.code}`;
+    if (this.nobody.has(key)) return false;
     try {
       const people = await this.notices.reminderRecipients(
         id,
         companyId,
         reminder.code,
       );
-      if (!people.length || !(await this.claim(row, reminder, people, now)))
+      if (!people.length) {
+        this.nobody.set(key, now.getTime() + NOBODY_RETRY_MS);
         return false;
+      }
+      if (!(await this.claim(row, reminder, people, now))) return false;
       await this.notices.remind(id, companyId, reminder, people);
       return true;
     } catch (error) {
@@ -250,7 +273,11 @@ function factsOf(
     status: row.status as TicketStatus,
     since: at(({ toStatus }) => toStatus !== null) ?? row.createdAt,
     appointmentAt: row.appointmentAt,
-    clock: row.slaClock && clockView(row.slaClock, calendar, now),
+    // งานพักและงานที่เสร็จเตือนจาก `since` ไม่ใช้นาฬิกา
+    clock:
+      row.slaClock?.state === 'running'
+        ? clockView(row.slaClock, calendar, now)
+        : null,
     // `due_at` เปลี่ยนจากการแก้เมื่อแก้งานหรือวันนัดเท่านั้น
     replannedAt: at(
       ({ type, data }) =>

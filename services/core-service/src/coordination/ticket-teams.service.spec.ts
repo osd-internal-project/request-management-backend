@@ -5,9 +5,21 @@ const actor = { userId: 'admin', activeCompanyId: 'osd' } as Principal;
 const person = (id: string) => ({ id, displayName: id });
 const user = (id: string) => ({ user: person(id) });
 
-function build(unit: object | null, active: string[] = []) {
+/** `desk` เป็นหน่วยย่อยใต้ทีม `noc`. */
+const seated = (id: string, orgUnitId: string) => ({
+  ...person(id),
+  companies: [{ orgUnitId }],
+});
+
+function build(
+  unit: object | null,
+  active: string[] = [],
+  seats = [seated('primary', 'noc')],
+) {
   const units = {
     findMany: jest.fn(() => Promise.resolve(unit ? [unit] : [])),
+    subtreesOf: (ids: string[]) =>
+      Promise.resolve(new Map(ids.map((id) => [id, [id, 'desk']]))),
   };
   const members = {
     idsInTeam: jest.fn(() => Promise.resolve(['old', 'suspended'])),
@@ -17,6 +29,7 @@ function build(unit: object | null, active: string[] = []) {
   const service = new TicketTeamsService(
     units as never,
     {
+      findMany: () => Promise.resolve(seats),
       findActiveByIds: (ids: string[]) =>
         Promise.resolve(ids.filter((id) => active.includes(id)).map(person)),
     } as never,
@@ -32,7 +45,6 @@ const noc = {
   code: 'NOC',
   name: 'NOC',
   manager: null,
-  companyMembers: [user('primary')],
   ticketMembers: [user('old')],
 };
 
@@ -55,14 +67,28 @@ describe('ทีมของ Ticket', () => {
   });
 
   it('ทีมว่างเมื่อไม่มีทั้งหัวหน้าที่ใช้งานอยู่และสมาชิก', async () => {
-    const { service } = build({
-      ...noc,
-      manager: { ...person('boss'), status: 'SUSPENDED' },
-      companyMembers: [],
-      ticketMembers: [],
-    });
+    const { service } = build(
+      {
+        ...noc,
+        manager: { ...person('boss'), status: 'SUSPENDED' },
+        ticketMembers: [],
+      },
+      [],
+      [],
+    );
     await expect(service.list(actor)).resolves.toMatchObject([
       { head: null, empty: true },
+    ]);
+  });
+
+  it('คนที่นั่งอยู่หน่วยย่อยใต้ทีมนับเป็นสมาชิกประจำ', async () => {
+    const { service } = build(
+      { ...noc, ticketMembers: [] },
+      [],
+      [seated('sub', 'desk')],
+    );
+    await expect(service.list(actor)).resolves.toMatchObject([
+      { members: [person('sub')], empty: false },
     ]);
   });
 

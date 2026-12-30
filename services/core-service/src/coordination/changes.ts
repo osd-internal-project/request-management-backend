@@ -5,10 +5,15 @@ export interface Change {
 }
 
 /**
- * บอกแค่ว่าแก้ ไม่เก็บค่า: รายละเอียดและผลลัพธ์ยาวเกินไทม์ไลน์ ส่วนเลขสัญญาบางฉบับ
- * เป็นความลับที่ผู้อ่านไทม์ไลน์อาจไม่มีสิทธิ์เห็น.
+ * บอกแค่ว่าแก้ ไม่เก็บค่า: รายละเอียดและผลลัพธ์ยาวเกินไทม์ไลน์ ส่วนสัญญาและ
+ * อุปกรณ์มีสิทธิ์ของตัวเองที่ผู้อ่านไทม์ไลน์อาจไม่มี.
  */
-const VALUE_HIDDEN: readonly string[] = ['detail', 'result', 'contract'];
+const VALUE_HIDDEN: readonly string[] = [
+  'detail',
+  'result',
+  'contract',
+  'asset',
+];
 
 /** เทียบค่าที่คนอ่านของทุกช่องก่อนและหลังแก้ ใช้ทั้ง Call log และ Ticket. */
 export function changesBetween<Facts extends object>(

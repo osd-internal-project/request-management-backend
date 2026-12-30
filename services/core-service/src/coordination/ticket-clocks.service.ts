@@ -107,20 +107,30 @@ export class TicketClocksService {
   }
 
   /**
-   * ใบที่ใกล้ครบหรือเกินกำหนด. คิดในหน่วยเวลาทำการซึ่งฐานข้อมูลคำนวณไม่ได้
-   * จึงอ่านเฉพาะนาฬิกาที่ยังไม่หยุดของใบที่ผ่านตัวกรองอื่นแล้ว.
+   * ใบที่ใกล้ครบหรือเกินกำหนด ของใบที่ผ่านตัวกรองอื่นแล้ว. "เกิน" เทียบเวลาที่เก็บไว้
+   * ส่วน "ใกล้ครบ" คิดในหน่วยเวลาทำการซึ่งฐานข้อมูลคำนวณไม่ได้.
    */
   async idsDue(
     ticket: Prisma.TicketWhereInput,
     due: 'near' | 'late',
     calendar: WorkingCalendar,
   ): Promise<string[]> {
-    const clocks = (await this.clocks.findMany({
-      where: { state: { in: ['running', 'paused'] }, ticket },
-    })) as unknown as (StoredClock & { ticketId: string })[];
     const now = new Date();
+    const where: Prisma.TicketSlaClockWhereInput =
+      due === 'late'
+        ? {
+            OR: [{ state: 'running', dueAt: { lt: now } }, { state: 'paused' }],
+          }
+        : { state: 'running', startAt: { lte: now }, dueAt: { gte: now } };
+    const clocks = (await this.clocks.findMany({
+      where: { ...where, ticket },
+    })) as unknown as (StoredClock & { ticketId: string })[];
     return clocks
-      .filter((clock) => clockView(clock, calendar, now)[due])
+      .filter((clock) =>
+        due === 'late'
+          ? (clock.pausedAt ?? now) > clock.dueAt
+          : clockView(clock, calendar, now).near,
+      )
       .map((clock) => clock.ticketId);
   }
 
