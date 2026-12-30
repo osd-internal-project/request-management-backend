@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import type { ChatWidgetSetting } from '@prisma/client';
 import {
   AppError,
@@ -10,9 +11,9 @@ import type { Principal, TxOption } from '@request-management/share';
 import {
   chooseDefault,
   MY_CHAT_LIMIT,
-  personalHost,
   widgetOrigin,
 } from './chat-widget-rules';
+import type { AiyaraAddress } from './chat-widget-rules';
 import {
   ReorderChatWidgetsDto,
   SaveChatWidgetDto,
@@ -70,35 +71,38 @@ export class ChatWidgetService {
     private readonly personal: UserChatWidgetRepository,
     private readonly transactions: PrismaTransactionService,
     private readonly audit: AuditWriter,
+    private readonly config: ConfigService,
   ) {}
 
   /**
    * The chats this user may open and the one the panel starts on. Their own
-   * chats come last, on the org default's address; without one there are none.
+   * chats come last and need no company chat: their address is the env's.
    */
   async runtime(actor: Principal) {
     const depthOf = await this.widgets.ancestorDepths(actor.orgUnitId);
     const visible = await this.widgets.findVisible(actor.activeCompanyId, [
       ...depthOf.keys(),
     ]);
-    const host = personalHost(visible);
-    const mine = host
-      ? await this.personal.findMine(actor.activeCompanyId, actor.userId)
-      : [];
+    const mine = await this.personal.findMine(
+      actor.activeCompanyId,
+      actor.userId,
+    );
+    const address = this.config.getOrThrow<AiyaraAddress>(
+      'chatWidget.personalAddress',
+    );
     return {
       widgets: [
         ...visible.map((row) => ({ ...toOption(row), personal: false })),
         ...mine.map((row) => ({
           id: row.id,
           name: row.name,
-          http_url: host?.httpUrl ?? null,
-          https_url: host?.httpsUrl ?? null,
+          ...address,
           public_id: row.publicId,
           personal: true,
         })),
       ],
       default_id: chooseDefault(visible, depthOf),
-      personal: { available: host !== null, limit: MY_CHAT_LIMIT },
+      personal: { available: true, limit: MY_CHAT_LIMIT },
     };
   }
 
