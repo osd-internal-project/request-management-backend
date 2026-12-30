@@ -23,6 +23,8 @@ configmap:
   LINE_PUBLIC_URL: "https://ctd.osd.co.th"
   PDPA_MODE: "mock"   # interim stand-in (same as UAT): use http + PDPA_BASE_URL before real customer data
   METABASE_SITE_URL: ""
+  # Address of the chats people add for themselves in the AI panel.
+  AIYARA_WIDGET_URL: "https://aiyara.osd.co.th"
 
 autoscaling:
   enabled: false
